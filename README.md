@@ -2,7 +2,29 @@
 
 基于 Three.js 的浏览器端 **MyGO!!!!!** 3D Live House 前排打 Call 模拟器，支持桌面键盘、手机触控、游戏手柄与中/日双语切换。
 
-## 在线体验 (GitHub Pages)
+## 运行自托管版本
+
+需要 Python 3.12 或更新版本。在仓库根目录运行：
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m server.app --host 127.0.0.1 --port 8080
+```
+
+打开 `http://127.0.0.1:8080/`。同一服务提供静态资源、`/healthz` 和 `/realtime` WebSocket。在线成员、聊天和动作在该进程内按房间转发，进程重启会结束当前房间会话。
+
+Lightsail 私有预览可以沿用回环监听。在本机另开终端，把 `USER` 和 `LIGHTSAIL_HOST` 换成 SSH 连接信息：
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:8080:127.0.0.1:8080 USER@LIGHTSAIL_HOST
+```
+
+正式部署时，可用进程管理器运行同一命令，在已有 HTTPS 入口代理页面和 `/realtime`。代理应保留原始 `Host` 和 WebSocket Upgrade。启用多个应用进程前，需要先为它们提供共享的房间状态。
+
+## GitHub Pages 演示
 
 - 默认视角：`https://ames575.github.io/MygoLivePractice/`
 - 全景视角：`https://ames575.github.io/MygoLivePractice/?view=wide`

@@ -1,0 +1,140 @@
+import unittest
+
+from aiohttp import WSServerHandshakeError
+from aiohttp.test_utils import TestClient, TestServer
+
+from server.app import create_app
+
+
+ROOM = "realtime:live_room_blue01"
+OTHER_ROOM = "realtime:live_room_red02"
+
+
+class ServerTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.client = TestClient(TestServer(create_app()))
+        self.addAsyncCleanup(self.client.close)
+        await self.client.start_server()
+        self.origin = str(self.client.make_url("/").origin())
+
+    async def connect(self):
+        return await self.client.ws_connect("/realtime", headers={"Origin": self.origin})
+
+    async def send(self, ws, topic, event, payload, ref):
+        await ws.send_json({"topic": topic, "event": event, "payload": payload, "ref": ref})
+
+    async def next_event(self, ws, event, topic):
+        message = await ws.receive_json(timeout=3)
+        self.assertEqual(message["event"], event, message)
+        if topic is not None:
+            self.assertEqual(message["topic"], topic, message)
+        return message
+
+    async def assert_reply(self, ws, topic, ref, status="ok"):
+        message = await self.next_event(ws, "phx_reply", topic)
+        self.assertEqual(message["ref"], ref)
+        self.assertEqual(message["payload"]["status"], status)
+
+    async def join(self, ws, player, topic=ROOM, status="ok"):
+        payload = {
+            "config": {
+                "broadcast": {"ack": False, "self": False},
+                "presence": {"key": player},
+                "private": False,
+            }
+        }
+        await self.send(ws, topic, "phx_join", payload, "1")
+        await self.assert_reply(ws, topic if status == "ok" else None, "1", status)
+
+    async def track(self, ws, player, name, topic=ROOM):
+        payload = {
+            "type": "presence",
+            "event": "track",
+            "payload": {"pid": player, "n": name, "c": "#77bbdd", "t0": 1000},
+        }
+        await self.send(ws, topic, "presence", payload, "2")
+
+    async def assert_presence(self, ws, names, topic=ROOM):
+        message = await self.next_event(ws, "presence_state", topic)
+        state = message["payload"]
+        self.assertEqual(set(state), set(names))
+        for player, name in names.items():
+            self.assertEqual(len(state[player]["metas"]), 1)
+            metadata = state[player]["metas"][0]
+            self.assertEqual(metadata["pid"], player)
+            self.assertEqual(metadata["n"], name)
+            self.assertEqual(metadata["c"], "#77bbdd")
+
+    async def heartbeat(self, ws, ref):
+        await self.send(ws, "phoenix", "heartbeat", {}, ref)
+        await self.assert_reply(ws, "phoenix", ref)
+
+    async def test_static_page_and_health(self):
+        async with self.client.get("/") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.content_type, "text/html")
+            self.assertIn("<!doctype html>", (await response.text()).lower())
+        async with self.client.get("/healthz") as response:
+            self.assertEqual(response.status, 200)
+
+    async def test_websocket_rejects_missing_or_foreign_origin(self):
+        for headers in ({}, {"Origin": "https://example.com"}):
+            with self.subTest(headers=headers):
+                with self.assertRaises(WSServerHandshakeError) as result:
+                    await self.client.ws_connect("/realtime", headers=headers)
+                self.assertEqual(result.exception.status, 403)
+
+    async def test_invalid_join_is_rejected(self):
+        for topic, player in (("realtime:unrelated", "palice"), (ROOM, "")):
+            with self.subTest(topic=topic, player=player):
+                ws = await self.connect()
+                await self.join(ws, player, topic, status="error")
+                await ws.close()
+
+    async def test_action_and_presence_are_scoped_to_the_room(self):
+        alice, bob, outsider = [await self.connect() for _ in range(3)]
+        await self.join(alice, "palice")
+        await self.join(bob, "pbob")
+        await self.join(outsider, "poutsider", OTHER_ROOM)
+        await self.track(outsider, "poutsider", "Outsider", OTHER_ROOM)
+        await self.assert_presence(outsider, {"poutsider": "Outsider"}, OTHER_ROOM)
+
+        await self.track(alice, "palice", "Alice")
+        await self.assert_presence(alice, {"palice": "Alice"})
+        await self.assert_presence(bob, {"palice": "Alice"})
+
+        await self.track(bob, "pbob", "Bob")
+        names = {"palice": "Alice", "pbob": "Bob"}
+        await self.assert_presence(alice, names)
+        await self.assert_presence(bob, names)
+        await self.heartbeat(bob, "3")
+        await self.heartbeat(outsider, "3")
+
+        action = {"f": "palice", "k": "j0", "p": 1.2, "d": 0.25}
+        payload = {"type": "broadcast", "event": "act", "payload": action}
+        await self.send(alice, ROOM, "broadcast", payload, "4")
+        message = await self.next_event(bob, "broadcast", ROOM)
+        self.assertEqual(message["payload"], payload)
+
+        # A heartbeat reply must be the next frame on connections outside the relay.
+        await self.heartbeat(alice, "5")
+        await self.heartbeat(outsider, "5")
+
+    async def test_leave_and_disconnect_update_presence(self):
+        alice, bob, casey = [await self.connect() for _ in range(3)]
+        expected_names = {}
+        joined = []
+        for ws, player, name in ((alice, "palice", "Alice"), (bob, "pbob", "Bob"), (casey, "pcasey", "Casey")):
+            await self.join(ws, player)
+            await self.track(ws, player, name)
+            joined.append(ws)
+            expected_names[player] = name
+            for participant in joined:
+                await self.assert_presence(participant, expected_names)
+
+        await self.send(bob, ROOM, "phx_leave", {}, "3")
+        await self.assert_presence(alice, {"palice": "Alice", "pcasey": "Casey"})
+        await self.assert_presence(casey, {"palice": "Alice", "pcasey": "Casey"})
+
+        await casey.close()
+        await self.assert_presence(alice, {"palice": "Alice"})
