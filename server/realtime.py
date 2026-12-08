@@ -12,7 +12,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 ROOM_CODE = re.compile(r"[a-z0-9]{4,12}")
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{1,48}")
 TOPIC_PREFIX = "realtime:live_room_"
-MAX_PLAYERS = 20
+DEFAULT_MAX_ROOM_PLAYERS = 20
 MAX_CONNECTIONS = 256
 MAX_FRAME_BYTES = 8 * 1024
 MAX_PRESENCE_BYTES = 1024
@@ -77,11 +77,18 @@ def _valid_presence(data: dict) -> bool:
     )
 
 
-def _reply(topic: str, ref: str, reason: str | None = None) -> str:
-    payload = {"status": "error", "response": {"reason": reason}} if reason else {
-        "status": "ok",
-        "response": {},
-    }
+def _reply(
+    topic: str,
+    ref: str,
+    reason: str | None = None,
+    *,
+    max_players: int | None = None,
+) -> str:
+    if reason is not None:
+        payload = {"status": "error", "response": {"reason": reason}}
+    else:
+        response = {"max_players": max_players} if max_players is not None else {}
+        payload = {"status": "ok", "response": response}
     return _encode(topic, "phx_reply", payload, ref)
 
 
@@ -111,7 +118,10 @@ class _Peer:
 
 
 class RoomRelay:
-    def __init__(self) -> None:
+    def __init__(self, max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS) -> None:
+        if not 1 <= max_room_players <= MAX_CONNECTIONS:
+            raise ValueError(f"Room capacity must be between 1 and {MAX_CONNECTIONS}")
+        self._max_room_players = max_room_players
         self._rooms: dict[str, dict[str, _Peer]] = {}
         self._sockets: set[web.WebSocketResponse] = set()
 
@@ -217,18 +227,18 @@ class RoomRelay:
                 return socket
 
             room = self._rooms.setdefault(topic, {})
-            if len(room) >= MAX_PLAYERS:
-                await socket.send_str(_reply(topic, ref, "room_full"))
-                return socket
             if pid in room:
                 await socket.send_str(_reply(topic, ref, "player_in_use"))
+                return socket
+            if len(room) >= self._max_room_players:
+                await socket.send_str(_reply(topic, ref, "room_full"))
                 return socket
 
             peer = _Peer(socket, request.transport)
             room[pid] = peer
             writer = asyncio.create_task(peer.write_messages())
             try:
-                peer.send(_reply(topic, ref))
+                peer.send(_reply(topic, ref, max_players=self._max_room_players))
                 loop = asyncio.get_running_loop()
                 track_deadline = loop.time() + JOIN_TIMEOUT
                 while not socket.closed:
