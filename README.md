@@ -1,4 +1,4 @@
-# MyGO!!!!! Live Practice (3D 打 Call 模拟器)
+# MyGO!!!!! Live Practice
 
 基于 Three.js 的浏览器端 **MyGO!!!!!** 3D Live House 前排打 Call 模拟器，支持桌面键盘、手机触控、游戏手柄与中/日双语切换。
 
