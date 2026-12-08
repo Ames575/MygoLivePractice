@@ -2,7 +2,49 @@
 
 基于 Three.js 的浏览器端 **MyGO!!!!!** 3D Live House 前排打 Call 模拟器，支持桌面键盘、手机触控、游戏手柄与中/日双语切换。
 
-## 在线体验 (GitHub Pages)
+## 运行自托管版本
+
+需要 Python 3.12 或更新版本。在仓库根目录运行：
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m server.app --host 127.0.0.1 --port 8080
+```
+
+打开 `http://127.0.0.1:8080/`。同一服务提供静态资源、`/healthz` 和 `/realtime` WebSocket。在线成员、聊天和动作在该进程内按房间转发，进程重启会结束当前房间会话。
+
+Lightsail 私有预览可以沿用回环监听。在本机另开终端，把 `USER` 和 `LIGHTSAIL_HOST` 换成 SSH 连接信息：
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:8080:127.0.0.1:8080 USER@LIGHTSAIL_HOST
+```
+
+正式部署时，可用进程管理器运行同一命令，在已有 HTTPS 入口代理页面和 `/realtime`。代理应保留原始 `Host` 和 WebSocket Upgrade。启用多个应用进程前，需要先为它们提供共享的房间状态。
+
+### Lightsail 自动发布
+
+在使用 systemd 的 Linux 服务器上安装以下服务。运行环境需要 Python 3.12+、`venv`、`curl`、`tar` 和 `flock`。在仓库根目录执行一次：
+
+```sh
+sudo useradd --system --user-group --home-dir /opt/mygo-live --shell /usr/sbin/nologin mygo-live
+sudo install -d -m 0755 /opt/mygo-live
+sudo install -m 0755 deploy/update.sh /opt/mygo-live/update.sh
+sudo install -m 0644 deploy/systemd/mygo-live.service \
+  deploy/systemd/mygo-live-update.service deploy/systemd/mygo-live-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start mygo-live-update.service
+sudo systemctl enable mygo-live.service
+sudo systemctl enable --now mygo-live-update.timer
+```
+
+定时器约每五分钟读取原仓库 `Ames575/MygoLivePractice` 的 `main`，按提交 SHA 下载源码。新版本先以独立账号安装依赖、运行测试并在 `127.0.0.1:18744` 通过健康检查，再切换 `current` 并重启服务。正式端口的检查失败时恢复上一个版本。更新器保留当前和上一版。暂时缺少服务端入口的 `main` 会留待下一次更新。
+
+Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上可用 `curl -fsS http://127.0.0.1:18743/healthz` 检查服务，或者用 `journalctl -u mygo-live-update.service -n 30` 查看最近发布结果。应用更新会重启进程，结束当时的房间会话。服务单元或更新器本身的改动通过以上安装命令更新。
+
+## GitHub Pages 演示
 
 - 默认视角：`https://ames575.github.io/MygoLivePractice/`
 - 全景视角：`https://ames575.github.io/MygoLivePractice/?view=wide`

@@ -1,0 +1,22 @@
+[Unit]
+Description=MyGO Live Practice
+After=network.target
+
+[Service]
+User=mygo-live
+Group=mygo-live
+WorkingDirectory=/opt/mygo-live/current
+ExecStart=/opt/mygo-live/current/.venv/bin/python -m server.app --host 127.0.0.1 --port 18743
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
