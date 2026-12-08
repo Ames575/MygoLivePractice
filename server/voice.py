@@ -3,6 +3,7 @@
 import asyncio
 import json
 import secrets
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -17,6 +18,10 @@ SPEAKER_IDLE_SECONDS = 0.25
 MAX_MODERATION_RECORDS = 256
 MEDIA_RATE = 35
 MEDIA_BURST = 16
+VOICE_BATCH_SECONDS = 0.008
+MAX_BATCH_PACKETS = 16
+MAX_OUTGOING_FRAMES = 8
+MAX_PACKET_AGE = 0.120
 
 
 @dataclass(slots=True)
@@ -32,7 +37,11 @@ class _Room:
     players: dict[str, "_Member"] = field(default_factory=dict)
     restrictions: dict[str, _Restriction] = field(default_factory=dict)
     listeners: dict[str, "_VoiceConnection"] = field(default_factory=dict)
+    batch_listeners: dict[str, "_VoiceConnection"] = field(default_factory=dict)
     speakers: dict[str, float] = field(default_factory=dict)
+    pending_audio: list["_AudioPacket"] = field(default_factory=list)
+    audio_timer: asyncio.TimerHandle | None = None
+    mic_epoch: int = 0
 
     @property
     def host_id(self) -> str | None:
@@ -50,15 +59,52 @@ class _Member:
     voice: "_VoiceConnection | None" = None
 
 
+@dataclass(frozen=True, slots=True)
+class _AudioPacket:
+    source: "_VoiceConnection"
+    generation: int
+    received: float
+    wire: bytes
+
+    def playable(self, cutoff: float) -> bool:
+        return self.received >= cutoff and self.source.mic_generation == self.generation
+
+
+def _encode_audio(packets: tuple[_AudioPacket, ...]) -> bytes:
+    if len(packets) == 1:
+        return packets[0].wire
+    # Player IDs are nonempty, so a zero length can mark a bundle.
+    return b"\0" + b"".join(packet.wire for packet in packets)
+
+
+@dataclass(frozen=True, slots=True)
+class _AudioFrame:
+    packets: tuple[_AudioPacket, ...]
+    mic_epoch: int
+    wire: bytes
+
+    @classmethod
+    def create(cls, packets: tuple[_AudioPacket, ...], mic_epoch: int) -> "_AudioFrame":
+        return cls(packets, mic_epoch, _encode_audio(packets))
+
+    def payload(self, mic_epoch: int, cutoff: float) -> bytes | None:
+        if self.mic_epoch == mic_epoch and self.packets[0].received >= cutoff:
+            return self.wire
+        # Recheck each source only if a microphone stopped or the buffer aged.
+        packets = tuple(packet for packet in self.packets if packet.playable(cutoff))
+        return _encode_audio(packets) if packets else None
+
+
 @dataclass(slots=True)
 class _VoiceConnection:
     member: _Member
     socket: web.WebSocketResponse
     last_packet: float
-    outgoing: asyncio.Queue[tuple["_VoiceConnection", bytes]] = field(
-        default_factory=lambda: asyncio.Queue(maxsize=8)
-    )
+    batching: bool = False
+    outgoing: deque[_AudioFrame] = field(default_factory=lambda: deque(maxlen=MAX_OUTGOING_FRAMES))
+    wake_writer: asyncio.Event = field(default_factory=asyncio.Event)
     mic: bool = False
+    mic_generation: int = 0
     listening: bool = False
     tokens: float = MEDIA_BURST
     next_busy_notice: float = 0
@@ -71,22 +117,24 @@ class _VoiceConnection:
         self.tokens -= 1
         return True
 
-    def clear_queue(self) -> None:
-        while not self.outgoing.empty():
-            self.outgoing.get_nowait()
-
-    def send(self, source: "_VoiceConnection", packet: bytes) -> None:
-        if self.outgoing.full():
-            self.outgoing.get_nowait()
-        self.outgoing.put_nowait((source, packet))
+    def send(self, frame: _AudioFrame) -> None:
+        self.outgoing.append(frame)
+        if len(self.outgoing) == 1:
+            self.wake_writer.set()
 
     async def write_messages(self) -> None:
+        room = self.member.room
+        now = asyncio.get_running_loop().time
         try:
             while True:
-                source, packet = await self.outgoing.get()
-                if self.listening and source.mic and source.member.voice is source:
-                    async with asyncio.timeout(2):
-                        await self.socket.send_bytes(packet)
+                await self.wake_writer.wait()
+                async with asyncio.timeout(2):
+                    while self.outgoing:
+                        frame = self.outgoing.popleft()
+                        payload = frame.payload(room.mic_epoch, now() - MAX_PACKET_AGE)
+                        if payload is not None:
+                            await self.socket.send_bytes(payload)
+                self.wake_writer.clear()
         except (OSError, TimeoutError):
             await self.socket.close(code=WSCloseCode.GOING_AWAY, drain=False)
 
@@ -231,6 +279,9 @@ class VoiceRelay:
 
     @staticmethod
     def _stop_mic(connection: _VoiceConnection) -> None:
+        if connection.mic:
+            connection.mic_generation += 1
+            connection.member.room.mic_epoch += 1
         connection.mic = False
         connection.member.room.speakers.pop(connection.member.pid, None)
 
@@ -239,9 +290,10 @@ class VoiceRelay:
         if member.voice is connection:
             member.voice = None
             member.room.listeners.pop(member.pid, None)
+            member.room.batch_listeners.pop(member.pid, None)
             self._stop_mic(connection)
             connection.listening = False
-            connection.clear_queue()
+            connection.outgoing.clear()
 
     def _disconnect_voice(self, member: _Member) -> None:
         connection = member.voice
@@ -271,19 +323,47 @@ class VoiceRelay:
             connection.mic = True
         else:
             self._stop_mic(connection)
+        listeners = room.batch_listeners if connection.batching else room.listeners
         connection.listening = listening
         if listening:
-            room.listeners[member.pid] = connection
+            if connection.batching and member.pid not in listeners and room.pending_audio:
+                # Audio already received belongs to the previous listener set.
+                self._flush_audio(room)
+            listeners[member.pid] = connection
         else:
-            room.listeners.pop(member.pid, None)
-            connection.clear_queue()
+            listeners.pop(member.pid, None)
+            connection.outgoing.clear()
+
+    @staticmethod
+    def _flush_audio(room: _Room) -> None:
+        if room.audio_timer is not None:
+            room.audio_timer.cancel()
+            room.audio_timer = None
+        if not room.batch_listeners:
+            room.pending_audio.clear()
+            return
+        cutoff = asyncio.get_running_loop().time() - MAX_PACKET_AGE
+        packets = tuple(packet for packet in room.pending_audio if packet.playable(cutoff))
+        room.pending_audio.clear()
+        if not packets:
+            return
+        frame = _AudioFrame.create(packets, room.mic_epoch)
+        senders = {packet.source.member.pid for packet in packets}
+        for pid, target in room.batch_listeners.items():
+            if pid not in senders:
+                target.send(frame)
+                continue
+            others = tuple(packet for packet in packets if packet.source.member.pid != pid)
+            if others:
+                target.send(_AudioFrame.create(others, room.mic_epoch))
 
     async def _relay_frame(self, connection: _VoiceConnection, audio: bytes, now: float) -> None:
         if not connection.mic or len(audio) != VOICE_FRAME_BYTES or audio[2] > 88 or audio[3] != 0:
             return
         member = connection.member
         room = member.room
-        if not room.listeners or (len(room.listeners) == 1 and connection.listening):
+        listeners = len(room.listeners) + len(room.batch_listeners)
+        if listeners == 0 or (listeners == 1 and connection.listening):
             return
         speakers = room.speakers
         for pid, last_frame in tuple(speakers.items()):
@@ -297,10 +377,23 @@ class VoiceRelay:
             return
 
         speakers[member.pid] = now
-        packet = member.prefix + audio
-        for pid, target in room.listeners.items():
-            if pid != member.pid:
-                target.send(connection, packet)
+        packet = _AudioPacket(connection, connection.mic_generation, now, member.prefix + audio)
+        immediate_batch = bool(room.batch_listeners) and len(speakers) == 1 and not room.pending_audio
+        if room.listeners or immediate_batch:
+            frame = _AudioFrame.create((packet,), room.mic_epoch)
+            for pid, target in room.listeners.items():
+                if pid != member.pid:
+                    target.send(frame)
+            if immediate_batch:
+                for pid, target in room.batch_listeners.items():
+                    if pid != member.pid:
+                        target.send(frame)
+        if room.batch_listeners and not immediate_batch:
+            room.pending_audio.append(packet)
+            if len(room.pending_audio) >= MAX_BATCH_PACKETS:
+                self._flush_audio(room)
+            elif room.audio_timer is None:
+                room.audio_timer = asyncio.get_running_loop().call_at(now + VOICE_BATCH_SECONDS, self._flush_audio, room)
 
     async def handle(self, socket: web.WebSocketResponse, join: dict) -> None:
         payload = join.get("payload")
@@ -318,7 +411,7 @@ class VoiceRelay:
             return
 
         loop = asyncio.get_running_loop()
-        connection = _VoiceConnection(member, socket, loop.time())
+        connection = _VoiceConnection(member, socket, loop.time(), batching=payload.get("batch") is True)
         member.voice = connection
         writer = asyncio.create_task(connection.write_messages())
         try:

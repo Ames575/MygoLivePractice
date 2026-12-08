@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
@@ -11,6 +12,10 @@ from server.voice import KICKED_CODE, MAX_ACTIVE_SPEAKERS, VOICE_CAPABILITY, VOI
 ROOM = "realtime:live_room_voice1"
 OTHER_ROOM = "realtime:live_room_voice2"
 AUDIO = bytes(VOICE_FRAME_BYTES)
+
+
+def audio_record(pid):
+    return bytes([len(pid)]) + pid.encode("ascii") + AUDIO
 
 
 class VoiceTests(unittest.IsolatedAsyncioTestCase):
@@ -52,9 +57,12 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         await self.send(socket, "presence", {"event": "track", "payload": {"n": pid}}, topic=topic)
         return await self.event(socket, "room_moderation")
 
-    async def voice(self, ticket, error=None):
+    async def voice(self, ticket, error=None, *, batch=False):
         socket = await self.connect()
-        await socket.send_json({"event": "voice_join", "payload": {"ticket": ticket}})
+        payload = {"ticket": ticket}
+        if batch:
+            payload["batch"] = True
+        await socket.send_json({"event": "voice_join", "payload": payload})
         reply = await socket.receive_json(timeout=3)
         self.assertEqual(reply, {"event": "voice_error", "reason": error} if error else {"event": "voice_ready"})
         return socket
@@ -83,7 +91,7 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
     async def assert_audio(self, socket, pid):
         message = await socket.receive(timeout=3)
         self.assertEqual(message.type, WSMsgType.BINARY)
-        self.assertEqual(message.data, bytes([len(pid)]) + pid.encode("ascii") + AUDIO)
+        self.assertEqual(message.data, audio_record(pid))
 
     async def assert_quiet(self, socket):
         with self.assertRaises(TimeoutError):
@@ -125,6 +133,60 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         await alice.send_bytes(AUDIO)
         await self.voice_sync(alice)
         await self.assert_quiet(bob)
+
+    @patch("server.voice.VOICE_BATCH_SECONDS", 10)
+    @patch("server.voice.MAX_BATCH_PACKETS", 2)
+    async def test_batches_are_negotiated_and_exclude_the_recipient(self):
+        _, alice_ticket = await self.join("alice")
+        _, bob_ticket = await self.join("bob")
+        _, legacy_ticket = await self.join("legacy")
+        _, listener_ticket = await self.join("listener")
+        alice = await self.voice(alice_ticket, batch=True)
+        bob = await self.voice(bob_ticket, batch=True)
+        legacy = await self.voice(legacy_ticket)
+        listener = await self.voice(listener_ticket, batch=True)
+        await self.voice_settings(alice, mic=True, listening=True)
+        await self.voice_settings(bob, mic=True)
+        await self.voice_settings(legacy, listening=True)
+        await self.voice_settings(listener, listening=True)
+
+        await alice.send_bytes(AUDIO)
+        await self.assert_audio(legacy, "alice")
+        await self.assert_audio(listener, "alice")
+        await bob.send_bytes(AUDIO)
+        await self.assert_audio(legacy, "bob")
+        await alice.send_bytes(AUDIO)
+        await self.assert_audio(legacy, "alice")
+
+        bundle = await listener.receive(timeout=3)
+        self.assertEqual(bundle.type, WSMsgType.BINARY)
+        self.assertEqual(bundle.data, b"\0" + audio_record("bob") + audio_record("alice"))
+        await self.assert_audio(alice, "bob")
+        await self.assert_quiet(alice)
+
+    @patch("server.voice.VOICE_BATCH_SECONDS", 10)
+    @patch("server.voice.MAX_BATCH_PACKETS", 2)
+    async def test_mic_lock_discards_pending_audio_after_reenable(self):
+        host, host_ticket = await self.join("host")
+        _, player_ticket = await self.join("player")
+        _, listener_ticket = await self.join("listener")
+        host_voice = await self.voice(host_ticket, batch=True)
+        player = await self.voice(player_ticket, batch=True)
+        listener = await self.voice(listener_ticket, batch=True)
+        await self.voice_settings(host_voice, mic=True)
+        await self.voice_settings(player, mic=True)
+        await self.voice_settings(listener, listening=True)
+
+        await host_voice.send_bytes(AUDIO)
+        await self.assert_audio(listener, "host")
+        await player.send_bytes(AUDIO)
+        await self.voice_sync(player)
+        await self.moderate(host, "player", "mic_off")
+        await self.moderate(host, "player", "mic_allow")
+        await self.voice_settings(player, mic=True)
+        await host_voice.send_bytes(AUDIO)
+        await self.assert_audio(listener, "host")
+        await self.assert_quiet(listener)
 
     async def test_host_can_mute_chat_disable_audio_and_kick(self):
         # Starting the handshake first does not confer host privileges.

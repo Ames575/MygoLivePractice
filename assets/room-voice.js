@@ -463,7 +463,7 @@
       ws.binaryType = "arraybuffer";
       const limit = setTimeout(() => ws.close(), 8000);
       ws.addEventListener("open", () => {
-        ws.send(JSON.stringify({ event: "voice_join", payload: { ticket: active.ticket } }));
+        ws.send(JSON.stringify({ event: "voice_join", payload: { ticket: active.ticket, batch: true } }));
       });
       ws.addEventListener("message", event => {
         if (session !== active || active.socket !== ws) return;
@@ -479,7 +479,7 @@
             else if (active.mic && message.reason === "voice_busy") setStatus("voiceBusy");
           }
         } else if (active.ready && active.listening) {
-          playPacket(active, event.data);
+          playVoiceFrame(active, event.data);
         }
       });
       ws.addEventListener("close", () => {
@@ -653,12 +653,25 @@
     }
   }
 
-  function playPacket(active, data) {
+  function playVoiceFrame(active, data) {
     if (!(data instanceof ArrayBuffer)) return;
     const bytes = new Uint8Array(data);
-    const size = bytes[0];
-    if (!size || size > 48 || bytes.length !== 1 + size + BLOCK_BYTES) return;
-    const pid = String.fromCharCode(...bytes.subarray(1, size + 1));
+    const view = new DataView(data);
+    // A zero prefix groups consecutive voice records. Legacy servers send one record per frame.
+    const batched = bytes[0] === 0;
+    let offset = batched ? 1 : 0;
+    while (offset < bytes.length) {
+      const size = bytes[offset];
+      const block = offset + 1 + size;
+      const end = block + BLOCK_BYTES;
+      if (size === 0 || size > 48 || end > bytes.length || (!batched && end !== bytes.length)) return;
+      playPacket(active, bytes, view, offset + 1, block);
+      offset = end;
+    }
+  }
+
+  function playPacket(active, bytes, view, pidStart, block) {
+    const pid = String.fromCharCode(...bytes.subarray(pidStart, block));
     if (pid === active.pid || ignored.has(pid) || restriction(pid)?.mic_locked) return;
 
     const context = active.context;
@@ -672,10 +685,9 @@
     if (playback.next > now + 0.22) return;
     if (playback.next < now + 0.008) playback.next = now + 0.075;
 
-    const block = size + 1;
     let index = bytes[block + 2];
     if (index >= STEPS.length) return;
-    let predictor = new DataView(data).getInt16(block, true);
+    let predictor = view.getInt16(block, true);
     const buffer = context.createBuffer(1, SAMPLES, RATE);
     const samples = buffer.getChannelData(0);
     samples[0] = predictor / 32768;

@@ -6,7 +6,10 @@ from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.app import create_app
-from server.realtime import MAX_ACTIONS_PER_BATCH, _Action, _Peer, _encode, _room_frame_prefix
+from server.realtime import (
+    ACTION_BATCH_MIN_PLAYERS, MAX_ACTIONS_PER_BATCH, _Action, _Peer, _Room, _encode,
+    _room_frame_prefix,
+)
 
 
 ROOM = "realtime:live_room_batch1"
@@ -66,6 +69,45 @@ class ActionBatchTests(unittest.IsolatedAsyncioTestCase):
         unbatched = [packet for _, packet in await self.drain(legacy, len(actions))]
         self.assertTrue(all(packet["event"] == "broadcast" for packet in unbatched))
         self.assertEqual([packet["payload"]["payload"] for packet in unbatched], actions)
+
+    async def test_active_room_defers_only_batch_clients_and_flushes_control_in_order(self):
+        prefix = _room_frame_prefix(ROOM, b"player_actions") + b',"payload":{"actions":['
+        modern = _Peer(RecordingSocket(), None, batch_prefix=prefix)
+        next_modern = _Peer(RecordingSocket(), None, batch_prefix=prefix)
+        legacy = _Peer(RecordingSocket(), None)
+        sender = _Peer(RecordingSocket(), None, batch_prefix=prefix)
+        peers = {"modern": modern, "next_modern": next_modern, "legacy": legacy, "sender": sender}
+        while len(peers) < ACTION_BATCH_MIN_PLAYERS:
+            peers[str(len(peers))] = _Peer(RecordingSocket(), None)
+        room = _Room(peers)
+
+        first = _Action.encode(ROOM, {"k": "j0"})
+        room.broadcast_action(sender, first)
+        self.assertIsNone(room.action_flush)
+        self.assertTrue(modern.ready.is_set())
+        self.assertIs(modern.outgoing[0], first)
+        self.assertFalse(sender.outgoing)
+        for peer in (modern, next_modern, legacy):
+            peer.outgoing.clear()
+            peer.ready.clear()
+
+        room.last_action = asyncio.get_running_loop().time()
+        room.broadcast_action(sender, _Action.encode(ROOM, {"k": "j1"}))
+        timer = room.action_flush
+        self.assertIsNotNone(timer)
+        room.broadcast_action(sender, _Action.encode(ROOM, {"k": "j0"}))
+        self.assertIs(room.action_flush, timer)
+        self.assertTrue(legacy.ready.is_set())
+        self.assertFalse(modern.ready.is_set())
+        self.assertFalse(next_modern.ready.is_set())
+
+        modern.send(_encode("phoenix", "phx_reply", {"status": "ok"}, "7"))
+        self.assertTrue(modern.ready.is_set())
+        (_, batch), (_, heartbeat) = await self.drain(modern, 2)
+        self.assertEqual(batch["payload"]["actions"], [{"k": "j1"}, {"k": "j0"}])
+        self.assertEqual(heartbeat["ref"], "7")
+        await asyncio.wait_for(next_modern.ready.wait(), 1)
+        self.assertIsNone(room.action_flush)
 
 
 class MixedRosterTests(unittest.IsolatedAsyncioTestCase):
