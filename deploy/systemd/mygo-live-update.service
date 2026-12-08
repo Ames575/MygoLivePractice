@@ -1,0 +1,10 @@
+[Unit]
+Description=Stage and deploy MyGO Live Practice from its original upstream main
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/mygo-live
+ExecStart=/usr/bin/bash /opt/mygo-live/update.sh
+TimeoutStartSec=12min
