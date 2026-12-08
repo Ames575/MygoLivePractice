@@ -4,6 +4,12 @@
   const RATE = 16000;
   const SAMPLES = 640;
   const BLOCK_BYTES = 324;
+  const FRAME_MICROSECONDS = 40000;
+  const OPUS_FRAME = 254;
+  const OPUS_PREFIX = Uint8Array.of(79, 80, 85, 83); // OPUS
+  const OPUS_MAX_BYTES = 512;
+  const OPUS_BITRATE = 20000;
+  const OPUS_BUFFER_LIMIT = (OPUS_PREFIX.length + OPUS_BITRATE * FRAME_MICROSECONDS / 8000000) * 5;
   const INDEX_ADJUST = [-1, -1, -1, -1, 2, 4, 6, 8];
   const STEPS = [
     7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
@@ -29,7 +35,7 @@
 
   if (typeof AudioWorkletProcessor === "function") {
     class RoomMic extends AudioWorkletProcessor {
-      constructor() {
+      constructor(options) {
         super();
         this.phase = 0;
         this.sum = 0;
@@ -38,6 +44,11 @@
         this.samples = new Int16Array(SAMPLES);
         this.index = 0;
         this.hangover = 0;
+        this.useOpus = options?.processorOptions?.opus === true;
+        this.port.onmessage = ({ data }) => {
+          this.useOpus = data === "opus";
+          this.index = 0;
+        };
       }
 
       encode() {
@@ -93,7 +104,12 @@
 
             if (this.energy / SAMPLES >= 0.000004) this.hangover = 5;
             if (this.hangover > 0) {
-              this.encode();
+              if (this.useOpus) {
+                const pcm = this.samples.slice().buffer;
+                this.port.postMessage(pcm, [pcm]);
+              } else {
+                this.encode();
+              }
               this.hangover--;
             } else {
               this.index = 0;
@@ -111,6 +127,13 @@
   }
 
   const workletUrl = document.currentScript.src;
+  const opusEncoderConfig = {
+    codec: "opus", sampleRate: RATE, numberOfChannels: 1,
+    bitrate: OPUS_BITRATE, bitrateMode: "constant",
+    opus: { format: "opus", application: "voip", signal: "voice", frameDuration: FRAME_MICROSECONDS }
+  };
+  const opusDecoderConfig = { codec: "opus", sampleRate: 48000, numberOfChannels: 1 };
+  let opusSupport;
   const COPY = {
     zh: {
       mic: "麦克风", sound: "语音接收", on: "开", off: "关", people: "成员", manage: "管理", manageTitle: "房主管理",
@@ -382,6 +405,7 @@
       players: [], moderationRefs: new Set(), playback: new Map(),
       socket: null, connection: null, ready: false, context: null, mixer: null,
       stream: null, source: null, worklet: null, moduleReady: null,
+      codec: "adpcm", opusSupported: false, opusDisabled: false, encoder: null, encoderTimestamp: 0,
       mic: false, micPending: false, micGeneration: 0, listening: false,
       soundPending: false, soundGeneration: 0, status: null
     };
@@ -462,8 +486,13 @@
       active.socket = ws;
       ws.binaryType = "arraybuffer";
       const limit = setTimeout(() => ws.close(), 8000);
-      ws.addEventListener("open", () => {
-        ws.send(JSON.stringify({ event: "voice_join", payload: { ticket: active.ticket, batch: true } }));
+      ws.addEventListener("open", async () => {
+        const supportsOpus = !active.opusDisabled && await canUseOpus();
+        if (session !== active || active.socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+        active.opusSupported = supportsOpus;
+        const payload = { ticket: active.ticket, batch: true };
+        if (supportsOpus) payload.codecs = ["opus", "adpcm"];
+        ws.send(JSON.stringify({ event: "voice_join", payload }));
       });
       ws.addEventListener("message", event => {
         if (session !== active || active.socket !== ws) return;
@@ -472,8 +501,11 @@
           try { message = JSON.parse(event.data); } catch { return; }
           if (message.event === "voice_ready" && !active.ready) {
             clearTimeout(limit);
+            setCodec(active, message.codec);
             active.ready = true;
             resolve();
+          } else if (message.event === "voice_codec" && active.ready) {
+            setCodec(active, message.codec);
           } else if (message.event === "voice_error") {
             if (!active.ready) ws.close();
             else if (active.mic && message.reason === "voice_busy") setStatus("voiceBusy");
@@ -500,13 +532,39 @@
     return active.connection;
   }
 
-  function syncVoiceSettings() {
+  async function canUseOpus() {
+    if (!window.AudioEncoder || !window.AudioDecoder || !window.AudioData || !window.EncodedAudioChunk) {
+      return false;
+    }
+    opusSupport ??= Promise.resolve().then(() => Promise.all([
+      AudioEncoder.isConfigSupported(opusEncoderConfig), AudioDecoder.isConfigSupported(opusDecoderConfig)
+    ])).then(([encoder, decoder]) => encoder.supported && decoder.supported &&
+      encoder.config.opus?.frameDuration === FRAME_MICROSECONDS).catch(() => false);
+    return opusSupport;
+  }
+
+  function setCodec(active, requested) {
+    const next = requested === "opus" && active.opusSupported && !active.opusDisabled ? "opus" : "adpcm";
+    if (active.codec === next) return;
+    active.codec = next;
+    closeEncoder(active);
+    stopPlayback(null, active);
+    active.worklet?.port.postMessage(next);
+  }
+
+  function withdrawOpus(active) {
+    if (session !== active || active.opusDisabled) return;
+    active.opusDisabled = true;
+    setCodec(active, "adpcm");
+    syncVoiceSettings(true);
+  }
+
+  function syncVoiceSettings(disableOpus = false) {
     if (session?.ready && session.socket.readyState === WebSocket.OPEN) {
       const active = session;
-      active.socket.send(JSON.stringify({
-        event: "voice_settings",
-        payload: { mic: active.mic, listening: active.listening }
-      }));
+      const payload = { mic: active.mic, listening: active.listening };
+      if (disableOpus) payload.opus = false;
+      active.socket.send(JSON.stringify({ event: "voice_settings", payload }));
     }
   }
 
@@ -556,10 +614,59 @@
   function stopMic(active) {
     active.micGeneration++;
     active.mic = active.micPending = false;
+    closeEncoder(active);
     active.worklet?.disconnect();
     active.source?.disconnect();
     active.stream?.getTracks().forEach(track => track.stop());
     active.worklet = active.source = active.stream = null;
+  }
+
+  function closeEncoder(active) {
+    const encoder = active.encoder;
+    active.encoder = null;
+    active.encoderTimestamp = 0;
+    if (encoder && encoder.state !== "closed") encoder.close();
+  }
+
+  function sendOpus(active, pcm) {
+    const socket = active.socket;
+    if (socket.bufferedAmount >= OPUS_BUFFER_LIMIT) return;
+    try {
+      if (!active.encoder) {
+        const encoder = new AudioEncoder({
+          output(chunk) {
+            if (session !== active || active.encoder !== encoder || !active.mic ||
+                socket.readyState !== WebSocket.OPEN || socket.bufferedAmount >= OPUS_BUFFER_LIMIT) return;
+            if (chunk.duration !== FRAME_MICROSECONDS || chunk.byteLength > OPUS_MAX_BYTES) {
+              withdrawOpus(active);
+              return;
+            }
+            const packet = new Uint8Array(OPUS_PREFIX.length + chunk.byteLength);
+            packet.set(OPUS_PREFIX);
+            chunk.copyTo(packet.subarray(OPUS_PREFIX.length));
+            socket.send(packet);
+          },
+          error() {
+            if (active.encoder === encoder) withdrawOpus(active);
+          }
+        });
+        active.encoder = encoder;
+        encoder.configure(opusEncoderConfig);
+      }
+      if (active.encoder.encodeQueueSize >= 5) return;
+      const audio = new AudioData({
+        format: "s16", sampleRate: RATE, numberOfChannels: 1, numberOfFrames: SAMPLES,
+        timestamp: active.encoderTimestamp, data: pcm
+      });
+      try {
+        active.encoder.encode(audio);
+        active.encoderTimestamp += FRAME_MICROSECONDS;
+      } finally {
+        audio.close();
+      }
+    } catch {
+      withdrawOpus(active);
+    }
   }
 
   async function toggleMic() {
@@ -610,10 +717,16 @@
       stage = "micUnavailable";
 
       active.source = context.createMediaStreamSource(stream);
-      active.worklet = new AudioWorkletNode(context, "mygo-room-microphone", { channelCount: 1 });
+      active.worklet = new AudioWorkletNode(context, "mygo-room-microphone", {
+        channelCount: 1, processorOptions: { opus: active.codec === "opus" }
+      });
       active.worklet.port.onmessage = ({ data }) => {
         if (!current() || !active.mic || !active.ready || active.socket.readyState !== WebSocket.OPEN) return;
-        if (active.socket.bufferedAmount < BLOCK_BYTES * 5) active.socket.send(data);
+        if (active.codec === "opus") {
+          if (data.byteLength === SAMPLES * Int16Array.BYTES_PER_ELEMENT) sendOpus(active, data);
+        } else if (data.byteLength === BLOCK_BYTES && active.socket.bufferedAmount < BLOCK_BYTES * 5) {
+          active.socket.send(data);
+        }
       };
       const onEnded = () => {
         if (!current()) return;
@@ -645,11 +758,13 @@
     if (!active) return;
     for (const [speaker, playback] of active.playback) {
       if (pid != null && speaker !== pid) continue;
+      active.playback.delete(speaker);
+      const decoder = playback.decoder;
+      if (decoder && decoder.state !== "closed") decoder.close();
       for (const node of playback.nodes) {
         node.stop();
         node.disconnect();
       }
-      active.playback.delete(speaker);
     }
   }
 
@@ -657,38 +772,85 @@
     if (!(data instanceof ArrayBuffer)) return;
     const bytes = new Uint8Array(data);
     const view = new DataView(data);
-    // A zero prefix groups consecutive voice records. Legacy servers send one record per frame.
-    const batched = bytes[0] === 0;
+    const opus = bytes[0] === OPUS_FRAME;
+    if (opus !== (active.codec === "opus")) return;
+    // ADPCM singleton frames keep the original sender prefix. Opus adds a record length.
+    const batched = opus || bytes[0] === 0;
     let offset = batched ? 1 : 0;
     while (offset < bytes.length) {
       const size = bytes[offset];
-      const block = offset + 1 + size;
-      const end = block + BLOCK_BYTES;
-      if (size === 0 || size > 48 || end > bytes.length || (!batched && end !== bytes.length)) return;
-      playPacket(active, bytes, view, offset + 1, block);
+      const pidEnd = offset + 1 + size;
+      const block = opus ? pidEnd + 2 : pidEnd;
+      if (size === 0 || size > 48 || block > bytes.length) return;
+      const length = opus ? view.getUint16(pidEnd, true) : BLOCK_BYTES;
+      const end = block + length;
+      if (!length || length > OPUS_MAX_BYTES || end > bytes.length || (!batched && end !== bytes.length)) return;
+      const pid = String.fromCharCode(...bytes.subarray(offset + 1, pidEnd));
+      const playback = roomPlayback(active, pid);
+      if (playback) {
+        if (opus) playOpus(active, pid, playback, bytes.subarray(block, end));
+        else playPacket(active, playback, bytes, view, block);
+      }
       offset = end;
     }
   }
 
-  function playPacket(active, bytes, view, pidStart, block) {
-    const pid = String.fromCharCode(...bytes.subarray(pidStart, block));
-    if (pid === active.pid || ignored.has(pid) || restriction(pid)?.mic_locked) return;
-
+  function roomPlayback(active, pid) {
+    if (pid === active.pid || ignored.has(pid) || restriction(pid)?.mic_locked) return null;
     const context = active.context;
-    if (context.state !== "running") return;
-    const now = context.currentTime;
+    if (context.state !== "running") return null;
     let playback = active.playback.get(pid);
     if (!playback) {
-      playback = { next: 0, nodes: new Set() };
+      playback = { next: 0, nodes: new Set(), decoder: null, timestamp: 0 };
       active.playback.set(pid, playback);
     }
-    if (playback.next > now + 0.22) return;
-    if (playback.next < now + 0.008) playback.next = now + 0.075;
+    return playback.next > context.currentTime + 0.22 ? null : playback;
+  }
 
+  function playOpus(active, pid, playback, packet) {
+    if (!playback.decoder) {
+      try {
+        playback.decoder = new AudioDecoder({
+          output(audio) {
+            try {
+              if (session !== active || active.playback.get(pid) !== playback ||
+                  !active.listening || active.context.state !== "running") return;
+              if (audio.numberOfFrames > audio.sampleRate * FRAME_MICROSECONDS / 1000000) return;
+              const buffer = active.context.createBuffer(1, audio.numberOfFrames, audio.sampleRate);
+              audio.copyTo(buffer.getChannelData(0), { planeIndex: 0, format: "f32-planar" });
+              schedulePlayback(active, playback, buffer);
+            } catch {
+              withdrawOpus(active);
+            } finally {
+              audio.close();
+            }
+          },
+          error() {
+            if (active.playback.get(pid) === playback) stopPlayback(pid, active);
+          }
+        });
+        playback.decoder.configure(opusDecoderConfig);
+      } catch {
+        withdrawOpus(active);
+        return;
+      }
+    }
+    if (playback.decoder.decodeQueueSize >= 5) return;
+    try {
+      playback.decoder.decode(new EncodedAudioChunk({
+        type: "key", timestamp: playback.timestamp, duration: FRAME_MICROSECONDS, data: packet
+      }));
+      playback.timestamp += FRAME_MICROSECONDS;
+    } catch {
+      stopPlayback(pid, active);
+    }
+  }
+
+  function playPacket(active, playback, bytes, view, block) {
     let index = bytes[block + 2];
     if (index >= STEPS.length) return;
     let predictor = view.getInt16(block, true);
-    const buffer = context.createBuffer(1, SAMPLES, RATE);
+    const buffer = active.context.createBuffer(1, SAMPLES, RATE);
     const samples = buffer.getChannelData(0);
     samples[0] = predictor / 32768;
     for (let i = 1; i < SAMPLES; i++) {
@@ -700,6 +862,14 @@
       index = advanceIndex(index, magnitude);
       samples[i] = predictor / 32768;
     }
+    schedulePlayback(active, playback, buffer);
+  }
+
+  function schedulePlayback(active, playback, buffer) {
+    const context = active.context;
+    const now = context.currentTime;
+    if (playback.next > now + 0.22) return;
+    if (playback.next < now + 0.008) playback.next = now + 0.075;
     const node = context.createBufferSource();
     node.buffer = buffer;
     node.connect(active.mixer);

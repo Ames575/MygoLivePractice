@@ -6,16 +6,28 @@ from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.app import create_app
-from server.voice import KICKED_CODE, MAX_ACTIVE_SPEAKERS, VOICE_CAPABILITY, VOICE_FRAME_BYTES
+from server.voice import (
+    KICKED_CODE,
+    MAX_ACTIVE_SPEAKERS,
+    MAX_OPUS_PACKET_BYTES,
+    OPUS_PREFIX,
+    VOICE_CAPABILITY,
+    VOICE_FRAME_BYTES,
+)
 
 
 ROOM = "realtime:live_room_voice1"
 OTHER_ROOM = "realtime:live_room_voice2"
 AUDIO = bytes(VOICE_FRAME_BYTES)
+OPUS_AUDIO = b"\x10\x26\xa1"
 
 
 def audio_record(pid):
     return bytes([len(pid)]) + pid.encode("ascii") + AUDIO
+
+
+def opus_record(pid):
+    return bytes([len(pid)]) + pid.encode("ascii") + len(OPUS_AUDIO).to_bytes(2, "little") + OPUS_AUDIO
 
 
 class VoiceTests(unittest.IsolatedAsyncioTestCase):
@@ -57,14 +69,19 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         await self.send(socket, "presence", {"event": "track", "payload": {"n": pid}}, topic=topic)
         return await self.event(socket, "room_moderation")
 
-    async def voice(self, ticket, error=None, *, batch=False):
+    async def voice(self, ticket, error=None, *, batch=False, codec=None):
         socket = await self.connect()
         payload = {"ticket": ticket}
         if batch:
             payload["batch"] = True
+        if codec is not None:
+            payload["codecs"] = ["opus", "adpcm"]
         await socket.send_json({"event": "voice_join", "payload": payload})
         reply = await socket.receive_json(timeout=3)
-        self.assertEqual(reply, {"event": "voice_error", "reason": error} if error else {"event": "voice_ready"})
+        expected = {"event": "voice_error", "reason": error} if error else {"event": "voice_ready"}
+        if codec is not None:
+            expected["codec"] = codec
+        self.assertEqual(reply, expected)
         return socket
 
     async def voice_sync(self, socket):
@@ -79,6 +96,10 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         })
         await self.voice_sync(socket)
 
+    async def assert_codec(self, socket, codec):
+        reply = await socket.receive_json(timeout=3)
+        self.assertEqual(reply, {"event": "voice_codec", "codec": codec})
+
     async def moderate(self, actor, target, action, expected_reason=None):
         await self.send(actor, "moderate", {"pid": target, "action": action}, "mod")
         reply = await self.event(actor, "phx_reply", ref="mod")
@@ -88,10 +109,11 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
     async def chat(self, socket, text):
         await self.send(socket, "broadcast", {"event": "act", "payload": {"k": "msg", "m": text}}, "chat")
 
-    async def assert_audio(self, socket, pid):
+    async def assert_audio(self, socket, pid, *, codec="adpcm"):
         message = await socket.receive(timeout=3)
         self.assertEqual(message.type, WSMsgType.BINARY)
-        self.assertEqual(message.data, audio_record(pid))
+        expected = b"\xfe" + opus_record(pid) if codec == "opus" else audio_record(pid)
+        self.assertEqual(message.data, expected)
 
     async def assert_quiet(self, socket):
         with self.assertRaises(TimeoutError):
@@ -133,6 +155,81 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         await alice.send_bytes(AUDIO)
         await self.voice_sync(alice)
         await self.assert_quiet(bob)
+
+    async def test_opus_negotiation_falls_back_for_legacy_or_local_codec_failure(self):
+        _, alice_ticket = await self.join("alice")
+        _, bob_ticket = await self.join("bob")
+        _, legacy_ticket = await self.join("legacy")
+        alice = await self.voice(alice_ticket, codec="opus")
+        bob = await self.voice(bob_ticket, codec="opus", batch=True)
+        await self.voice_settings(alice, mic=True)
+        await self.voice_settings(bob, listening=True)
+
+        await alice.send_bytes(AUDIO)
+        await alice.send_bytes(OPUS_PREFIX + bytes(MAX_OPUS_PACKET_BYTES + 1))
+        await self.voice_sync(alice)
+        await self.assert_quiet(bob)
+        await alice.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        await self.assert_audio(bob, "alice", codec="opus")
+
+        legacy = await self.voice(legacy_ticket)
+        await self.assert_codec(alice, "adpcm")
+        await self.assert_codec(bob, "adpcm")
+        await self.voice_settings(legacy, listening=True)
+        await alice.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        await self.voice_sync(alice)
+        await self.assert_quiet(bob)
+        await alice.send_bytes(AUDIO)
+        await self.assert_audio(bob, "alice")
+        await self.assert_audio(legacy, "alice")
+
+        await legacy.close()
+        await self.assert_codec(alice, "opus")
+        await self.assert_codec(bob, "opus")
+        await alice.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        await self.assert_audio(bob, "alice", codec="opus")
+
+        await alice.send_json({
+            "event": "voice_settings",
+            "payload": {"mic": True, "listening": False, "opus": False},
+        })
+        await self.assert_codec(alice, "adpcm")
+        await self.assert_codec(bob, "adpcm")
+        await alice.send_bytes(AUDIO)
+        await self.assert_audio(bob, "alice")
+
+    @patch("server.voice.VOICE_BATCH_SECONDS", 10)
+    @patch("server.voice.MAX_BATCH_PACKETS", 2)
+    async def test_opus_batches_keep_speaker_identity_and_discard_revoked_audio(self):
+        host, host_ticket = await self.join("host")
+        _, player_ticket = await self.join("player")
+        _, listener_ticket = await self.join("listener")
+        host_voice = await self.voice(host_ticket, batch=True, codec="opus")
+        player = await self.voice(player_ticket, batch=True, codec="opus")
+        listener = await self.voice(listener_ticket, batch=True, codec="opus")
+        await self.voice_settings(host_voice, mic=True, listening=True)
+        await self.voice_settings(player, mic=True)
+        await self.voice_settings(listener, listening=True)
+
+        await host_voice.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        await self.assert_audio(listener, "host", codec="opus")
+        await player.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        await self.voice_sync(player)
+        await host_voice.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        bundle = await listener.receive(timeout=3)
+        self.assertEqual(bundle.type, WSMsgType.BINARY)
+        self.assertEqual(bundle.data, b"\xfe" + opus_record("player") + opus_record("host"))
+        await self.assert_audio(host_voice, "player", codec="opus")
+
+        await player.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        await self.voice_sync(player)
+        await self.moderate(host, "player", "mic_off")
+        await self.moderate(host, "player", "mic_allow")
+        await self.voice_settings(player, mic=True)
+        await host_voice.send_bytes(OPUS_PREFIX + OPUS_AUDIO)
+        await self.assert_audio(listener, "host", codec="opus")
+        await self.assert_quiet(host_voice)
+        await self.assert_quiet(listener)
 
     @patch("server.voice.VOICE_BATCH_SECONDS", 10)
     @patch("server.voice.MAX_BATCH_PACKETS", 2)

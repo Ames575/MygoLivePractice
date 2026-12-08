@@ -13,6 +13,10 @@ from aiohttp import WSCloseCode, WSMsgType, web
 VOICE_CAPABILITY = "voice_v1"
 KICKED_CODE = 4003
 VOICE_FRAME_BYTES = 324  # 640 mono samples at 16 kHz (40 ms), with an IMA ADPCM header.
+OPUS_PREFIX = b"OPUS"
+MAX_OPUS_PACKET_BYTES = 512
+ADPCM_CODEC = "adpcm"
+OPUS_CODEC = "opus"
 MAX_ACTIVE_SPEAKERS = 8
 SPEAKER_IDLE_SECONDS = 0.25
 MAX_MODERATION_RECORDS = 256
@@ -42,6 +46,7 @@ class _Room:
     pending_audio: list["_AudioPacket"] = field(default_factory=list)
     audio_timer: asyncio.TimerHandle | None = None
     mic_epoch: int = 0
+    codec: str = ADPCM_CODEC
 
     @property
     def host_id(self) -> str | None:
@@ -65,12 +70,16 @@ class _AudioPacket:
     generation: int
     received: float
     wire: bytes
+    opus: bool = False
 
     def playable(self, cutoff: float) -> bool:
         return self.received >= cutoff and self.source.mic_generation == self.generation
 
 
 def _encode_audio(packets: tuple[_AudioPacket, ...]) -> bytes:
+    if packets[0].opus:
+        # Player IDs are at most 48 bytes. Opus records include a payload length.
+        return b"\xfe" + b"".join(packet.wire for packet in packets)
     if len(packets) == 1:
         return packets[0].wire
     # Player IDs are nonempty, so a zero length can mark a bundle.
@@ -101,6 +110,8 @@ class _VoiceConnection:
     socket: web.WebSocketResponse
     last_packet: float
     batching: bool = False
+    opus_enabled: bool = False
+    announced_codec: str | None = None
     outgoing: deque[_AudioFrame] = field(default_factory=lambda: deque(maxlen=MAX_OUTGOING_FRAMES))
     wake_writer: asyncio.Event = field(default_factory=asyncio.Event)
     mic: bool = False
@@ -129,7 +140,14 @@ class _VoiceConnection:
             while True:
                 await self.wake_writer.wait()
                 async with asyncio.timeout(2):
-                    while self.outgoing:
+                    while True:
+                        codec = room.codec
+                        if self.announced_codec is not None and self.announced_codec != codec:
+                            await self.socket.send_json({"event": "voice_codec", "codec": codec})
+                            self.announced_codec = codec
+                            continue
+                        if not self.outgoing:
+                            break
                         frame = self.outgoing.popleft()
                         payload = frame.payload(room.mic_epoch, now() - MAX_PACKET_AGE)
                         if payload is not None:
@@ -285,6 +303,23 @@ class VoiceRelay:
         connection.mic = False
         connection.member.room.speakers.pop(connection.member.pid, None)
 
+    @staticmethod
+    def _update_codec(room: _Room) -> None:
+        voices = [member.voice for member in room.members.values() if member.voice is not None]
+        codec = OPUS_CODEC if voices and all(voice.opus_enabled for voice in voices) else ADPCM_CODEC
+        if codec == room.codec:
+            return
+        room.codec = codec
+        room.pending_audio.clear()
+        if room.audio_timer is not None:
+            room.audio_timer.cancel()
+            room.audio_timer = None
+        # Discard queued media before informing the browsers about the new codec.
+        for voice in voices:
+            voice.outgoing.clear()
+            if voice.announced_codec is not None:
+                voice.wake_writer.set()
+
     def _detach(self, connection: _VoiceConnection) -> None:
         member = connection.member
         if member.voice is connection:
@@ -294,6 +329,7 @@ class VoiceRelay:
             self._stop_mic(connection)
             connection.listening = False
             connection.outgoing.clear()
+            self._update_codec(member.room)
 
     def _disconnect_voice(self, member: _Member) -> None:
         connection = member.voice
@@ -318,6 +354,9 @@ class VoiceRelay:
 
         member = connection.member
         room = member.room
+        if connection.opus_enabled and payload.get("opus") is False:
+            connection.opus_enabled = False
+            self._update_codec(room)
         restriction = room.restrictions.get(member.pid)
         if mic and not (restriction and restriction.mic_locked):
             connection.mic = True
@@ -358,10 +397,20 @@ class VoiceRelay:
                 target.send(_AudioFrame.create(others, room.mic_epoch))
 
     async def _relay_frame(self, connection: _VoiceConnection, audio: bytes, now: float) -> None:
-        if not connection.mic or len(audio) != VOICE_FRAME_BYTES or audio[2] > 88 or audio[3] != 0:
+        if not connection.mic:
             return
         member = connection.member
         room = member.room
+        opus = room.codec == OPUS_CODEC
+        if opus:
+            size = len(audio) - len(OPUS_PREFIX)
+            if not 0 < size <= MAX_OPUS_PACKET_BYTES or not audio.startswith(OPUS_PREFIX):
+                return
+            wire = member.prefix + size.to_bytes(2, "little") + audio[len(OPUS_PREFIX):]
+        else:
+            if len(audio) != VOICE_FRAME_BYTES or audio[2] > 88 or audio[3] != 0:
+                return
+            wire = member.prefix + audio
         listeners = len(room.listeners) + len(room.batch_listeners)
         if listeners == 0 or (listeners == 1 and connection.listening):
             return
@@ -377,7 +426,7 @@ class VoiceRelay:
             return
 
         speakers[member.pid] = now
-        packet = _AudioPacket(connection, connection.mic_generation, now, member.prefix + audio)
+        packet = _AudioPacket(connection, connection.mic_generation, now, wire, opus)
         immediate_batch = bool(room.batch_listeners) and len(speakers) == 1 and not room.pending_audio
         if room.listeners or immediate_batch:
             frame = _AudioFrame.create((packet,), room.mic_epoch)
@@ -410,12 +459,23 @@ class VoiceRelay:
             await socket.send_json({"event": "voice_error", "reason": "voice_in_use"})
             return
 
+        codecs = payload.get("codecs")
+        negotiated = isinstance(codecs, list) and ADPCM_CODEC in codecs
         loop = asyncio.get_running_loop()
-        connection = _VoiceConnection(member, socket, loop.time(), batching=payload.get("batch") is True)
+        connection = _VoiceConnection(
+            member, socket, loop.time(),
+            batching=payload.get("batch") is True,
+            opus_enabled=negotiated and OPUS_CODEC in codecs,
+        )
         member.voice = connection
-        writer = asyncio.create_task(connection.write_messages())
+        self._update_codec(member.room)
+        ready = {"event": "voice_ready"}
+        if negotiated:
+            connection.announced_codec = ready["codec"] = member.room.codec
+        writer = None
         try:
-            await socket.send_json({"event": "voice_ready"})
+            await socket.send_json(ready)
+            writer = asyncio.create_task(connection.write_messages())
             async for message in socket:
                 if member.voice is not connection:
                     break
@@ -429,5 +489,6 @@ class VoiceRelay:
                     await self._relay_frame(connection, message.data, now)
         finally:
             self._detach(connection)
-            writer.cancel()
-            await asyncio.gather(writer, return_exceptions=True)
+            if writer is not None:
+                writer.cancel()
+                await asyncio.gather(writer, return_exceptions=True)
