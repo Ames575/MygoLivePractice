@@ -3,7 +3,7 @@ Description=Check upstream MyGO Live Practice main for releases
 
 [Timer]
 OnBootSec=2min
-OnUnitInactiveSec=5min
+OnUnitInactiveSec=30min
 AccuracySec=15s
 
 [Install]

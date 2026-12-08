@@ -4,19 +4,30 @@ import asyncio
 import json
 import math
 import re
+from collections import deque
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
+from .voice import KICKED_CODE, VOICE_CAPABILITY, VoiceRelay
+
 ROOM_CODE = re.compile(r"[a-z0-9]{4,12}")
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{1,48}")
 TOPIC_PREFIX = "realtime:live_room_"
-MAX_PLAYERS = 20
+DEFAULT_MAX_ROOM_PLAYERS = 20
 MAX_CONNECTIONS = 256
 MAX_FRAME_BYTES = 8 * 1024
 MAX_PRESENCE_BYTES = 1024
 JOIN_TIMEOUT = 10
+MAX_OUTGOING_FRAMES = 32
+MAX_ACTIONS_PER_BATCH = 16
+MAX_BATCH_PAYLOAD_BYTES = 32 * 1024
+ACTION_BATCH_MIN_PLAYERS = 32
+ACTION_BATCH_WINDOW = 0.004
+READ_BURST = 16
+WRITE_BURST = 8
+CAPABILITIES = frozenset({"action_batch", "roster_delta", VOICE_CAPABILITY})
 
 
 def _same_origin(request: web.Request) -> bool:
@@ -52,11 +63,17 @@ def _decode(message: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _encode(topic: str, event: str, payload: dict, ref: str | None = None) -> str:
-    return json.dumps(
-        {"topic": topic, "event": event, "payload": payload, "ref": ref},
-        separators=(",", ":"),
-    )
+def _json_bytes(data: dict) -> bytes:
+    return json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+
+
+def _encode(topic: str, event: str, payload: dict, ref: str | None = None) -> bytes:
+    return _json_bytes({"topic": topic, "event": event, "payload": payload, "ref": ref})
+
+
+def _room_frame_prefix(topic: str, event: bytes) -> bytes:
+    # Room topics are validated before use, and callers supply fixed event names.
+    return b'{"topic":"' + topic.encode("ascii") + b'","event":"' + event + b'"'
 
 
 def _scalar_fields(data: dict) -> bool:
@@ -77,59 +94,196 @@ def _valid_presence(data: dict) -> bool:
     )
 
 
-def _reply(topic: str, ref: str, reason: str | None = None) -> str:
-    payload = {"status": "error", "response": {"reason": reason}} if reason else {
-        "status": "ok",
-        "response": {},
-    }
+def _reply(
+    topic: str,
+    ref: str,
+    reason: str | None = None,
+    *,
+    max_players: int | None = None,
+    capabilities: frozenset[str] = frozenset(),
+    voice_ticket: str | None = None,
+) -> bytes:
+    if reason is not None:
+        payload = {"status": "error", "response": {"reason": reason}}
+    else:
+        response = {}
+        if max_players is not None:
+            response["max_players"] = max_players
+        if capabilities:
+            response["capabilities"] = sorted(capabilities)
+        if voice_ticket is not None:
+            response["voice_ticket"] = voice_ticket
+        payload = {"status": "ok", "response": response}
     return _encode(topic, "phx_reply", payload, ref)
+
+
+@dataclass(frozen=True, slots=True)
+class _Action:
+    payload: bytes
+    single_frame: bytes
+
+    @classmethod
+    def encode(cls, topic: str, data: dict) -> "_Action":
+        payload = _json_bytes(data)
+        # Serialize once per action and reuse it in either wire format.
+        prefix = _room_frame_prefix(topic, b"broadcast")
+        frame = (
+            prefix + b',"payload":{"type":"broadcast","event":"act","payload":'
+            + payload + b'},"ref":null}'
+        )
+        return cls(payload, frame)
+
+
+@dataclass(slots=True)
+class _ActionBatch:
+    actions: list[_Action]
+    payload_size: int
+
+    def append(self, action: _Action) -> bool:
+        size = self.payload_size + 1 + len(action.payload)
+        if len(self.actions) == MAX_ACTIONS_PER_BATCH or size > MAX_BATCH_PAYLOAD_BYTES:
+            return False
+        self.actions.append(action)
+        self.payload_size = size
+        return True
+
+    def encode(self, prefix: bytes) -> bytes:
+        return prefix + b",".join(action.payload for action in self.actions) + b']},"ref":null}'
 
 
 @dataclass(slots=True)
 class _Peer:
     socket: web.WebSocketResponse
     transport: asyncio.Transport | None
-    outgoing: asyncio.Queue[str] = field(default_factory=lambda: asyncio.Queue(maxsize=32))
+    capabilities: frozenset[str] = frozenset()
+    batch_prefix: bytes | None = None
+    outgoing: deque[bytes | _Action | _ActionBatch] = field(default_factory=deque)
+    ready: asyncio.Event = field(default_factory=asyncio.Event)
     presence: dict | None = None
 
     def abort(self) -> None:
         if self.transport is not None:
             self.transport.abort()
 
-    def send(self, message: str) -> None:
-        try:
-            self.outgoing.put_nowait(message)
-        except asyncio.QueueFull:
+    def send(self, message: bytes) -> None:
+        self._enqueue(message, defer=False)
+
+    def _enqueue(self, message: bytes | _Action, *, defer: bool) -> None:
+        if len(self.outgoing) >= MAX_OUTGOING_FRAMES:
             self.abort()
+            return
+        self.outgoing.append(message)
+        if not defer:
+            self.ready.set()
+
+    def send_action(self, action: _Action, *, defer: bool = False) -> None:
+        if self.batch_prefix is None:
+            self.send(action.single_frame)
+            return
+        # A control frame is an ordering barrier. Only extend the queued tail.
+        tail = self.outgoing[-1] if self.outgoing else None
+        if isinstance(tail, _ActionBatch) and tail.append(action):
+            return
+        if isinstance(tail, _Action):
+            size = len(tail.payload) + 1 + len(action.payload)
+            if size <= MAX_BATCH_PAYLOAD_BYTES:
+                self.outgoing[-1] = _ActionBatch([tail, action], size)
+                return
+        self._enqueue(action, defer=defer)
 
     async def write_messages(self) -> None:
         try:
             while True:
-                await self.socket.send_str(await self.outgoing.get())
+                await self.ready.wait()
+                while self.outgoing:
+                    for _ in range(min(WRITE_BURST, len(self.outgoing))):
+                        item = self.outgoing.popleft()
+                        if isinstance(item, _ActionBatch):
+                            assert self.batch_prefix is not None
+                            item = item.encode(self.batch_prefix)
+                        elif isinstance(item, _Action):
+                            item = item.single_frame
+                        await self.socket.send_frame(item, WSMsgType.TEXT)
+                    if self.outgoing:
+                        await asyncio.sleep(0)
+                self.ready.clear()
         except OSError:
             self.abort()
 
 
+@dataclass(slots=True)
+class _Room:
+    peers: dict[str, _Peer] = field(default_factory=dict)
+    last_action: float = -math.inf
+    action_flush: asyncio.TimerHandle | None = None
+
+    def broadcast_action(self, sender: _Peer, action: _Action) -> None:
+        if len(self.peers) >= ACTION_BATCH_MIN_PLAYERS:
+            loop = asyncio.get_running_loop()
+            now = loop.time()
+            if self.action_flush is None and now - self.last_action <= ACTION_BATCH_WINDOW:
+                self.action_flush = loop.call_later(ACTION_BATCH_WINDOW, self.flush_actions)
+            self.last_action = now
+        defer = self.action_flush is not None
+        for peer in self.peers.values():
+            if peer is not sender:
+                peer.send_action(action, defer=defer)
+
+    def flush_actions(self) -> None:
+        self.action_flush = None
+        for peer in self.peers.values():
+            if peer.batch_prefix is not None and peer.outgoing:
+                peer.ready.set()
+
+
 class RoomRelay:
-    def __init__(self) -> None:
-        self._rooms: dict[str, dict[str, _Peer]] = {}
-        self._sockets: set[web.WebSocketResponse] = set()
+    def __init__(self, max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS) -> None:
+        if not 1 <= max_room_players <= MAX_CONNECTIONS:
+            raise ValueError(f"Room capacity must be between 1 and {MAX_CONNECTIONS}")
+        self._max_room_players = max_room_players
+        self._rooms: dict[str, _Room] = {}
+        self._pending_sockets: set[web.WebSocketResponse] = set()
+        self._game_sockets: set[web.WebSocketResponse] = set()
+        self._voice_sockets: set[web.WebSocketResponse] = set()
+        self.voice = VoiceRelay()
 
     async def shutdown(self, _app: web.Application) -> None:
+        sockets = self._pending_sockets | self._game_sockets | self._voice_sockets
         await asyncio.gather(
-            *(socket.close(code=WSCloseCode.GOING_AWAY) for socket in self._sockets),
+            *(socket.close(code=WSCloseCode.GOING_AWAY) for socket in sockets),
             return_exceptions=True,
         )
+        await self.voice.shutdown()
 
-    def _publish_presence(self, topic: str, room: dict[str, _Peer]) -> None:
-        snapshot = {
-            pid: {"metas": [peer.presence]}
-            for pid, peer in room.items()
-            if peer.presence is not None
-        }
-        message = _encode(topic, "presence_state", snapshot)
+    def _publish_presence(
+        self,
+        topic: str,
+        room: dict[str, _Peer],
+        *,
+        upsert: dict | None = None,
+        remove: str | None = None,
+        snapshot_for: _Peer | None = None,
+    ) -> None:
+        snapshot = delta = None
         for peer in room.values():
-            peer.send(message)
+            if "roster_delta" not in peer.capabilities or peer is snapshot_for:
+                if snapshot is None:
+                    snapshot = _encode(topic, "presence_state", {
+                        pid: {"metas": [member.presence]}
+                        for pid, member in room.items()
+                        if member.presence is not None
+                    })
+                peer.send(snapshot)
+            elif peer.presence is not None:
+                if delta is None:
+                    delta = _encode(topic, "players_delta", {
+                        "upserts": [] if upsert is None else [upsert],
+                        "removes": [] if remove is None else [remove],
+                        "host_id": self.voice.host_id(topic),
+                        "count": sum(member.presence is not None for member in room.values()),
+                        "max_players": self._max_room_players,
+                    })
+                peer.send(delta)
 
     def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
         ref = packet.get("ref")
@@ -137,7 +291,7 @@ class RoomRelay:
             if isinstance(ref, str):
                 peer.send(_reply("phoenix", ref))
             return True
-        if packet.get("topic") != topic:
+        if packet.get("topic") != topic or self.voice.is_kicked(topic, pid):
             return True
 
         event = packet.get("event")
@@ -147,6 +301,11 @@ class RoomRelay:
         payload = packet.get("payload")
         if not isinstance(payload, dict):
             return True
+        if event == "moderate" and VOICE_CAPABILITY in peer.capabilities:
+            reason = self.voice.moderate(topic, pid, payload)
+            if isinstance(ref, str) and len(ref) <= 32:
+                peer.send(_reply(topic, ref, reason))
+            return True
         data = payload.get("payload")
         if not isinstance(data, dict):
             return True
@@ -155,39 +314,47 @@ class RoomRelay:
         if event == "presence" and payload.get("event") == "track":
             presence = {**data, "pid": pid}
             if _valid_presence(presence) and peer.presence != presence:
+                first_track = peer.presence is None
                 peer.presence = presence
-                self._publish_presence(topic, room)
+                if first_track:
+                    self.voice.player_joined(topic, pid)
+                self._publish_presence(
+                    topic, room.peers, upsert=presence, snapshot_for=peer if first_track else None,
+                )
         elif event == "broadcast" and payload.get("event") == "act" and peer.presence is not None:
             action = data.get("k")
             if isinstance(action, str) and 0 < len(action) <= 16 and _scalar_fields(data):
-                message = _encode(topic, "broadcast", {
-                    "type": "broadcast",
-                    "event": "act",
-                    "payload": {**data, "f": pid},
-                })
-                for other in room.values():
-                    if other is not peer:
-                        other.send(message)
+                if action == "msg" and self.voice.chat_muted(topic, pid):
+                    if isinstance(ref, str) and len(ref) <= 32:
+                        peer.send(_reply(topic, ref, "chat_muted"))
+                    return True
+                message = _Action.encode(topic, {**data, "f": pid})
+                room.broadcast_action(peer, message)
         return True
 
     def _leave(self, topic: str, pid: str) -> None:
         room = self._rooms[topic]
-        peer = room.pop(pid)
-        if not room:
+        peer = room.peers.pop(pid)
+        self.voice.player_left(topic, pid)
+        if not room.peers:
+            if room.action_flush is not None:
+                room.action_flush.cancel()
             del self._rooms[topic]
         elif peer.presence is not None:
-            self._publish_presence(topic, room)
+            self._publish_presence(topic, room.peers, remove=pid)
 
     async def handle(self, request: web.Request) -> web.WebSocketResponse:
         if not _same_origin(request):
             raise web.HTTPForbidden()
-        if len(self._sockets) >= MAX_CONNECTIONS:
+        active_connections = len(self._pending_sockets) + len(self._game_sockets) + len(self._voice_sockets)
+        if active_connections >= 2 * MAX_CONNECTIONS or len(self._pending_sockets) >= MAX_CONNECTIONS:
             raise web.HTTPServiceUnavailable()
 
         socket = web.WebSocketResponse(
             heartbeat=20, receive_timeout=60, timeout=3, max_msg_size=MAX_FRAME_BYTES, compress=False
         )
-        self._sockets.add(socket)
+        pool = self._pending_sockets
+        pool.add(socket)
         try:
             await socket.prepare(request)
             hello = await asyncio.wait_for(socket.receive(), JOIN_TIMEOUT)
@@ -195,7 +362,17 @@ class RoomRelay:
                 return socket
 
             join = _decode(hello.data)
-            if not join or join.get("event") != "phx_join":
+            if not join:
+                return socket
+            if join.get("event") == "voice_join":
+                if len(self._voice_sockets) >= MAX_CONNECTIONS:
+                    return socket
+                pool.remove(socket)
+                pool = self._voice_sockets
+                pool.add(socket)
+                await self.voice.handle(socket, join)
+                return socket
+            if join.get("event") != "phx_join":
                 return socket
             topic = join.get("topic")
             ref = join.get("ref")
@@ -213,24 +390,52 @@ class RoomRelay:
                 or not PLAYER_ID.fullmatch(pid)
             ):
                 reply_topic = topic if isinstance(topic, str) and len(topic) <= 64 else ""
-                await socket.send_str(_reply(reply_topic, ref, "invalid_join"))
+                await socket.send_frame(_reply(reply_topic, ref, "invalid_join"), WSMsgType.TEXT)
                 return socket
 
-            room = self._rooms.setdefault(topic, {})
-            if len(room) >= MAX_PLAYERS:
-                await socket.send_str(_reply(topic, ref, "room_full"))
+            if len(self._game_sockets) >= MAX_CONNECTIONS:
+                await socket.send_frame(_reply(topic, ref, "server_full"), WSMsgType.TEXT)
                 return socket
-            if pid in room:
-                await socket.send_str(_reply(topic, ref, "player_in_use"))
+            if self.voice.is_kicked(topic, pid):
+                await socket.send_frame(_reply(topic, ref, "room_kicked"), WSMsgType.TEXT)
                 return socket
 
-            peer = _Peer(socket, request.transport)
-            room[pid] = peer
+            room = self._rooms.setdefault(topic, _Room())
+            if pid in room.peers:
+                await socket.send_frame(_reply(topic, ref, "player_in_use"), WSMsgType.TEXT)
+                return socket
+            if len(room.peers) >= self._max_room_players:
+                await socket.send_frame(_reply(topic, ref, "room_full"), WSMsgType.TEXT)
+                return socket
+
+            requested = payload.get("capabilities")
+            capabilities = frozenset(
+                value for value in requested if isinstance(value, str) and value in CAPABILITIES
+            ) if isinstance(requested, list) else frozenset()
+            batch_prefix = None
+            if "action_batch" in capabilities:
+                batch_prefix = _room_frame_prefix(topic, b"player_actions") + b',"payload":{"actions":['
+
+            pool.remove(socket)
+            pool = self._game_sockets
+            pool.add(socket)
+            peer = _Peer(socket, request.transport, capabilities=capabilities, batch_prefix=batch_prefix)
+            room.peers[pid] = peer
+            voice_ticket = self.voice.register(
+                topic, pid,
+                notify=lambda event, data: peer.send(_encode(topic, event, data)),
+                close_game=lambda: socket.close(code=KICKED_CODE, message=b"kicked"),
+                voice_enabled=VOICE_CAPABILITY in capabilities,
+            )
             writer = asyncio.create_task(peer.write_messages())
             try:
-                peer.send(_reply(topic, ref))
+                peer.send(_reply(
+                    topic, ref, max_players=self._max_room_players,
+                    capabilities=capabilities, voice_ticket=voice_ticket,
+                ))
                 loop = asyncio.get_running_loop()
                 track_deadline = loop.time() + JOIN_TIMEOUT
+                batch_reads = 0
                 while not socket.closed:
                     if peer.presence is None:
                         message = await asyncio.wait_for(socket.receive(), track_deadline - loop.time())
@@ -241,6 +446,10 @@ class RoomRelay:
                     packet = _decode(message.data)
                     if packet is not None and not self._dispatch(topic, pid, peer, packet):
                         break
+                    batch_reads += 1
+                    if batch_reads == READ_BURST:
+                        batch_reads = 0
+                        await asyncio.sleep(0)
             finally:
                 self._leave(topic, pid)
                 writer.cancel()
@@ -248,7 +457,7 @@ class RoomRelay:
         except (OSError, TimeoutError):
             pass
         finally:
-            self._sockets.discard(socket)
+            pool.discard(socket)
             if socket.prepared and not socket.closed:
                 await socket.close()
         return socket
