@@ -24,6 +24,14 @@ ssh -N -o ExitOnForwardFailure=yes \
 
 正式部署时，可用进程管理器运行同一命令，在已有 HTTPS 入口代理页面和 `/realtime`。代理应保留原始 `Host` 和 WebSocket Upgrade。启用多个应用进程前，需要先为它们提供共享的房间状态。
 
+### 可选的 WebSocket 直连入口
+
+如果同一个房间服务同时提供同源和直连 WebSocket，可以把 `index.html` 中
+`<meta name="mygo-direct-wss" content="">` 的 `content` 设为直连入口的完整
+`wss://` 地址。HTTPS 网页会优先尝试直连，在握手报错、超时或连接关闭时使用同源
+`/realtime`。留空时使用同源入口。直连反代应校验网页的 `Origin`，按房间服务的
+同源要求转发 `Host`，并与同源入口指向同一个房间进程。
+
 ### Lightsail 自动发布
 
 在使用 systemd 的 Linux 服务器上安装以下服务。运行环境需要 Python 3.12+、`venv`、`curl`、`tar` 和 `flock`。在仓库根目录执行一次：
