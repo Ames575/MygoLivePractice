@@ -40,7 +40,7 @@ sudo systemctl enable mygo-live.service
 sudo systemctl enable --now mygo-live-update.timer
 ```
 
-定时器约每五分钟读取原仓库 `Ames575/MygoLivePractice` 的 `main`，按提交 SHA 下载源码。新版本先以独立账号安装依赖、运行测试并在 `127.0.0.1:18744` 通过健康检查，再切换 `current` 并重启服务。正式端口的检查失败时恢复上一个版本。更新器保留当前和上一版。暂时缺少服务端入口的 `main` 会留待下一次更新。
+定时器约每 30 分钟读取原仓库 `Ames575/MygoLivePractice` 的 `main`，按提交 SHA 下载源码。新版本先以独立账号安装依赖、运行测试并在 `127.0.0.1:18744` 通过健康检查，再切换 `current` 并重启服务。正式端口的检查失败时恢复上一个版本。更新器保留当前和上一版。暂时缺少服务端入口的 `main` 会留待下一次更新。
 
 Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上可用 `curl -fsS http://127.0.0.1:18743/healthz` 检查服务，或者用 `journalctl -u mygo-live-update.service -n 30` 查看最近发布结果。应用更新会重启进程，结束当时的房间会话。服务单元或更新器本身的改动通过以上安装命令更新。
 
