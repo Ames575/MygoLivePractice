@@ -138,3 +138,21 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
 
         await casey.close()
         await self.assert_presence(alice, {"palice": "Alice"})
+
+    async def test_configured_room_capacity_above_twenty(self):
+        limit = 22
+        async with TestClient(TestServer(create_app(limit))) as client:
+            origin = str(client.make_url("/").origin())
+
+            async def try_join(player):
+                ws = await client.ws_connect("/realtime", headers={"Origin": origin})
+                config = {"config": {"presence": {"key": player}}}
+                await self.send(ws, ROOM, "phx_join", config, "1")
+                return (await self.next_event(ws, "phx_reply", ROOM))["payload"]
+
+            for index in range(limit):
+                self.assertEqual(await try_join(f"p{index}"), {
+                    "status": "ok", "response": {"max_players": limit},
+                })
+            self.assertEqual((await try_join("overflow"))["response"]["reason"], "room_full")
+            self.assertEqual((await try_join("p0"))["response"]["reason"], "player_in_use")

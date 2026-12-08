@@ -4,7 +4,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .realtime import ROOM_CODE, RoomRelay
+from .realtime import DEFAULT_MAX_ROOM_PLAYERS, ROOM_CODE, RoomRelay
 
 
 SITE_ROOT = Path(__file__).resolve().parents[1]
@@ -30,9 +30,9 @@ async def response_headers(request, response):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
 
 
-def create_app():
+def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
     app = web.Application()
-    relay = RoomRelay()
+    relay = RoomRelay(max_room_players)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(relay.shutdown)
     app.router.add_get("/", index)
@@ -49,8 +49,17 @@ def main():
     parser = argparse.ArgumentParser(description="Serve MyGO!!!!! Live Practice and its rooms")
     parser.add_argument("--host", default=os.environ.get("MYGO_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=os.environ.get("MYGO_PORT", "8080"))
+    parser.add_argument(
+        "--max-room-players",
+        type=int,
+        default=os.environ.get("MYGO_MAX_ROOM_PLAYERS", DEFAULT_MAX_ROOM_PLAYERS),
+    )
     args = parser.parse_args()
-    web.run_app(create_app(), host=args.host, port=args.port, access_log=None)
+    try:
+        app = create_app(args.max_room_players)
+    except ValueError as error:
+        parser.error(str(error))
+    web.run_app(app, host=args.host, port=args.port, access_log=None)
 
 
 if __name__ == "__main__":

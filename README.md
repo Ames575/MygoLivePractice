@@ -24,6 +24,9 @@ ssh -N -o ExitOnForwardFailure=yes \
 
 正式部署时，可用进程管理器运行同一命令，在已有 HTTPS 入口代理页面和 `/realtime`。代理应保留原始 `Host` 和 WebSocket Upgrade。启用多个应用进程前，需要先为它们提供共享的房间状态。
 
+可通过环境变量 `MYGO_MAX_ROOM_PLAYERS` 或启动参数
+`--max-room-players` 设置单房间人数。默认 20 人，进程总连接上限为 256。
+
 ### 可选的 WebSocket 直连入口
 
 如果同一个房间服务同时提供同源和直连 WebSocket，可以把 `index.html` 中
