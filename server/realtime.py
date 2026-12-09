@@ -28,7 +28,84 @@ ACTION_BATCH_MIN_PLAYERS = 32
 ACTION_BATCH_WINDOW = 0.004
 READ_BURST = 16
 WRITE_BURST = 8
-CAPABILITIES = frozenset({"action_batch", "roster_delta", MEDIA_CAPABILITY, VOICE_CAPABILITY})
+CIRCLE_CAPABILITY = "circle_v1"
+CIRCLE_AUTH_CAPABILITY = "circle_v2"
+CIRCLE_CAPABILITIES = frozenset({CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY})
+CAPABILITIES = frozenset(
+    {"action_batch", "roster_delta", MEDIA_CAPABILITY, VOICE_CAPABILITY, CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY}
+)
+CIRCLE_MAX = 19
+CIRCLE_ACK_LIMIT = 32
+CIRCLE_REQUEST_MEMORY = 128
+CIRCLE_OPS = frozenset({"open", "join", "arrived", "leave", "add", "dissolve"})
+CIRCLE_DENY_REASONS = frozenset({
+    "circle_exists", "stale_circle", "not_owner", "not_member", "circle_full", "invalid_intent",
+})
+ARRIVAL_KEYS = frozenset({"at", "angle", "x", "z", "distance", "finish"})
+
+def _number(value):
+    return type(value) in (int, float) and abs(value) < 2**53
+
+
+def _identifier(value):
+    return isinstance(value, str) and 0 < len(value) <= 80
+
+
+def _arrival(value):
+    return isinstance(value, dict) and set(value) == ARRIVAL_KEYS and all(_number(v) for v in value.values())
+
+
+def _motion(value):
+    if value is None:
+        return True
+    if not isinstance(value, dict) or set(value) - {"at", "start", "bpm", "id", "next", "circleId"}:
+        return False
+    return (
+        all(_number(value.get(key)) for key in ("at", "start", "bpm"))
+        and 45 <= value["bpm"] <= 300
+        and all(value.get(key) is None or _identifier(value[key]) for key in ("id", "next", "circleId"))
+    )
+
+
+def _circle_round(value):
+    if value is None:
+        return True
+    if not isinstance(value, dict) or type(value.get("rev")) is not int or not _number(value["rev"]):
+        return False
+    if not _identifier(value.get("by")):
+        return False
+    fields = {"id", "rev", "by", "acks"}
+    acks = value.get("acks", [])
+    if not isinstance(acks, list) or len(acks) > 32 or not all(map(_identifier, acks)):
+        return False
+    if value.get("id") is None:
+        return set(value) <= fields
+
+    fields |= {"owner", "name", "members", "count", "spawns", "arrivals", "run", "runOwner", "baseline", "walking"}
+    if set(value) - fields or not all(_identifier(value.get(key)) for key in ("id", "owner", "name", "runOwner")):
+        return False
+    for key in ("members", "walking"):
+        members = value.get(key, [])
+        if not isinstance(members, list) or len(members) > MAX_CONNECTIONS or not all(map(_identifier, members)):
+            return False
+    count, spawns, arrivals = value.get("count"), value.get("spawns"), value.get("arrivals", [])
+    if type(count) is not int or not 0 <= count <= 19 or not isinstance(spawns, list):
+        return False
+    if len(spawns) != count or not all(map(_number, spawns)) or not isinstance(arrivals, list) or len(arrivals) > count:
+        return False
+    return (
+        all(plan is None or _arrival(plan) for plan in arrivals)
+        and _motion(value.get("run"))
+        and _number(value.get("baseline"))
+    )
+
+
+def _valid_action(data, capabilities):
+    slots = {"wmotion": ("motion", _motion), "cstate": ("round", _circle_round), "crecover": ("round", _circle_round)}
+    if not (capabilities & CIRCLE_CAPABILITIES) or data.get("k") not in slots:
+        return _scalar_fields(data)
+    key, validate = slots[data["k"]]
+    return key in data and validate(data[key]) and _scalar_fields({k: v for k, v in data.items() if k != key})
 
 
 def _same_origin(request: web.Request) -> bool:
@@ -86,8 +163,16 @@ def _scalar_fields(data: dict) -> bool:
     )
 
 
-def _valid_presence(data: dict) -> bool:
-    return _scalar_fields(data) and len(json.dumps(data)) <= MAX_PRESENCE_BYTES
+def _valid_presence(data: dict, capabilities: frozenset[str]) -> bool:
+    if not (capabilities & CIRCLE_CAPABILITIES):
+        return _scalar_fields(data) and len(json.dumps(data)) <= MAX_PRESENCE_BYTES
+    metadata = {k: v for k, v in data.items() if k not in {"round", "motion"}}
+    return (
+        _scalar_fields(metadata)
+        and len(json.dumps(metadata)) <= MAX_PRESENCE_BYTES
+        and _circle_round(data.get("round"))
+        and _motion(data.get("motion"))
+    )
 
 
 def _reply(
@@ -208,9 +293,27 @@ class _Peer:
 
 
 @dataclass(slots=True)
+class _Circle:
+    """Authoritative 開圈 session for one room.
+
+    ``round`` uses the same JSON shape the client already renders. ``rev`` is
+    monotonic across the whole room so a stale snapshot can never win, and
+    ``requests`` remembers committed intent ids for idempotent retries.
+    """
+
+    round: dict | None = None
+    rev: int = 0
+    requests: dict[str, int] = field(default_factory=dict)
+    last_motion_src_at: float = -math.inf
+
+
+@dataclass(slots=True)
 class _Room:
     peers: dict[str, _Peer] = field(default_factory=dict)
     media: RoomMedia = field(default_factory=RoomMedia)
+    circle: _Circle = field(default_factory=_Circle)
+    seq: dict[str, int] = field(default_factory=dict)
+    next_seq: int = 0
     last_action: float = -math.inf
     action_flush: asyncio.TimerHandle | None = None
 
@@ -339,6 +442,210 @@ class RoomRelay:
                     other.send_action(action)
         return None
 
+    # --- 開圈 (circle) authoritative state ---------------------------------
+    # The browser keeps rendering the ring, NPCs and seats; this process keeps
+    # the single copy of the session so two openers can never fork a circle and
+    # late joiners or reconnects get one snapshot instead of a client race.
+
+    def _circle_send(self, topic: str, room: _Room, payload: dict, *, only: _Peer | None = None) -> None:
+        action = _Action.encode(topic, payload)
+        peers = (only,) if only is not None else room.peers.values()
+        for peer in peers:
+            if peer is not None and peer.presence is not None:
+                peer.send_action(action)
+
+    def _circle_publish(self, topic: str, room: _Room, *, only: _Peer | None = None) -> None:
+        round_state = room.circle.round
+        if round_state is not None:
+            self._circle_send(
+                topic, room, {"f": "server", "k": "cstate", "round": round_state, "now": now_ms()}, only=only,
+            )
+
+    def _circle_deny(self, topic: str, room: _Room, peer: _Peer, reason: str, request) -> None:
+        self._circle_send(
+            topic, room,
+            {"f": "server", "k": "cdeny", "reason": reason, "request": request if isinstance(request, str) else ""},
+            only=peer,
+        )
+
+    def _circle_commit(self, topic: str, room: _Room, round_state: dict, request: str | None) -> None:
+        circle = room.circle
+        circle.rev += 1
+        round_state["rev"] = circle.rev
+        round_state["by"] = "server"
+        if request is not None:
+            acks = [ack for ack in (round_state.get("acks") or []) if ack != request]
+            round_state["acks"] = (acks + [request])[-CIRCLE_ACK_LIMIT:]
+            circle.requests[request] = circle.rev
+            while len(circle.requests) > CIRCLE_REQUEST_MEMORY:
+                circle.requests.pop(next(iter(circle.requests)))
+        circle.round = round_state
+        self._circle_publish(topic, room)
+
+    def _circle_close(self, topic: str, room: _Room, request: str | None = None) -> None:
+        # A closed round keeps only the fields the browser protocol allows
+        # without an id, so it also survives the presence schema check.
+        room.circle.last_motion_src_at = -math.inf
+        self._circle_commit(
+            topic, room, {"id": None, "rev": room.circle.rev, "by": "server", "acks": list(room.circle.round.get("acks") or []) if room.circle.round else []}, request
+        )
+
+    def _circle_next_owner(self, room: _Room, members: list[str]) -> str:
+        # Peer order is join order, the same order the client uses for seats
+        # and for circle ownership handoff.
+        for pid in room.peers:
+            if pid in members:
+                return pid
+        return members[0] if members else ""
+
+    def _circle_replace_members(
+        self, topic: str, room: _Room, round_state: dict, members: list[str], walking: list[str], request: str | None,
+    ) -> None:
+        if not members:
+            self._circle_close(topic, room, request)
+            return
+        updated = {**round_state, "members": members, "walking": walking}
+        if round_state.get("owner") not in members:
+            owner = self._circle_next_owner(room, members)
+            room.circle.last_motion_src_at = -math.inf
+            updated.update({
+                "owner": owner,
+                "walking": [member for member in walking if member != owner],
+                "runOwner": owner,
+                "run": None,
+                "baseline": 0,
+            })
+        self._circle_commit(topic, room, updated, request)
+
+    def _circle_drop(self, topic: str, room: _Room, pid: str) -> None:
+        round_state = room.circle.round
+        if not round_state or round_state.get("id") is None or pid not in (round_state.get("members") or []):
+            return
+        members = [member for member in round_state["members"] if member != pid]
+        walking = [member for member in (round_state.get("walking") or []) if member != pid]
+        self._circle_replace_members(topic, room, round_state, members, walking, None)
+
+    def _circle_observe_motion(self, topic: str, room: _Room, pid: str, motion: dict, src_at: float) -> None:
+        round_state = room.circle.round
+        if not round_state or round_state.get("owner") != pid:
+            return
+        if motion.get("circleId") != round_state.get("id") or not _motion(motion):
+            return
+        if src_at <= room.circle.last_motion_src_at:
+            return
+        room.circle.last_motion_src_at = src_at
+        run = {key: motion[key] for key in ("at", "start", "bpm", "id", "next", "circleId") if key in motion}
+        round_state["run"] = run
+        round_state["runOwner"] = pid
+        round_state["baseline"] = motion["at"]
+
+    def _circle_intent(self, topic: str, room: _Room, peer: _Peer, pid: str, act: dict) -> None:
+        request = act.get("request")
+        op = act.get("op")
+        if not _identifier(request) or op not in CIRCLE_OPS:
+            self._circle_deny(topic, room, peer, "invalid_intent", request)
+            return
+        if request in room.circle.requests:
+            # Same intent retried after a lost frame: answer without committing.
+            self._circle_publish(topic, room, only=peer)
+            return
+        round_state = room.circle.round
+        if op == "open":
+            if round_state is not None and round_state.get("id"):
+                if round_state.get("owner") == pid:
+                    self._circle_publish(topic, room, only=peer)
+                else:
+                    self._circle_deny(topic, room, peer, "circle_exists", request)
+                return
+            name = act.get("name")
+            clean_name = name.strip()[:24] if isinstance(name, str) else ""
+            room.circle.last_motion_src_at = -math.inf
+            self._circle_commit(topic, room, {
+                "id": request,
+                "owner": pid,
+                "name": clean_name or pid[:24],
+                "members": [pid],
+                "walking": [],
+                "count": 0,
+                "spawns": [],
+                "arrivals": [],
+                "run": None,
+                "runOwner": pid,
+                "baseline": 0,
+                "acks": [],
+            }, request)
+            return
+        if round_state is None or round_state.get("id") is None or round_state.get("id") != act.get("id"):
+            self._circle_deny(topic, room, peer, "stale_circle", request)
+            return
+        members = list(round_state.get("members") or [])
+        if op == "add":
+            if round_state.get("owner") != pid:
+                self._circle_deny(topic, room, peer, "not_owner", request)
+                return
+            if round_state.get("count", 0) >= CIRCLE_MAX:
+                self._circle_deny(topic, room, peer, "circle_full", request)
+                return
+            arrival = act.get("arrival")
+            if arrival is not None and not _arrival(arrival):
+                self._circle_deny(topic, room, peer, "invalid_intent", request)
+                return
+            spawns = list(round_state.get("spawns") or [])
+            at = max(now_ms() + 115, (spawns[-1] + 240) if spawns else 0)
+            arrivals = list(round_state.get("arrivals") or [])
+            if arrival is not None:
+                duration = max(1, arrival["finish"] - arrival["at"])
+                finish = at + duration
+                if not _number(finish):
+                    self._circle_deny(topic, room, peer, "invalid_intent", request)
+                    return
+                arrivals.append({
+                    "at": at,
+                    "angle": arrival["angle"],
+                    "x": arrival["x"],
+                    "z": arrival["z"],
+                    "distance": arrival["distance"],
+                    "finish": finish,
+                })
+            else:
+                arrivals.append(None)
+            self._circle_commit(topic, room, {
+                **round_state, "count": round_state.get("count", 0) + 1,
+                "spawns": [*spawns, at], "arrivals": arrivals,
+            }, request)
+            return
+        if op == "join":
+            if pid in members:
+                self._circle_publish(topic, room, only=peer)
+                return
+            walking = list(round_state.get("walking") or [])
+            if act.get("walk") is True and pid not in walking:
+                walking.append(pid)
+            self._circle_commit(topic, room, {**round_state, "members": [*members, pid], "walking": walking}, request)
+            return
+        if op == "arrived":
+            if pid not in members:
+                self._circle_deny(topic, room, peer, "not_member", request)
+                return
+            walking = list(round_state.get("walking") or [])
+            if pid not in walking:
+                self._circle_publish(topic, room, only=peer)
+                return
+            self._circle_commit(topic, room, {**round_state, "walking": [member for member in walking if member != pid]}, request)
+            return
+        if op == "leave":
+            if pid not in members:
+                self._circle_publish(topic, room, only=peer)
+                return
+            walking = [member for member in (round_state.get("walking") or []) if member != pid]
+            self._circle_replace_members(topic, room, round_state, [m for m in members if m != pid], walking, request)
+            return
+        if op == "dissolve":
+            if round_state.get("owner") != pid:
+                self._circle_deny(topic, room, peer, "not_owner", request)
+                return
+            self._circle_close(topic, room, request)
+
     def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
         ref = packet.get("ref")
         if packet.get("topic") == "phoenix" and packet.get("event") == "heartbeat":
@@ -373,7 +680,11 @@ class RoomRelay:
         if event == "presence" and payload.get("event") == "track":
             presence = {key: value for key, value in data.items() if key != "rv"}
             presence["pid"] = pid
-            if _valid_presence(presence) and peer.presence != presence:
+            if pid not in room.seq:
+                room.seq[pid] = room.next_seq
+                room.next_seq += 1
+            presence["seq"] = room.seq[pid]
+            if _valid_presence(presence, peer.capabilities) and peer.presence != presence:
                 first_track = peer.presence is None
                 peer.presence = presence
                 if first_track:
@@ -384,9 +695,40 @@ class RoomRelay:
                 if first_track:
                     new_peer = None if self.voice.host_id(topic) == pid else peer
                     self._publish_media(topic, room, new_peer=new_peer)
+                    self._circle_publish(topic, room, only=peer)
         elif event == "broadcast" and payload.get("event") == "act" and peer.presence is not None:
             action = data.get("k")
-            if isinstance(action, str) and 0 < len(action) <= 16 and _scalar_fields(data):
+            if action == "cdeny":
+                # Denials are server-only; never relay spoofed cdeny frames.
+                return True
+            if CIRCLE_AUTH_CAPABILITY in peer.capabilities and action == "cintent":
+                self._circle_intent(topic, room, peer, pid, data)
+                return True
+            if action == "cstate" and (
+                CIRCLE_AUTH_CAPABILITY in peer.capabilities
+                or any(CIRCLE_AUTH_CAPABILITY in member.capabilities for member in room.peers.values())
+            ):
+                # Authoritative rooms trust the relay; ignore client snapshots
+                # so a stale or forged round can never overwrite the room.
+                return True
+            if action == "wmotion":
+                if not (peer.capabilities & CIRCLE_CAPABILITIES):
+                    return True
+                motion = data.get("motion")
+                if not isinstance(motion, dict) or not _motion(motion):
+                    return True
+                # Rebase the leader's timestamps onto the relay clock first so
+                # both relayed frames and late-join snapshots share one clock.
+                src_at = motion["at"]
+                snow = now_ms()
+                delta = snow - src_at
+                rebased_start = motion["start"] + delta
+                if not _number(rebased_start):
+                    return True
+                rebased_motion = {**motion, "at": snow, "start": rebased_start}
+                self._circle_observe_motion(topic, room, pid, rebased_motion, src_at)
+                data = {**data, "snow": snow, "motion": rebased_motion}
+            if isinstance(action, str) and 0 < len(action) <= 16 and _valid_action(data, peer.capabilities):
                 if action == "vs":
                     reason = self._set_media(topic, pid, peer, {"kind": "video", "media": {
                         "type": "vod", "bv": data.get("bv"), "p": data.get("p", 1),
@@ -411,8 +753,10 @@ class RoomRelay:
     def _leave(self, topic: str, pid: str) -> None:
         room = self._rooms[topic]
         peer = room.peers.pop(pid)
+        room.seq.pop(pid, None)
         was_host = self.voice.host_id(topic) == pid
         self.voice.player_left(topic, pid)
+        self._circle_drop(topic, room, pid)
         if not room.peers:
             if room.action_flush is not None:
                 room.action_flush.cancel()
@@ -466,6 +810,7 @@ class RoomRelay:
                 or not topic.startswith(TOPIC_PREFIX)
                 or not ROOM_CODE.fullmatch(topic[len(TOPIC_PREFIX):])
                 or not isinstance(pid, str)
+                or pid == "server"
                 or not PLAYER_ID.fullmatch(pid)
             ):
                 reply_topic = topic if isinstance(topic, str) and len(topic) <= 64 else ""
