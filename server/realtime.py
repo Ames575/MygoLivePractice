@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
+from .media import MEDIA_CAPABILITY, RoomMedia, now_ms
 from .voice import KICKED_CODE, VOICE_CAPABILITY, VoiceRelay
 
 ROOM_CODE = re.compile(r"[a-z0-9]{4,12}")
@@ -27,7 +28,7 @@ ACTION_BATCH_MIN_PLAYERS = 32
 ACTION_BATCH_WINDOW = 0.004
 READ_BURST = 16
 WRITE_BURST = 8
-CAPABILITIES = frozenset({"action_batch", "roster_delta", VOICE_CAPABILITY})
+CAPABILITIES = frozenset({"action_batch", "roster_delta", MEDIA_CAPABILITY, VOICE_CAPABILITY})
 
 
 def _same_origin(request: web.Request) -> bool:
@@ -86,12 +87,7 @@ def _scalar_fields(data: dict) -> bool:
 
 
 def _valid_presence(data: dict) -> bool:
-    video = data.get("rv")
-    return (
-        (video is None or (isinstance(video, dict) and _scalar_fields(video)))
-        and _scalar_fields({key: value for key, value in data.items() if key != "rv"})
-        and len(json.dumps(data)) <= MAX_PRESENCE_BYTES
-    )
+    return _scalar_fields(data) and len(json.dumps(data)) <= MAX_PRESENCE_BYTES
 
 
 def _reply(
@@ -214,6 +210,7 @@ class _Peer:
 @dataclass(slots=True)
 class _Room:
     peers: dict[str, _Peer] = field(default_factory=dict)
+    media: RoomMedia = field(default_factory=RoomMedia)
     last_action: float = -math.inf
     action_flush: asyncio.TimerHandle | None = None
 
@@ -237,10 +234,13 @@ class _Room:
 
 
 class RoomRelay:
-    def __init__(self, max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS) -> None:
+    def __init__(
+        self, max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS, *, song_files: frozenset[str] = frozenset()
+    ) -> None:
         if not 1 <= max_room_players <= MAX_CONNECTIONS:
             raise ValueError(f"Room capacity must be between 1 and {MAX_CONNECTIONS}")
         self._max_room_players = max_room_players
+        self._song_files = song_files
         self._rooms: dict[str, _Room] = {}
         self._pending_sockets: set[web.WebSocketResponse] = set()
         self._game_sockets: set[web.WebSocketResponse] = set()
@@ -258,21 +258,28 @@ class RoomRelay:
     def _publish_presence(
         self,
         topic: str,
-        room: dict[str, _Peer],
+        room: _Room,
         *,
         upsert: dict | None = None,
         remove: str | None = None,
         snapshot_for: _Peer | None = None,
     ) -> None:
         snapshot = delta = None
-        for peer in room.values():
+        peers = room.peers
+        for peer in peers.values():
             if "roster_delta" not in peer.capabilities or peer is snapshot_for:
                 if snapshot is None:
-                    snapshot = _encode(topic, "presence_state", {
+                    presences = {
                         pid: {"metas": [member.presence]}
-                        for pid, member in room.items()
+                        for pid, member in peers.items()
                         if member.presence is not None
-                    })
+                    }
+                    host = presences.get(self.voice.host_id(topic))
+                    video = room.media.legacy_vod()
+                    if host is not None and video is not None:
+                        # The older protocol used the host's presence for late VOD joins.
+                        host["metas"] = [{**host["metas"][0], "rv": video}]
+                    snapshot = _encode(topic, "presence_state", presences)
                 peer.send(snapshot)
             elif peer.presence is not None:
                 if delta is None:
@@ -280,10 +287,41 @@ class RoomRelay:
                         "upserts": [] if upsert is None else [upsert],
                         "removes": [] if remove is None else [remove],
                         "host_id": self.voice.host_id(topic),
-                        "count": sum(member.presence is not None for member in room.values()),
+                        "count": sum(member.presence is not None for member in peers.values()),
                         "max_players": self._max_room_players,
                     })
                 peer.send(delta)
+
+    def _publish_media(self, topic: str, room: _Room, *, new_peer: _Peer | None = None) -> None:
+        peers = (new_peer,) if new_peer is not None else room.peers.values()
+        message = None
+        for peer in peers:
+            if peer.presence is not None and MEDIA_CAPABILITY in peer.capabilities:
+                if message is None:
+                    message = _encode(topic, "room_media_state", room.media.snapshot(self.voice.host_id(topic)))
+                peer.send(message)
+
+    def _set_media(self, topic: str, pid: str, peer: _Peer, payload: dict) -> str | None:
+        if self.voice.host_id(topic) != pid:
+            return "host_only"
+        kind = payload.get("kind")
+        room = self._rooms[topic]
+        if "media" not in payload or not room.media.update(kind, payload["media"], self._song_files):
+            return "invalid_media"
+        self._publish_media(topic, room)
+
+        video = room.media.legacy_vod() if kind == "video" else None
+        if video is not None:
+            action = None
+            for other in room.peers.values():
+                if other is not peer and MEDIA_CAPABILITY not in other.capabilities:
+                    if action is None:
+                        action = _Action.encode(topic, {
+                            **video, "dm": int(video["dm"]), "k": "vs", "f": pid,
+                            "by": peer.presence.get("n", ""), "cd": max(1, video["at"] - now_ms()),
+                        })
+                    other.send_action(action)
+        return None
 
     def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
         ref = packet.get("ref")
@@ -306,24 +344,46 @@ class RoomRelay:
             if isinstance(ref, str) and len(ref) <= 32:
                 peer.send(_reply(topic, ref, reason))
             return True
+        if event == "room_media" and MEDIA_CAPABILITY in peer.capabilities:
+            reason = self._set_media(topic, pid, peer, payload)
+            if isinstance(ref, str) and len(ref) <= 32:
+                peer.send(_reply(topic, ref, reason))
+            return True
         data = payload.get("payload")
         if not isinstance(data, dict):
             return True
 
         room = self._rooms[topic]
         if event == "presence" and payload.get("event") == "track":
-            presence = {**data, "pid": pid}
+            presence = {key: value for key, value in data.items() if key != "rv"}
+            presence["pid"] = pid
             if _valid_presence(presence) and peer.presence != presence:
                 first_track = peer.presence is None
                 peer.presence = presence
                 if first_track:
                     self.voice.player_joined(topic, pid)
                 self._publish_presence(
-                    topic, room.peers, upsert=presence, snapshot_for=peer if first_track else None,
+                    topic, room, upsert=presence, snapshot_for=peer if first_track else None,
                 )
+                if first_track:
+                    new_peer = None if self.voice.host_id(topic) == pid else peer
+                    self._publish_media(topic, room, new_peer=new_peer)
         elif event == "broadcast" and payload.get("event") == "act" and peer.presence is not None:
             action = data.get("k")
             if isinstance(action, str) and 0 < len(action) <= 16 and _scalar_fields(data):
+                if action == "vs":
+                    reason = self._set_media(topic, pid, peer, {"kind": "video", "media": {
+                        "type": "vod", "bv": data.get("bv"), "p": data.get("p", 1),
+                        "sec": data.get("sec", 0), "dm": data.get("dm") in (True, 1),
+                        "delay": data.get("cd", 3000),
+                    }})
+                    if reason is not None and isinstance(ref, str) and len(ref) <= 32:
+                        peer.send(_reply(topic, ref, reason))
+                    return True
+                if action == "vcd" and self.voice.host_id(topic) != pid:
+                    if isinstance(ref, str) and len(ref) <= 32:
+                        peer.send(_reply(topic, ref, "host_only"))
+                    return True
                 if action == "msg" and self.voice.chat_muted(topic, pid):
                     if isinstance(ref, str) and len(ref) <= 32:
                         peer.send(_reply(topic, ref, "chat_muted"))
@@ -335,13 +395,16 @@ class RoomRelay:
     def _leave(self, topic: str, pid: str) -> None:
         room = self._rooms[topic]
         peer = room.peers.pop(pid)
+        was_host = self.voice.host_id(topic) == pid
         self.voice.player_left(topic, pid)
         if not room.peers:
             if room.action_flush is not None:
                 room.action_flush.cancel()
             del self._rooms[topic]
         elif peer.presence is not None:
-            self._publish_presence(topic, room.peers, remove=pid)
+            self._publish_presence(topic, room, remove=pid)
+            if was_host:
+                self._publish_media(topic, room)
 
     async def handle(self, request: web.Request) -> web.WebSocketResponse:
         if not _same_origin(request):
