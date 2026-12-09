@@ -4,6 +4,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from .bilibili import bilibili_session, resolve_bilibili_room
 from .realtime import DEFAULT_MAX_ROOM_PLAYERS, ROOM_CODE, RoomRelay
 
 
@@ -37,6 +38,7 @@ def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
         path.name for path in music.glob("*") if path.suffix.lower() == ".mp3" and path.is_file() and not path.is_symlink()
     )
     relay = RoomRelay(max_room_players, song_files=song_files)
+    app.cleanup_ctx.append(bilibili_session)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(relay.shutdown)
     app.router.add_get("/", index)
@@ -44,6 +46,7 @@ def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
     app.router.add_get("/healthz", health)
     app.router.add_get("/r/{code}", room_link)
     app.router.add_get("/realtime", relay.handle, allow_head=False)
+    app.router.add_get("/bilibili/live/{id}", resolve_bilibili_room, allow_head=False)
     app.router.add_static("/assets/", SITE_ROOT / "assets")
     app.router.add_static("/music/", music)
     return app
