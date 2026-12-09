@@ -2985,6 +2985,8 @@ function Ui(t,e,a){
   const liveOrigin = "https://www.bilibili.com";
   const words = (zh,ja) => document.documentElement.lang==="ja" ? ja : zh;
   const liveRoomId = value => /^[1-9]\d{0,11}$/.test(value || "");
+  // Bilibili redirects these Singapore Major rooms to two aliases of the same page.
+  const eventLiveRooms = {"34":"21622808", "35":"21622811"};
   let liveLookup = null;
   let currentMedia = null;
   let currentFrame = null;
@@ -3045,7 +3047,7 @@ function Ui(t,e,a){
     }
     if (url.hostname === "www.bilibili.com" && url.pathname === "/blackboard/live/live-activity-player.html") {
       const id=url.searchParams.get("cid");
-      return liveRoomId(id) ? {type:"live",room_id:id} : null;
+      return liveRoomId(id) ? {type:"live",publicId:id} : null;
     }
     let id=null;
     if (["www.bilibili.com","bilibili.com","m.bilibili.com"].includes(url.hostname)) {
@@ -3069,8 +3071,7 @@ function Ui(t,e,a){
         }
       } catch {} finally { clearTimeout(timeout); }
     }
-    // The Singapore Major event page has no cross-origin API for standalone HTML.
-    return publicId === "35" ? "21622811" : publicId;
+    return eventLiveRooms[publicId] ?? publicId;
   }
 
   function cancelLiveLookup() {
