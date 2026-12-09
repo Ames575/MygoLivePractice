@@ -165,6 +165,12 @@
 <style>
 #vidPanel [hidden] { display: none !important; }
 #biliExternal { text-decoration: none; }
+#biliScreen iframe[data-room-video="vod"]:not([data-local-controls]) {
+  width: 400px;
+  height: 225px;
+  transform: scale(2.4);
+  transform-origin: top left;
+}
 #roomDirectory { margin-top: 16px; }
 #roomDirectoryTitle { margin: 0 0 6px; font-size: 13px; }
 #roomDirectoryStatus { margin: 6px 0 0; }
@@ -1715,6 +1721,10 @@ function _onWsMsg(raw){
   if(m.topic===u.topic&&m.event==="room_media_state"&&roomMediaState.supported&&m.payload){
     const {host_id,song,video,revision,now}=m.payload;
     if(Number.isFinite(now))roomMediaClock={at:now+u.roomMediaLag,received:performance.now()};
+    if(!roomMediaState.ready&&!roomMediaState.video&&video?.type==="vod"&&host_id!==u.myPid&&innerWidth<720){
+      r("roomPanel").classList.remove("open");
+      r("roomBtn").setAttribute("aria-expanded","false");
+    }
     publishRoomMedia({joined:true,ready:true,supported:true,host:host_id===u.myPid,host_id,song,video,revision});
     return;
   }
@@ -3257,7 +3267,7 @@ function Ui(t,e,a){
       words("同步当前进度","現在位置に同期");
     localPlayRow.hidden=!state.joined||currentMedia?.type!=="vod";
     localPlayBtn.textContent=words("本机播放或开声","この端末で再生・音声を有効にする");
-    hideControlsBtn.hidden=!matchMedia("(any-hover: hover)").matches;
+    hideControlsBtn.hidden=!currentFrame?.hasAttribute("data-local-controls");
     hideControlsBtn.textContent=words("收起播放器控件","操作パネルを隠す");
     external.hidden=!currentMedia;
     if(currentMedia)external.href=sourceUrl(currentMedia);
@@ -3403,19 +3413,30 @@ function Ui(t,e,a){
     endLocalVideoControl?.();
     stopCaptureOnly();
     const live=media.type==="live";
-    const src=new URL(live?liveOrigin+"/blackboard/live/live-activity-player.html":"https://player.bilibili.com/player.html");
+    const sharedVod=shared&&!live;
+    const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||
+      (/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+    const mobileVod=sharedVod&&(appleMobile||/Android/.test(navigator.userAgent));
+    let player="https://player.bilibili.com/player.html";
+    if(live)player=liveOrigin+"/blackboard/live/live-activity-player.html";
+    // Bilibili's redirected player can leave the screen blank in iOS WebKit.
+    else if(sharedVod&&appleMobile)player=liveOrigin+"/blackboard/html5mobileplayer.html";
+    const src=new URL(player);
     const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:1,danmaku:0,entrance:0,recommend:0} :
       {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
-       danmaku:media.dm?1:0,autoplay:shared?1:0,muted:0};
+       danmaku:media.dm?1:0,autoplay:mobileVod?"true":shared?1:0,muted:mobileVod?"true":0};
     src.search=new URLSearchParams(params);
     const ifr = document.createElement("iframe");
     ifr.src = src.href;
     ifr.title=live?words("B 站直播","Bilibili ライブ"):words("B 站视频","Bilibili 動画");
     ifr.setAttribute("scrolling", "no");
     ifr.setAttribute("frameborder", "no");
-    ifr.setAttribute("allow", "autoplay; encrypted-media; fullscreen");
+    // The Bilibili mobile player redirects from player.bilibili.com to www.bilibili.com.
+    ifr.setAttribute("allow",sharedVod?
+      "autoplay https://player.bilibili.com https://www.bilibili.com; encrypted-media; fullscreen":
+      "autoplay; encrypted-media; fullscreen");
     ifr.referrerPolicy = "no-referrer";
-    if(shared){ifr.dataset.roomVideo="true";ifr.tabIndex=-1;ifr.style.pointerEvents="none"}
+    if(shared){ifr.dataset.roomVideo=media.type;ifr.tabIndex=-1;ifr.style.pointerEvents="none"}
     currentMedia=media;
     currentFrame=ifr;
     openingPlayer=shared&&!live;
@@ -3424,6 +3445,7 @@ function Ui(t,e,a){
       if(currentFrame!==ifr)return;
       openingPlayer=false;
       updUI();
+      if(mobileVod)showToast(words("手机端点播默认静音，可在背景视频开声","モバイルでは消音で開始します。背景動画から音声を有効にできます"));
     },{once:true});
     scrEl.replaceChildren(ifr);
 
@@ -3642,13 +3664,16 @@ function Ui(t,e,a){
     if(currentMedia?.type!=="vod"||!frame?.dataset.roomVideo)return;
     endLocalVideoControl?.();
     // A blocked cross-origin player needs an actual click inside its own frame.
+    frame.dataset.localControls="";
     frame.style.pointerEvents="auto";
     const lock=()=>{
       clearTimeout(timer);
       frame.removeEventListener("pointerleave",relockAfterExit);
+      delete frame.dataset.localControls;
       frame.style.pointerEvents="none";
       if(document.activeElement===frame)frame.blur();
       endLocalVideoControl=null;
+      updUI();
     };
     const relockAfterExit=()=>{
       clearTimeout(timer);
@@ -3658,6 +3683,7 @@ function Ui(t,e,a){
     let timer=setTimeout(lock,15000);
     endLocalVideoControl=lock;
     frame.addEventListener("pointerleave",relockAfterExit,{once:true});
+    updUI();
     hideVideoPanel();
     showToast(hint);
   }
@@ -3666,7 +3692,8 @@ function Ui(t,e,a){
     allowLocalVideoControl(words("点击舞台画面里的播放或音量按钮","舞台画面の再生ボタンか音量ボタンを押してください"));
   });
   hideControlsBtn.addEventListener("click", () => {
-    allowLocalVideoControl(words("把鼠标移入舞台画面，稍停后再移出","舞台画面にカーソルを合わせてから、少し待って外してください"));
+    endLocalVideoControl?.();
+    hideVideoPanel();
   });
 
   window.addEventListener("roommediachange",event=>syncVideo(event.detail));
