@@ -300,6 +300,10 @@
       <button id="syncCatchBtn" class="ghostBtn" type="button">現在位置に同期</button>
       <a id="biliExternal" class="ghostBtn" target="_blank" rel="noopener noreferrer" hidden>Bilibiliで開く</a>
     </div>
+    <div class="row" id="biliLocalPlayRow" hidden>
+      <button id="biliLocalPlay" class="ghostBtn" type="button">この端末で再生</button>
+      <button id="biliHideControls" class="ghostBtn" type="button">操作パネルを隠す</button>
+    </div>
     <div class="btns" id="biliActRow" hidden>
       <button id="biliClose" class="ghostBtn" type="button">✕ 動画を閉じる</button>
     </div>
@@ -2973,6 +2977,7 @@ function Ui(t,e,a){
         syncBox = $("vidSyncBox"), syncTimeIn = $("syncTimeIn"), timeRow = $("biliTimeRow"), loadRow = $("biliLoadRow"),
         syncCdOnlyBtn = $("syncCdOnlyBtn"), syncCatchRow = $("syncCatchRow"),
         syncCatchBtn = $("syncCatchBtn"), captureControls = $("biliCaptureControls"),
+        localPlayRow = $("biliLocalPlayRow"), localPlayBtn = $("biliLocalPlay"), hideControlsBtn = $("biliHideControls"),
         external = $("biliExternal"), vidTip = $("vidTip"), liveStatus = $("biliLiveStatus"),
         vidCdEl = $("vidCd"), vidCdInfo = $("vidCdInfo"), vidCdNum = $("vidCdNum"),
         actRow = $("biliActRow"), closeBtn = $("biliClose"),
@@ -2990,6 +2995,8 @@ function Ui(t,e,a){
   let liveLookup = null;
   let currentMedia = null;
   let currentFrame = null;
+  let openingPlayer = false;
+  let endLocalVideoControl = null;
   let liveNotice = "";
   let roomVideoKey = null;
   let wasInRoom = false;
@@ -3088,7 +3095,8 @@ function Ui(t,e,a){
     const state=room.state;
     const canSet=!state.joined||state.host;
     const live=(canSet ? parseBili(inp.value) : state.video)?.type==="live";
-    vidBtn.textContent = active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
+    vidBtn.textContent = openingPlayer ? words("📺 正在打开视频", "📺 動画を開いています") :
+      active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
     vidBtn.classList.toggle("playing", active);
     inp.placeholder=words("BV 号、B 站视频或直播链接","BV番号・動画・ライブのURL");
     inp.disabled=!canSet;
@@ -3109,6 +3117,10 @@ function Ui(t,e,a){
     syncCatchBtn.textContent=currentMedia?.type==="live" ?
       (liveNotice==="muted"||liveNotice==="blocked" ? words("启用本机声音","この端末で音声を有効にする") : words("重新连接直播","ライブに再接続")) :
       words("同步当前进度","現在位置に同期");
+    localPlayRow.hidden=!state.joined||currentMedia?.type!=="vod";
+    localPlayBtn.textContent=words("本机播放或开声","この端末で再生・音声を有効にする");
+    hideControlsBtn.hidden=!matchMedia("(any-hover: hover)").matches;
+    hideControlsBtn.textContent=words("收起播放器控件","操作パネルを隠す");
     external.hidden=!currentMedia;
     if(currentMedia)external.href=sourceUrl(currentMedia);
     external.textContent=words("在 B 站打开","Bilibiliで開く");
@@ -3250,6 +3262,7 @@ function Ui(t,e,a){
   }
 
   function loadVideo(media, shared) {
+    endLocalVideoControl?.();
     stopCaptureOnly();
     const live=media.type==="live";
     const src=new URL(live?liveOrigin+"/blackboard/live/live-activity-player.html":"https://player.bilibili.com/player.html");
@@ -3267,7 +3280,13 @@ function Ui(t,e,a){
     if(shared){ifr.dataset.roomVideo="true";ifr.tabIndex=-1;ifr.style.pointerEvents="none"}
     currentMedia=media;
     currentFrame=ifr;
+    openingPlayer=shared&&!live;
     liveNotice="";
+    if(openingPlayer)ifr.addEventListener("load",()=>{
+      if(currentFrame!==ifr)return;
+      openingPlayer=false;
+      updUI();
+    },{once:true});
     scrEl.replaceChildren(ifr);
 
     active = true;
@@ -3334,6 +3353,7 @@ function Ui(t,e,a){
     scrEl.appendChild(v);
     currentFrame=null;
     currentMedia=null;
+    openingPlayer=false;
     liveNotice="";
     v.play().catch(() => {});
 
@@ -3356,12 +3376,14 @@ function Ui(t,e,a){
   }
 
   function closeVideo(fromCaptureEnd, silent=false) {
+    endLocalVideoControl?.();
     const wasCap = mode === "capture";
     stopCaptureOnly();
     active = false;
     mode = "";
     currentFrame=null;
     currentMedia=null;
+    openingPlayer=false;
     liveNotice="";
     scrEl.textContent = "";
     stageEl.classList.remove("on");
@@ -3475,6 +3497,38 @@ function Ui(t,e,a){
     }
     if(room.state.joined&&media.at>room.now())return;
     loadVideo(media,room.state.joined);
+  });
+
+  function allowLocalVideoControl(hint) {
+    const frame=currentFrame;
+    if(currentMedia?.type!=="vod"||!frame?.dataset.roomVideo)return;
+    endLocalVideoControl?.();
+    // A blocked cross-origin player needs an actual click inside its own frame.
+    frame.style.pointerEvents="auto";
+    const lock=()=>{
+      clearTimeout(timer);
+      frame.removeEventListener("pointerleave",relockAfterExit);
+      frame.style.pointerEvents="none";
+      if(document.activeElement===frame)frame.blur();
+      endLocalVideoControl=null;
+    };
+    const relockAfterExit=()=>{
+      clearTimeout(timer);
+      // Let Bilibili receive the pointer exit before removing the frame from hit testing.
+      timer=setTimeout(lock,100);
+    };
+    let timer=setTimeout(lock,15000);
+    endLocalVideoControl=lock;
+    frame.addEventListener("pointerleave",relockAfterExit,{once:true});
+    hideVideoPanel();
+    showToast(hint);
+  }
+
+  localPlayBtn.addEventListener("click", () => {
+    allowLocalVideoControl(words("点击舞台画面里的播放或音量按钮","舞台画面の再生ボタンか音量ボタンを押してください"));
+  });
+  hideControlsBtn.addEventListener("click", () => {
+    allowLocalVideoControl(words("把鼠标移入舞台画面，稍停后再移出","舞台画面にカーソルを合わせてから、少し待って外してください"));
   });
 
   window.addEventListener("roommediachange",event=>syncVideo(event.detail));
