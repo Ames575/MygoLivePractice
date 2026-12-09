@@ -399,6 +399,7 @@
     leave({ reconnecting: true });
     if (previousRoom !== topic) ignored = new Set();
     previousRoom = topic;
+    suspended = false;
     if (typeof ticket !== "string" || !ticket) return;
     session = {
       topic, pid, url: socket.url, ticket, send, onKick, hostId: null, restrictions: null,
@@ -510,7 +511,7 @@
             if (!active.ready) ws.close();
             else if (active.mic && message.reason === "voice_busy") setStatus("voiceBusy");
           }
-        } else if (active.ready && active.listening) {
+        } else if (active.ready && active.listening && !suspended) {
           playVoiceFrame(active, event.data);
         }
       });
@@ -562,7 +563,7 @@
   function syncVoiceSettings(disableOpus = false) {
     if (session?.ready && session.socket.readyState === WebSocket.OPEN) {
       const active = session;
-      const payload = { mic: active.mic, listening: active.listening };
+      const payload = { mic: active.mic && !suspended, listening: active.listening && !suspended };
       if (disableOpus) payload.opus = false;
       active.socket.send(JSON.stringify({ event: "voice_settings", payload }));
     }
@@ -635,7 +636,7 @@
       if (!active.encoder) {
         const encoder = new AudioEncoder({
           output(chunk) {
-            if (session !== active || active.encoder !== encoder || !active.mic ||
+            if (session !== active || active.encoder !== encoder || !active.mic || suspended ||
                 socket.readyState !== WebSocket.OPEN || socket.bufferedAmount >= OPUS_BUFFER_LIMIT) return;
             if (chunk.duration !== FRAME_MICROSECONDS || chunk.byteLength > OPUS_MAX_BYTES) {
               withdrawOpus(active);
@@ -721,7 +722,7 @@
         channelCount: 1, processorOptions: { opus: active.codec === "opus" }
       });
       active.worklet.port.onmessage = ({ data }) => {
-        if (!current() || !active.mic || !active.ready || active.socket.readyState !== WebSocket.OPEN) return;
+        if (!current() || !active.mic || suspended || !active.ready || active.socket.readyState !== WebSocket.OPEN) return;
         if (active.codec === "opus") {
           if (data.byteLength === SAMPLES * Int16Array.BYTES_PER_ELEMENT) sendOpus(active, data);
         } else if (data.byteLength === BLOCK_BYTES && active.socket.bufferedAmount < BLOCK_BYTES * 5) {
@@ -882,8 +883,19 @@
     playback.next += buffer.duration;
   }
 
+  let suspended = false;
+  function setSuspended(value) {
+    const next = Boolean(value);
+    if (suspended === next) return;
+    suspended = next;
+    if (session) {
+      if (suspended) stopPlayback(null, session);
+      syncVoiceSettings();
+    }
+  }
+
   window.RoomVoice = {
-    join, leave, handle, setPlayers,
+    join, leave, handle, setPlayers, setSuspended,
     kickMessage: () => label("kicked"),
     get textMuted() { return textMuted(); }
   };

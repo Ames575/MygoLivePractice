@@ -4,7 +4,12 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .bilibili import bilibili_session, resolve_bilibili_room
+from .bilibili import (
+    bilibili_session,
+    resolve_bilibili_live_title,
+    resolve_bilibili_room,
+    resolve_bilibili_vod_title,
+)
 from .realtime import DEFAULT_MAX_ROOM_PLAYERS, ROOM_CODE, RoomRelay
 
 
@@ -52,6 +57,8 @@ def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
     app.router.add_get("/r/{code}", room_link)
     app.router.add_get("/realtime", relay.handle, allow_head=False)
     app.router.add_get("/bilibili/live/{id}", resolve_bilibili_room, allow_head=False)
+    app.router.add_get("/bilibili/title/vod/{bvid}", resolve_bilibili_vod_title, allow_head=False)
+    app.router.add_get("/bilibili/title/live/{id}", resolve_bilibili_live_title, allow_head=False)
     app.router.add_static("/assets/", SITE_ROOT / "assets")
     app.router.add_static("/music/", music)
     return app
