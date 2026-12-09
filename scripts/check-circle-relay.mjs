@@ -3,11 +3,17 @@
 // Usage: node scripts/check-circle-relay.mjs [pageRoot]
 //   pageRoot defaults to http://127.0.0.1:8781/
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME = process.env.CHROME_PATH || [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+].find(existsSync) || 'google-chrome';
 const ROOT = (process.argv[2] || 'http://127.0.0.1:8781/').replace(/\/+$/, '') + '/';
 const PORT = 9341;
 const profile = mkdtempSync(join(tmpdir(), 'cdp-circle-'));
@@ -183,5 +189,6 @@ try {
   assert(relevant.length === 0, 'no page errors during the circle session');
 } finally {
   chrome.kill();
+  rmSync(profile, { recursive: true, force: true });
 }
 process.exit(0);

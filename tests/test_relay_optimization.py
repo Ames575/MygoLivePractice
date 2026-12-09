@@ -167,6 +167,6 @@ class MixedRosterTests(unittest.IsolatedAsyncioTestCase):
         await self.track(rejoined, "Rejoined")
         self.assertEqual(set(await self.packet(rejoined, "presence_state")), {"legacy", "modern"})
         self.assertEqual(await self.packet(modern, "players_delta"), {
-            "upserts": [{"n": "Rejoined", "pid": "legacy", "seq": 0}], "removes": [],
+            "upserts": [{"n": "Rejoined", "pid": "legacy", "seq": 2}], "removes": [],
             "host_id": "modern", "count": 2, "max_players": 80,
         })

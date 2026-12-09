@@ -369,3 +369,76 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         handed = await self.wait_circle(guest, "cstate")
         self.assertEqual(handed["round"]["owner"], "pguest")
         self.assertNotIn("phost", handed["round"]["members"])
+
+    async def test_circle_validation_security_and_clock_rebase(self):
+        # Reserved sender id "server" cannot join.
+        spoof = await self.connect()
+        await self.send(spoof, ROOM, "phx_join", {"config": {"presence": {"key": "server"}}}, "1")
+        reply = await self.next_event(spoof, "phx_reply", ROOM)
+        self.assertEqual(reply["payload"]["status"], "error")
+        self.assertEqual(reply["payload"]["response"]["reason"], "invalid_join")
+
+        host, guest = await self.open_room()
+        await self.intent(host, "open", "open-1", name="Host")
+        await self.wait_circle(host, "cstate")
+        await self.wait_circle(guest, "cstate")
+
+        # Non-member cannot commit arrived.
+        await self.intent(guest, "arrived", "arr-out", id="open-1")
+        self.assertEqual((await self.wait_circle(guest, "cdeny"))["reason"], "not_member")
+
+        # Invalid arrival payload is denied; valid arrival is rebased onto relay clock.
+        await self.intent(host, "add", "add-bad", id="open-1", arrival={"evil": 1})
+        self.assertEqual((await self.wait_circle(host, "cdeny"))["reason"], "invalid_intent")
+        await self.intent(host, "add", "add-ok", id="open-1",
+                          arrival={"at": 100, "angle": 0.5, "x": 1.0, "z": 4.0, "distance": 2.0, "finish": 599})
+        await self.wait_circle(host, "cstate")
+        added = await self.wait_circle(guest, "cstate")
+        self.assertEqual(added["round"]["arrivals"][0]["at"], added["round"]["spawns"][0])
+        self.assertEqual(added["round"]["arrivals"][0]["finish"] - added["round"]["arrivals"][0]["at"], 499)
+
+        # Malformed wmotion frames are dropped cleanly without crashing the socket.
+        for bad in ({"at": 1000}, {"at": 1000, "start": "bad"}, {"at": True, "start": None}):
+            await self.send(host, ROOM, "broadcast", {"event": "act", "payload": {"k": "wmotion", "motion": bad}}, "4")
+
+        # Valid wmotion is rebased onto relay clock and stored in round.run without srcAt.
+        good = {"id": "raisnake", "at": 10_000, "start": 9_500, "bpm": 140, "circleId": "open-1"}
+        await self.send(host, ROOM, "broadcast", {"event": "act", "payload": {"k": "wmotion", "motion": good}}, "5")
+        relayed = await self.wait_circle(guest, "wmotion")
+        self.assertEqual(relayed["motion"]["at"], relayed["snow"])
+        self.assertEqual(relayed["motion"]["at"] - relayed["motion"]["start"], 500)
+
+        # Late joiner receives rebased run on relay clock without disallowed srcAt key.
+        late = await self.connect()
+        await self.join_circle(late, "plate", ("circle_v1", "circle_v2"))
+        await self.track_player(late, "plate", "Late")
+        await self.next_event(host, "presence_state", ROOM)
+        snapshot = await self.wait_circle(late, "cstate")
+        self.assertIsNotNone(snapshot["round"]["run"])
+        self.assertNotIn("srcAt", snapshot["round"]["run"])
+        self.assertEqual(snapshot["round"]["run"]["at"], relayed["snow"])
+        self.assertEqual(snapshot["round"]["baseline"], relayed["snow"])
+
+        # Client-sent cdeny and legacy circle_v1 cstate are blocked in a circle_v2 room.
+        legacy = await self.connect()
+        await self.join_circle(legacy, "plegacy", ("circle_v1",))
+        await self.track_player(legacy, "plegacy", "Legacy")
+        await self.next_event(host, "presence_state", ROOM)
+        await self.wait_circle(legacy, "cstate")
+        await self.send(legacy, ROOM, "broadcast", {
+            "event": "act", "payload": {"k": "cdeny", "reason": "not_owner", "request": "spoof"},
+        }, "6")
+        await self.send(legacy, ROOM, "broadcast", {
+            "event": "act", "payload": {"k": "cstate", "round": {"id": None, "rev": 9999, "by": "plegacy", "acks": []}},
+        }, "7")
+
+        # Owner leaving while sole remaining member is walking clears walking on handoff.
+        await self.intent(guest, "join", "join-walk", id="open-1", walk=True)
+        walking_state = await self.wait_circle(guest, "cstate")
+        self.assertEqual(walking_state["f"], "server")
+        self.assertEqual(walking_state["round"]["id"], "open-1")
+        self.assertIn("pguest", walking_state["round"]["walking"])
+        await self.send(host, ROOM, "phx_leave", {}, "8")
+        handed = await self.wait_circle(guest, "cstate")
+        self.assertEqual(handed["round"]["owner"], "pguest")
+        self.assertEqual(handed["round"]["walking"], [])

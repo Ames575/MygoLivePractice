@@ -62,7 +62,7 @@ function japanese() {
 }
 
 function name(id) {
-  return names[id]?.[japanese() ? 1 : 0] ?? poses[id].label;
+  return names[id]?.[japanese() ? 1 : 0] ?? poses?.[id]?.label ?? id;
 }
 
 function setStatus(message) {
@@ -83,9 +83,9 @@ function updateActions() {
   more.setAttribute('aria-label', extraLabel);
   more.title = extraLabel;
   extras.setAttribute('aria-label', extraLabel);
-  const hintText = ja ? 'BPM ボタンを拍に合わせて3回叩くと測定、長押しで手入力。' : '跟着节拍点 BPM 按钮，至少三下测出速度；长按可手动输入。';
+  const hintText = ja ? 'BPM ボタンを拍に合わせて3回以上タップで測定、押したまま左右ドラッグで調整。' : '跟着节拍点 BPM 按钮（至少三下）测速，或按住左右滑动直接调速。';
   if (hint.textContent !== hintText) hint.textContent = hintText;
-  tempo.title = ja ? 'BPM ボタンで打拍、長押しで手入力' : '点按打拍测 BPM，长按手动输入';
+  tempo.title = ja ? 'タップで BPM 測定、左右ドラッグで調整' : '点按打拍测 BPM，按住左右滑动调速';
   tempo.textContent = bpm + ' BPM';
   beats.value = active ? active.beats + ' 拍' : '— 拍';
   if (loadFailed) setStatus(ja ? '読込失敗・開き直して再試行' : '动作加载失败，重新打开可重试');
@@ -100,6 +100,7 @@ function broadcast(kind, data) {
 }
 
 function start(id) {
+  if (!poses?.[id]) return;
   active = { id, ...poses[id] };
   if (!circleEnabled) broadcast('wot', { i: id, b: active.beats, v: bpm });
   if (!tempoEntered && !hintSeen) {
@@ -396,7 +397,11 @@ window.addEventListener('mygo:stage-tempo', ({detail}) => {
   }
   updateActions();
 });
-window.addEventListener('langchange', updateActions);
+window.addEventListener('langchange', () => {
+  updateActions();
+  circleLabel();
+  updateInviteLocale();
+});
 
 // Each transition carries a wall-clock phase and the queued technique, so a
 // room snapshot can start rendering without having seen the original event.
@@ -441,8 +446,11 @@ function peerAct(pid, kind, act) {
     const now = Date.now();
     rememberMotion(pid, { id: act.i, at: now, start: now, bpm: act.v || bpm, legacy: true });
   } else if (kind === 'wote' && remoteTechniques.get(pid)?.legacy) remoteTechniques.delete(pid);
-  else if (kind === 'cstate' && serverAuthority) applyRound(act.round, { fromServer: true });
-  else if (kind === 'cdeny' && serverAuthority) rejectCircleIntent(act.request, act.reason);
+  else if (kind === 'cstate' && serverAuthority) {
+    if (pid === 'server') applyRound(act.round, { fromServer: true, serverNow: act.now });
+  } else if (kind === 'cdeny' && serverAuthority) {
+    if (pid === 'server') rejectCircleIntent(act.request, act.reason);
+  }
   else if (!circleEnabled) return;
   else if (kind === 'cstate' && roomOnline.has(pid) && pid === roomPlayers[0] && act.round?.by === pid) applyRound(act.round);
   else if (kind === 'creq' && roomOnline.has(pid)) broadcast('crecover', { to: pid, round: roomRound });
@@ -659,6 +667,14 @@ function memberSeats(members, arrivals) {
 }
 
 function setWalkingSeats(members, walking, order, occupancy, radius, centerZ) {
+  if (!order.length || !(occupancy > 0)) {
+    const count = Math.max(1, walking.length);
+    walking.forEach((pid, index) => {
+      const angle = Math.PI + index * TAU / count;
+      circle.seats.set(pid, { ...ringPoint(angle, radius, centerZ), arriving: true });
+    });
+    return;
+  }
   const offsets = new Map();
   let edge = -.5;
   const occupied = order.map(seat => {
@@ -830,24 +846,42 @@ function drawNpcs(now) {
 
 function circleLabel() {
   if (!circleButton) return;
+  const ja = japanese();
   const member = session.members.has(selfPid());
-  let label = '开圈';
+  let label = ja ? 'サークル' : '开圈';
   if (session.active) {
-    if (session.initiator === selfPid()) label = '加人 ' + session.npcCount;
-    else if (member) label = '圈中';
-    else label = '加入';
+    if (session.initiator === selfPid()) label = (ja ? 'NPC追加 ' : '加人 ') + session.npcCount;
+    else if (member) label = ja ? '参加中' : '圈中';
+    else label = ja ? '参加' : '加入';
   }
+  dissolveButton.textContent = ja ? '解散' : '解散';
   dissolveButton.hidden = !session.active || session.initiator !== selfPid();
   circleButton.textContent = label;
   circleButton.setAttribute('aria-pressed', String(member));
   circleButton.title = session.active
-    ? (member ? '长按退出开圈' : '点一下加入开圈')
-    : '点一下开圈，长按退出';
+    ? (member
+      ? (ja ? '長押しでサークル退出' : '长按退出开圈')
+      : (ja ? 'タップでサークル参加' : '点一下加入开圈'))
+    : (ja ? 'タップで開円・NPC追加、長押しで退出' : '点一下开圈，长按退出');
 }
 
+let inviteSender = '';
+function updateInviteLocale() {
+  const ja = japanese();
+  const text = document.getElementById('circleInviteText');
+  const joinBtn = document.getElementById('circleJoinBtn');
+  const ignoreBtn = document.getElementById('circleIgnoreBtn');
+  if (text) {
+    const who = inviteSender || (ja ? '誰か' : '有人');
+    text.textContent = ja ? who + ' がサークルを開始しました' : who + ' 发起了开圈';
+  }
+  if (joinBtn) joinBtn.textContent = ja ? '参加' : '加入';
+  if (ignoreBtn) ignoreBtn.textContent = ja ? '無視' : '忽略';
+}
 function hideInvite() { invite.classList.remove('show'); }
 function showInvite(name) {
-  document.getElementById('circleInviteText').textContent = (name || '有人') + ' 发起了开圈';
+  inviteSender = name || '';
+  updateInviteLocale();
   invite.classList.add('show');
 }
 
@@ -858,13 +892,14 @@ let roomRound = null;
 let roomReady = false;
 let recoveringRoom = false;
 let serverAuthority = false;
+let needServerSync = false;
 let roomOnline = new Set();
 const circleIntents = [];
 let intentTimer;
 
 function roomPresence() {
   if (!circleEnabled) return {};
-  return { round: roomRound, motion: localMotion };
+  return serverAuthority ? { motion: localMotion } : { round: roomRound, motion: localMotion };
 }
 
 function newerRound(a, b) {
@@ -874,9 +909,9 @@ function newerRound(a, b) {
 // The relay speaks its own clock. Convert the times it sends into this
 // machine's clock once, so spawns, entrance durations and the leader motion all
 // share one time base with Date.now() below.
-function localizeRound(round) {
-  const serverNow = round?.now;
-  if (!Number.isFinite(serverNow)) return round;
+function localizeRound(round, serverNowOverride) {
+  const serverNow = Number.isFinite(serverNowOverride) ? serverNowOverride : round?.now;
+  if (!round || !Number.isFinite(serverNow)) return round;
   const skew = serverNow - Date.now();
   const shift = value => (Number.isFinite(value) ? value - skew : value);
   const out = { ...round };
@@ -888,17 +923,20 @@ function localizeRound(round) {
       : arrival));
   }
   if (round.run) out.run = { ...round.run, at: shift(round.run.at), start: shift(round.run.start) };
-  if (Number.isFinite(round.baseline)) out.baseline = shift(round.baseline);
+  if (Number.isFinite(round.baseline) && round.baseline > 0) out.baseline = shift(round.baseline);
   return out;
 }
 
 function applyRound(round, options = {}) {
-  round = localizeRound(round);
+  round = localizeRound(round, options.serverNow);
+  if (!round) return;
   const fromServer = options.fromServer === true;
   if (fromServer) {
-    // The relay owns the session; only a newer server revision may replace it.
-    if (round && roomRound && Number.isFinite(round.rev) && Number.isFinite(roomRound.rev)
+    // The relay owns the session; only a newer server revision may replace it
+    // unless we just reconnected and need to re-sync against a possibly restarted relay.
+    if (!needServerSync && roomRound && Number.isFinite(round.rev) && Number.isFinite(roomRound.rev)
       && round.rev < roomRound.rev) return;
+    needServerSync = false;
   } else if (!newerRound(round, roomRound)) return;
   const previousId = roomRound?.id;
   if (round.id && previousId && previousId !== round.id) closeCircle();
@@ -916,7 +954,7 @@ function applyRound(round, options = {}) {
     syncNpcs(session.npcCount, round.spawns, round.arrivals);
     circleLabel();
   }
-  window.__syncPres?.();
+  if (!serverAuthority) window.__syncPres?.();
   retireCircleIntents();
   clearTimeout(intentTimer);
   if (circleIntents.length && roomReady) intentTimer = setTimeout(flushCircleIntent, 0);
@@ -941,13 +979,14 @@ function useServerCircle(capabilities) {
 function rejectCircleIntent(request, reason) {
   const index = circleIntents.findIndex(intent => intent.request === request);
   if (index >= 0) circleIntents.splice(index, 1);
+  const ja = japanese();
   const message = {
-    circle_exists: '这个房间已经开了圈',
-    stale_circle: '圈已更换，请重新加入',
-    not_owner: '只有圈主可以加人或解散',
-    not_member: '你不在圈里',
-    circle_full: '圈里已经满员',
-    invalid_intent: '开圈操作无效',
+    circle_exists: ja ? 'この部屋ではすでにサークルが開かれています' : '这个房间已经开了圈',
+    stale_circle: ja ? 'サークルが切り替わりました。再度参加してください' : '圈已更换，请重新加入',
+    not_owner: ja ? 'NPC追加・解散はサークル主のみ操作できます' : '只有圈主可以加人或解散',
+    not_member: ja ? 'サークルに参加していません' : '你不在圈里',
+    circle_full: ja ? 'サークルは満員です' : '圈里已经满员',
+    invalid_intent: ja ? '無効なサークル操作です' : '开圈操作无效',
   }[reason];
   if (message) window.__toast?.(message);
   flushCircleIntent();
@@ -1044,6 +1083,7 @@ function roomRoster(entries) {
 function roomDisconnected() {
   roomReady = false;
   recoveringRoom = !!roomRound;
+  needServerSync = true;
   clearTimeout(intentTimer);
   intentTimer = undefined;
   roomOnline.clear();
@@ -1055,6 +1095,8 @@ function leaveRoom() {
   roomRound = null;
   roomPlayers = [];
   roomDisconnected();
+  serverAuthority = false;
+  needServerSync = false;
   circleIntents.length = 0;
   inRoomRoster = false;
   remoteTechniques.clear();
@@ -1064,11 +1106,19 @@ function npcCount(value) {
   return Math.min(CIRCLE_MAX, Math.max(0, Math.trunc(Number(value)) || 0));
 }
 
+function makeRequestId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
 
 function retireCircleIntents() {
   while (circleIntents.length) {
     const act = circleIntents[0];
     const round = roomRound;
+    if (act.op === 'arrived' && (!round?.id || !round.walking?.includes(selfPid()))) {
+      circleIntents.shift();
+      continue;
+    }
     if (!round?.acks?.includes(act.request) &&
         (act.op === 'open' ? !round?.id :
           act.id === round?.id && (!['add', 'dissolve'].includes(act.op) || round.owner === selfPid()))) break;
@@ -1111,7 +1161,7 @@ function flushCircleIntent() {
 function sendCircle(op) {
   if (op !== 'add' && circleIntents.some(intent => intent.op === op)) return;
   const intent = { op, id: roomRound?.id, name: op === 'open' ? myName() : undefined,
-    walk: op === 'join', request: crypto.randomUUID() };
+    walk: op === 'join', request: makeRequestId() };
   circleIntents.push(intent);
   if (circleIntents.length === 1) flushCircleIntent();
 }
@@ -1265,10 +1315,12 @@ function crowdPlace(point, now) {
 }
 
 let circleCameraActive = false;
+function circleCameraOn() { return circleEnabled && circle.on; }
 function beforeRender(camera, defaultFov, now) {
   if (!circleEnabled) return;
   drawNpcs(now);
-  if (session.active) {
+  const takeCamera = circle.on;
+  if (takeCamera) {
     const radius = circle.radius;
     camera.up.set(0, 1, 0);
     camera.position.set(circle.center.x, 4.2 + radius * 1.1, circle.center.z + radius + 3.4);
@@ -1281,7 +1333,7 @@ function beforeRender(camera, defaultFov, now) {
     camera.fov = defaultFov;
     camera.updateProjectionMatrix();
   }
-  circleCameraActive = session.active;
+  circleCameraActive = takeCamera;
 }
 
 function circleSeat(pid) {
@@ -1292,6 +1344,8 @@ function circleCenter() { return session.active ? circle.center : null; }
 
 window.__circle = circle;
 window.__session = session;
-window.mygoWotagei = { tapBeat: acceptTap, pose, peerPose, peerAct, circleSeat, circleCenter, arriveCircle, crowdPlace, beforeRender, roomRoster, roomPresence, roomDisconnected, leaveRoom, useServerCircle };
+window.mygoWotagei = { tapBeat: acceptTap, pose, peerPose, peerAct, circleSeat, circleCenter, circleCameraOn, arriveCircle, crowdPlace, beforeRender, roomRoster, roomPresence, roomDisconnected, leaveRoom, useServerCircle };
 updateActions();
+circleLabel();
+updateInviteLocale();
 ensurePoses();
