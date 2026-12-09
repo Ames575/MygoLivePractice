@@ -1,6 +1,6 @@
 import unittest
 
-from aiohttp import WSServerHandshakeError
+from aiohttp import WSMsgType, WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.app import create_app
@@ -76,6 +76,66 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("<!doctype html>", (await response.text()).lower())
         async with self.client.get("/healthz") as response:
             self.assertEqual(response.status, 200)
+
+    async def test_directory_lists_only_rooms_with_tracked_players(self):
+        async with TestClient(TestServer(create_app(2))) as client:
+            origin = str(client.make_url("/").origin())
+            host, guest, pending = [await client.ws_connect("/realtime", headers={"Origin": origin}) for _ in range(3)]
+
+            async def assert_rooms(expected):
+                async with client.get("/rooms") as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertEqual(await response.json(), {"rooms": expected})
+
+            blue = {"code": "blue01", "players": 1, "max_players": 2}
+            red = {"code": "red02", "players": 1, "max_players": 2}
+            await self.join(host, "phost")
+            await self.join(guest, "pguest")
+            await self.join(pending, "pother", OTHER_ROOM)
+            await assert_rooms([])
+
+            await self.track(host, "phost", "Host")
+            await self.assert_presence(host, {"phost": "Host"})
+            await self.assert_presence(guest, {"phost": "Host"})
+            await assert_rooms([blue])
+
+            await self.track(guest, "pguest", "Guest")
+            names = {"phost": "Host", "pguest": "Guest"}
+            await self.assert_presence(host, names)
+            await self.assert_presence(guest, names)
+            await self.track(pending, "pother", "Other", OTHER_ROOM)
+            await self.assert_presence(pending, {"pother": "Other"}, OTHER_ROOM)
+            await assert_rooms([{**blue, "players": 2}, red])
+
+            await guest.close()
+            await self.assert_presence(host, {"phost": "Host"})
+            await assert_rooms([blue, red])
+
+            await self.send(host, ROOM, "phx_leave", {}, "3")
+            self.assertEqual((await host.receive(timeout=3)).type, WSMsgType.CLOSE)
+            await assert_rooms([red])
+
+    async def test_directory_join_rejects_missing_or_untracked_rooms(self):
+        config = {"config": {"presence": {"key": "pguest"}}, "join_existing": True}
+
+        async def assert_room_closed():
+            guest = await self.connect()
+            await self.send(guest, ROOM, "phx_join", config, "1")
+            reply = await self.next_event(guest, "phx_reply", ROOM)
+            self.assertEqual(reply["payload"], {"status": "error", "response": {"reason": "room_closed"}})
+            await guest.close()
+
+        await assert_room_closed()
+        host = await self.connect()
+        await self.join(host, "phost")
+        await assert_room_closed()
+
+        await self.track(host, "phost", "Host")
+        await self.assert_presence(host, {"phost": "Host"})
+        guest = await self.connect()
+        await self.send(guest, ROOM, "phx_join", config, "1")
+        await self.assert_reply(guest, ROOM, "1")
 
     async def test_websocket_rejects_missing_or_foreign_origin(self):
         for headers in ({}, {"Origin": "https://example.com"}):
