@@ -160,6 +160,11 @@
 </script>
 <style>:root{--ink:#050a14;--panel:rgba(8,15,28,.82);--line:rgba(155,205,235,.2);--text:#eef6ff;--mute:#94abc4;--hot:#ff7890;--cy:#77bbdd;--ok:#77dd77;--disp:"Dela Gothic One","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;--body:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;color-scheme:dark}*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--ink);color:var(--text);font-family:var(--body);overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}button,input,select{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--cy);outline-offset:2px}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}#view{position:fixed;inset:0;touch-action:none}#view canvas{display:block;width:100%;height:100%}#err{position:fixed;inset:0;display:none;place-items:center;padding:24px;text-align:center;color:var(--mute)}#bar{position:fixed;top:0;left:0;right:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;z-index:5}#bar .grp{display:flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px 6px;background:rgba(14,10,26,.88)}#bar label{font-size:11px;color:var(--mute);font-weight:700;letter-spacing:.08em}.b{background:#ffffff14;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;white-space:nowrap}.b:active{background:var(--hot);border-color:var(--hot)}.b kbd{font:inherit;font-size:10px;color:var(--mute);margin-left:4px}#topR{position:fixed;top:8px;right:10px;z-index:7;display:flex;gap:6px}#bar{padding-right:158px}body.hud1 #bar,body.hud2 #bar,body.hud1 .sheet,body.hud2 .sheet,body.hud2 #names{display:none}body.hud1 #topR .b,body.hud2 #topR .b{opacity:.28}body.hud1 #topR .b:hover,body.hud2 #topR .b:hover{opacity:1}@media(pointer:coarse){.b kbd{display:none}}.sheet{position:fixed;top:56px;left:10px;right:10px;max-width:420px;z-index:6;background:var(--panel);border:1px solid var(--line);border-radius:14px;background:rgba(14,10,26,.92);display:none;flex-direction:column;font-size:13px;max-height:calc(100% - 250px);overflow:hidden}.sheet.open{display:flex}.sheet .tabs{display:flex;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line);overflow-x:auto;flex:none;scrollbar-width:none}.sheet .tabs::-webkit-scrollbar{display:none}.sheet .tab{flex:1 0 auto;background:none;border:0;border-bottom:2px solid transparent;padding:10px 5px 8px;font-size:12px;font-weight:700;color:var(--mute);white-space:nowrap}.sheet .tab.on{color:var(--text);border-bottom-color:var(--hot)}.sheet .tabp{display:none;flex-direction:column;gap:12px;padding:14px 16px;overflow:auto;min-height:0;overscroll-behavior:contain}.sheet .tabp.on{display:flex}.sheet .row{display:flex;gap:10px;align-items:center;justify-content:space-between}.sheet .pair{display:flex;gap:6px;align-items:center}.sheet input[type=checkbox]{width:22px;height:22px;accent-color:var(--hot)}.sheet select{background:#1b1530;border:1px solid var(--line);border-radius:8px;padding:6px 8px}.sheet input[type=number],.sheet input[type=text]{background:#1b1530;border:1px solid var(--line);border-radius:8px;padding:7px 9px;color:inherit;font:inherit;-webkit-user-select:text;user-select:text}.sheet input[type=number]{width:4em;font-variant-numeric:tabular-nums}.sheet input[type=range]{flex:1;accent-color:var(--hot);min-width:0}.sheet .row>span:not(.lbl){min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}.sheet b{color:var(--text)}.sheet .hint{margin:0;color:var(--mute);font-size:11.5px;line-height:1.55}.sheet .tutBtn{align-self:flex-start;background:var(--hot);border:1px solid var(--hot);color:#fff;border-radius:999px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer}.sheet .tutBtn:active{filter:brightness(1.1)}.sheet .tutBtn:disabled{opacity:.5}.sheet .ghostBtn{background:none;border:1px solid var(--line);color:var(--mute);border-radius:999px;padding:8px 12px;font-size:12px;font-weight:700}.step{display:flex;align-items:center;gap:4px}.step button{width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:#ffffff14;font-size:18px;font-weight:700;line-height:1;padding:0}.step button:active{background:var(--hot);border-color:var(--hot)}.step button:disabled{opacity:.3}.step output{min-width:2.2em;text-align:center;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}#memMap{position:relative;height:96px;flex:none;border:1px solid var(--line);border-radius:10px;background:#ffffff0a}#memMap:after{content:"客席";position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:9px;font-weight:700;letter-spacing:.2em;color:var(--mute);pointer-events:none}#memMap button{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;padding:0;border-radius:50%;border:1px solid rgba(0,0,0,.45);font-size:9px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;transition:left .25s,top .25s,transform .12s;touch-action:none;cursor:grab}#memMap button.oshi{box-shadow:0 0 0 2px var(--ink),0 0 0 4px #fff;z-index:1}#memMap button.sel{box-shadow:0 0 0 2px var(--ink),0 0 0 4px var(--cy);transform:scale(1.2);z-index:2}#memMap button.drop{box-shadow:0 0 0 2px var(--ink),0 0 0 4px var(--cy);transform:scale(1.3);z-index:2}#memMap button.drag{transition:none;z-index:3;opacity:.85;cursor:grabbing}#memList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}#memList li{display:flex;align-items:center;gap:8px}#memList .no{width:1.5em;flex:none;text-align:right;color:var(--mute);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}#memList input[type=color]{-webkit-appearance:none;appearance:none;width:36px;height:36px;flex:none;padding:0;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}#memList input[type=color]::-webkit-color-swatch-wrapper{padding:3px}#memList input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}#memList input[type=color]::-moz-color-swatch{border:0;border-radius:5px}#memList input[type=text]{flex:1;min-width:0}#grpName{flex:1;min-width:0;max-width:15em}#memList .tag{width:1em;flex:none;font-size:10px;font-weight:700;color:var(--mute)}#memList label{display:flex;align-items:center;gap:4px;flex:none;font-size:11px;font-weight:700;color:var(--mute)}#memList input[type=radio]{width:18px;height:18px;margin:0;accent-color:var(--hot)}.sheet .btns{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}#shareOut,.urlRow{display:flex;gap:6px}#shareOut[hidden]{display:none}#shareOut input,.urlRow input{flex:1;min-width:0;font-size:12px}#shareOut button,.urlRow button{flex:none;background:#ffffff14;border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700}.tip{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#ffffff0d;font-size:12px;line-height:1.6}.tip[hidden]{display:none}.tip.warn{border-color:var(--hot);background:#ff3d8b24}.tip.warn .ghostBtn{background:var(--hot);border-color:var(--hot);color:#fff}#roomIn{display:flex;flex-direction:column;gap:12px}#roomIn[hidden],.sheet .btns[hidden]{display:none}#meName{flex:1;min-width:0;max-width:12em}#meColor{-webkit-appearance:none;appearance:none;width:44px;height:32px;padding:0;border:1px solid var(--line);border-radius:8px;background:none}#meColor::-webkit-color-swatch-wrapper{padding:3px}#meColor::-webkit-color-swatch{border:0;border-radius:5px}#roomList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}#roomList li{display:flex;align-items:center;gap:8px;min-height:30px}#roomList i{width:12px;height:12px;flex:none;border-radius:50%;border:1px solid #fff}#roomList .nm{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#roomList button{flex:none;background:#ffffff14;border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700}#names{position:fixed;inset:0;z-index:4;overflow:hidden;pointer-events:none}.nameTag{position:absolute;left:0;top:0;padding:2px 9px;border-radius:999px;border:2px solid #fff;background:#0e0a1ab8;font-size:11px;font-weight:700;white-space:nowrap;will-change:transform}.chatBub{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%) scale(.92);opacity:0;pointer-events:none;background:rgba(10,16,30,.92);color:#f2f8ff;border:1px solid rgba(119,187,221,.6);border-radius:12px;padding:4px 9px;font-size:11.5px;font-weight:600;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:opacity .18s,transform .18s}.chatBub.show{opacity:1;transform:translateX(-50%) scale(1)}#myBub{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}#myBub .chatBub{bottom:0}#padList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}#padList li{display:flex;align-items:center;gap:6px}#padList .nm{flex:1;min-width:0;font-size:12.5px}#padList .bind{flex:none;min-width:9.5em;background:#1b1530;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;font-weight:700;text-align:center}#padList .bind.none{color:var(--mute);font-weight:500}#padList .bind.cap{background:var(--hot);border-color:#fff;color:#fff}#padList .clr{flex:none;width:28px;height:28px;padding:0;background:none;border:1px solid var(--line);border-radius:8px;color:var(--mute);font-size:14px;line-height:1}#padList .clr:disabled{opacity:.25}.sheet .tabp[data-tab=help]{gap:0}.sheet .tabp[data-tab=help] .tutBtn{margin-bottom:10px}.sheet .about{margin:0 0 12px;font-size:12.5px;line-height:1.65}.sheet details{border-top:1px solid var(--line);padding:10px 0 2px}.sheet summary{cursor:pointer;font-weight:700;font-size:13px;list-style:none;display:flex;align-items:center;user-select:none;padding:2px 0}.sheet summary::-webkit-details-marker{display:none}.sheet summary:after{content:"▸";margin-left:auto;color:var(--mute);transition:transform .15s}.sheet details[open] summary:after{transform:rotate(90deg)}.sheet details ul{margin:10px 0 4px;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}.sheet details li{color:var(--mute);line-height:1.55;font-size:12.5px;padding-left:14px;position:relative}.sheet details li:before{content:"";position:absolute;left:3px;top:.6em;width:5px;height:5px;border-radius:50%;background:var(--hot);opacity:.7}.sheet details li b{color:var(--text);font-weight:700}#toast{position:fixed;top:10px;left:50%;transform:translate(-50%,-140%);z-index:70;max-width:calc(100vw - 24px);display:flex;align-items:center;gap:10px;background:#1b1530;border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-size:12.5px;font-weight:700;box-shadow:0 8px 24px #00000080;opacity:0;pointer-events:none;transition:transform .2s,opacity .2s}#toast.show{transform:translate(-50%);opacity:1;pointer-events:auto}#toast button{flex:none;background:none;border:0;color:var(--cy);font-weight:700;font-size:12.5px;padding:2px 0}#hero{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:20px;z-index:60;background:radial-gradient(ellipse at center,#ff3d8b38,#07050df5 60%,#07050dfa);;animation:heroIn .35s ease-out}#hero[hidden]{display:none}#hero.show{display:flex}@keyframes heroIn{0%{opacity:0}to{opacity:1}}.heroCard{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:28px 24px 22px;max-width:440px;width:100%;display:flex;flex-direction:column;gap:14px;;box-shadow:0 30px 80px #0009;text-align:center;max-height:calc(100% - 20px);overflow:auto}.heroBadge{font-size:40px;line-height:1;margin:0 auto}.heroTitle{font-family:var(--disp);font-weight:400;font-size:26px;letter-spacing:.04em;margin:0;line-height:1.2;color:var(--text)}.heroSub{margin:0;color:var(--mute);font-size:13px;line-height:1.55}.heroSteps{list-style:none;counter-reset:hs;padding:0;margin:8px 0 4px;display:flex;flex-direction:column;gap:8px;text-align:left}.heroSteps li{counter-increment:hs;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:#ffffff0a;border:1px solid var(--line)}.heroSteps li:before{content:counter(hs);font-family:var(--disp);font-weight:400;font-size:14px;color:var(--mute);width:18px;flex-shrink:0;text-align:center}.heroSteps .heroIc{font-size:22px;line-height:1;flex-shrink:0}.heroSteps .heroTxt{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}.heroSteps b{color:var(--text);font-size:14px;font-weight:700}.heroSteps em{font-style:normal;color:var(--mute);font-size:11px}.heroBtns{display:flex;gap:8px;margin-top:6px}.heroPrimary{flex:1;background:var(--hot);border:1px solid var(--hot);color:#fff;border-radius:12px;padding:13px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}.heroPrimary:active{filter:brightness(1.1)}.heroGhost{background:transparent;border:1px solid var(--line);color:var(--mute);border-radius:12px;padding:13px 16px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}#tut{position:fixed;inset:0;display:none;z-index:50;pointer-events:none}#tut[hidden]{display:none}#tut.show{display:block}#tutSpot{position:fixed;top:0;left:0;width:0;height:0;border-radius:14px;box-shadow:0 0 0 9999px #07050dbd,0 0 0 3px var(--hot),0 0 30px #ff3d8b8c;pointer-events:none;z-index:50;transition:top .3s cubic-bezier(.4,0,.2,1),left .3s cubic-bezier(.4,0,.2,1),width .3s cubic-bezier(.4,0,.2,1),height .3s cubic-bezier(.4,0,.2,1)}#tutTip{position:fixed;top:0;left:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px 12px;max-width:300px;width:calc(100vw - 32px);;box-shadow:0 10px 30px #00000080;pointer-events:auto;z-index:51;transition:top .25s ease,left .25s ease}#tutTip[data-first="1"]{transition:none}#tutTitle{font-family:var(--disp);font-weight:400;font-size:17px;margin:0 0 6px;color:var(--text);line-height:1.3;letter-spacing:.02em}#tutBody{margin:0 0 10px;color:var(--mute);font-size:12.5px;line-height:1.6;white-space:pre-line}#tutFoot{display:flex;align-items:center;gap:8px}#tutSkip{background:transparent;border:none;color:var(--mute);font-size:11px;font-weight:700;cursor:pointer;padding:6px 4px;font-family:inherit}#tutIdx{font-size:11px;color:var(--mute);flex:1;text-align:center;font-variant-numeric:tabular-nums}#tutNext{background:var(--hot);border:1px solid var(--hot);color:#fff;border-radius:10px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}#pad{position:fixed;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:8px;padding:8px 12px 16px;z-index:5;touch-action:none}#chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}#chips button{min-height:36px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:#0e0a1a9e;;font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;touch-action:none;white-space:nowrap}#chips button.hold{border-color:var(--hot)}#chips button.on{background:var(--ok);color:#10140a;border-color:#fff}#chips kbd{font:inherit;font-size:10px;color:var(--mute)}#chips button.on kbd{color:inherit}#cWave b,#cBack b,#cPenL b,#cPenR b{font-weight:700;color:var(--cy)}#cWave i,#cBack i,#cPenL i,#cPenR i{font-style:normal;color:var(--mute)}#chips button.on b,#chips button.on i{color:inherit}#chips button.uo{background:#ff6a00;color:#fff;border-color:#ffd27a;box-shadow:0 0 12px #ff6a0099}#chips button.uo b,#chips button.uo i,#chips button.uo kbd{color:inherit}#oshiDot,#penColDot{width:11px;height:11px;flex:none;border-radius:50%;background:#ff5fa2;border:1px solid #fff}#penColDot{background:#77bbdd;box-shadow:0 0 6px rgba(255,255,255,.45)}#penColPop{position:fixed;left:50%;bottom:146px;transform:translateX(-50%);z-index:48;width:min(340px,calc(100vw - 24px));background:rgba(12,16,28,.94);border:1px solid rgba(119,187,221,.35);border-radius:14px;padding:10px 12px;box-shadow:0 12px 32px rgba(0,0,0,.6);display:none;color:#eef4ff;font-size:12px}#penColPop.open{display:block}body.hud2 #penColPop{display:none}#penColPop .pcHd{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}#penColPop .pcHd b{font-size:12px;color:#cfe7ff}#penColPop .pcX{background:none;border:0;color:#9ab;font-size:16px;cursor:pointer;padding:0 4px;line-height:1}#penColPop .pcModes{display:flex;gap:5px;margin-bottom:8px}#penColPop .pcModes button{flex:1;padding:4px 6px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#d7e5ff;font-size:11.5px;cursor:pointer}#penColPop .pcModes button.on{background:rgba(119,187,221,.28);border-color:#77bbdd;color:#fff;font-weight:700}#penColPop .pcGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:8px}#penColPop .pcSw{width:100%;aspect-ratio:1;border-radius:50%;border:2px solid rgba(255,255,255,.28);cursor:pointer;padding:0;transition:transform .12s,box-shadow .12s}#penColPop .pcSw:hover{transform:scale(1.12)}#penColPop .pcSw.on{border-color:#fff;box-shadow:0 0 0 2px rgba(119,187,221,.75),0 0 10px currentColor;transform:scale(1.1)}#penColPop .pcFoot{display:flex;align-items:center;gap:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.1)}#penColPop .pcFoot input[type=color]{width:32px;height:24px;border:1px solid rgba(255,255,255,.3);border-radius:6px;background:none;padding:0;cursor:pointer}#penColPop .pcFoot code{font-family:ui-monospace,monospace;font-size:11.5px;color:#bfe6ff;background:rgba(255,255,255,.08);padding:2px 6px;border-radius:6px}#penColPop .pcLR{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:11px;color:#9fb6d1}#penColPop .pcLR i{display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid rgba(255,255,255,.7)}#oshiName{font-weight:700;max-width:8em;overflow:hidden;text-overflow:ellipsis}#big{position:relative;display:grid;grid-template-columns:1fr 1.35fr 1fr;gap:8px;align-items:stretch}#big .sideCol{display:flex;flex-direction:column;gap:6px}#big button{height:44px;border-radius:12px;border:2px solid var(--line);background:#0e0a1a8c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;touch-action:none}#big .sideCol button{flex-direction:row;gap:5px;padding:0 6px}#big .sideCol button b{font-size:15px}#big #bJ{height:auto;min-height:94px;border-radius:16px}#big button b{font-family:var(--disp);font-weight:400;font-size:20px;letter-spacing:.04em}#big button span{font-size:11px;color:var(--mute);font-weight:700}#big #bJ{border-color:var(--hot);position:relative;overflow:hidden}#jg{position:absolute;left:0;bottom:0;height:9px;width:0;background:linear-gradient(90deg,var(--cy),var(--ok));pointer-events:none}#big #bJ.lock{background:var(--ok);color:#10140a;border-color:#fff}#big #bJ.lock span,#big #bJ.lock em{color:inherit}#big #bJ.lock #jg{background:#10140a}#jg.pre{background:var(--hot)}#ig{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translate(-50%);width:92px;height:300px;display:none;pointer-events:none;z-index:3;clip-path:polygon(0 0,100% 0,50% 100%);background:linear-gradient(to top,#fff3 80%,#ff28286b 80%)}#ig.show{display:block}#ig.q{opacity:.6}#igF{position:absolute;inset:0;background:linear-gradient(to top,#3df2ff,#ff3d8b 40%,#ff8a1a 70%,#ff1a1a 86%,red);clip-path:inset(100% 0 0 0)}#igLine{position:absolute;left:0;right:0;bottom:80%;height:3px;background:#fff}#big button.on{background:var(--hot);border-color:#fff}#big #bL.on,#big #bR.on{background:var(--cy);color:#06121a}#big #bUL.up,#big #bUR.up{background:var(--ok);color:#10140a;border-color:#fff;transform:translateY(-4px)}#big #bJ.tate{background:var(--cy);color:#06121a;border-color:#fff}#big #bJ.tate span,#big #bJ.tate em{color:inherit}#big #bL.glock,#big #bR.glock{background:var(--hot);border-color:#fff;box-shadow:0 0 0 3px #ffffff59 inset}#big em{font-style:normal;font-size:10px;line-height:1.2;color:var(--mute);font-weight:700;white-space:nowrap}#big button.on span,#big button.up span,#big button.up em,#big button.on em{color:inherit}#pad button{transition:opacity .12s}#pad button.off{opacity:.28}body.hud2 #pad{opacity:0;visibility:hidden;pointer-events:none}body.hud2 #pad button{opacity:0}body.hud2 #pad button.off{opacity:0}@media(pointer:fine){#pad{max-width:620px;margin:0 auto}#big button{height:38px}#big #bJ{min-height:82px}#big em{display:none}}@media(pointer:coarse){#big button span,#chips kbd{display:none}}@media(max-height:420px){#big button{height:32px}#big #bJ{min-height:70px}}html[lang="zh"]{--disp:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;--body:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif}html[lang="zh"] #memMap:after{content:"观众席"}#langBtn{color:var(--cy);border-color:rgba(61,242,255,.35)}#bgmBtn.playing{border-color:var(--ok);color:var(--ok);box-shadow:0 0 10px rgba(119,221,119,.28)}#bgmPanel{max-width:430px}#bgmPanel select{flex:1;min-width:0;max-width:100%}#bgmGo{width:100%;justify-content:center;text-align:center;padding:10px 16px;font-size:13px}#bgmStat{font-size:12px;color:var(--cy);font-weight:700;font-variant-numeric:tabular-nums}#bgmCtrl{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:10px}#bgmCtrl[hidden]{display:none}#bgmNow{font-size:12.5px;font-weight:700;color:var(--ok);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bgmTime{font-size:11.5px;color:var(--mute);font-variant-numeric:tabular-nums;min-width:6.8em;text-align:right}#bgmCd{position:fixed;inset:0;z-index:55;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;pointer-events:none;background:radial-gradient(circle,rgba(5,10,20,.58) 0%,rgba(5,10,20,0) 68%)}#bgmCd.show{display:flex}#bgmCdSong{background:rgba(8,15,28,.88);border:1px solid var(--line);border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700;color:var(--text);max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bgmCdNum{font-family:var(--disp);font-size:104px;font-weight:900;line-height:1;color:#eef8ff;text-shadow:0 0 24px #77bbdd,0 0 56px #77bbddaa;font-variant-numeric:tabular-nums}#bgmCdNum.pop{animation:bgmPop .42s cubic-bezier(.2,.9,.3,1)}@keyframes bgmPop{0%{transform:scale(1.45);opacity:.35}100%{transform:scale(1);opacity:1}}#bgmCdCancel{pointer-events:auto;background:rgba(8,15,28,.85);border:1px solid var(--line);color:var(--mute);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:700}body.hud2 #bgmPanel{display:none}#biliStage{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;display:none;background:#050a14}#biliStage.on{display:block}#biliCam{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}#biliScreen{position:absolute;left:0;top:0;width:960px;height:540px;background:#000;backface-visibility:hidden;-webkit-backface-visibility:hidden;pointer-events:auto}#biliScreen iframe{display:block;width:100%;height:100%;border:0;background:#000}#biliScreen video{display:block;width:100%;height:100%;background:#000;object-fit:contain;pointer-events:none}#biliScreen video.cover{object-fit:cover}#view{z-index:1;pointer-events:none}#vidBtn.playing{border-color:var(--cy);color:var(--cy);box-shadow:0 0 10px rgba(119,187,221,.3)}#vidPanel{max-width:430px}#biliIn{flex:1;min-width:0;font-size:12.5px}#biliLoad{width:100%;justify-content:center;text-align:center;padding:10px 16px;font-size:13px}#vidPanel .vidSep{height:1px;background:rgba(255,255,255,.1);margin:6px 0}#roomBtn.playing{border-color:var(--ok);color:var(--ok);box-shadow:0 0 10px rgba(79,227,164,.3)}#chatBtn{position:relative}#chatBtn.on{border-color:var(--cy);color:var(--cy)}#chatBadge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:4px;border-radius:999px;background:#ff4d7d;color:#fff;font-size:10px;font-style:normal;font-weight:800;line-height:1}#chatBadge[hidden]{display:none}#chatBox{position:fixed;right:10px;bottom:148px;z-index:8;width:min(312px,calc(100vw - 20px));max-height:300px;display:none;flex-direction:column;background:rgba(8,13,25,.84);border:1px solid rgba(119,187,221,.34);border-radius:14px;box-shadow:0 10px 28px rgba(0,0,0,.52);color:#eef5ff;font-size:12px;overflow:hidden}#chatBox.open{display:flex}body.hud2 #chatBox{display:none}#chatBox .chHd{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 10px;background:rgba(255,255,255,.04);border-bottom:1px solid rgba(255,255,255,.09)}#chatBox .chHd b{font-size:12px;color:#d6ecff}#chatCnt{font-size:11px;color:#8cb8d8;margin-left:4px}#chatMin{background:none;border:0;color:#9bb6ce;font-size:16px;line-height:1;padding:0 4px;cursor:pointer}#chatMin:hover{color:#fff}#chatLog{flex:1;min-height:92px;max-height:164px;overflow-y:auto;padding:7px 10px;display:flex;flex-direction:column;gap:5px;overscroll-behavior:contain;scrollbar-width:thin}#chatLog .cm{line-height:1.42;word-break:break-word}#chatLog .cm .cd{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:middle}#chatLog .cm .cn{font-weight:700;color:#cfe7ff;margin-right:5px}#chatLog .cm .ct{font-size:10px;color:#7892ad;margin-right:5px}#chatLog .cm .cx{color:#f3f7ff}#chatLog .cm.sys{font-size:11px;color:#88a2bd;font-style:italic;text-align:center}#chatQuick{display:flex;gap:4px;padding:5px 8px 4px;overflow-x:auto;border-top:1px solid rgba(255,255,255,.07);scrollbar-width:none}#chatQuick::-webkit-scrollbar{display:none}#chatQuick button{flex:none;padding:3px 7px;border-radius:999px;border:1px solid rgba(119,187,221,.3);background:rgba(119,187,221,.12);color:#d7efff;font-size:11px;cursor:pointer;white-space:nowrap}#chatQuick button:hover{background:rgba(119,187,221,.26);border-color:var(--cy)}#chatFoot{display:flex;gap:6px;padding:6px 8px 8px;border-top:1px solid rgba(255,255,255,.08)}#chatIn{flex:1;min-width:0;padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;font-size:12px;outline:none}#chatIn:focus{border-color:var(--cy);background:rgba(255,255,255,.12)}#chatSend{flex:none;padding:5px 11px;border-radius:8px;border:1px solid rgba(119,187,221,.45);background:rgba(119,187,221,.22);color:#fff;font-size:12px;font-weight:700;cursor:pointer}#chatSend:hover{background:rgba(119,187,221,.38)}#roomJoinRow{display:flex;gap:6px;width:100%;margin-top:6px}#roomCodeIn{flex:1;min-width:0;text-transform:lowercase;font-family:ui-monospace,monospace}#roomStat{font-size:11.5px;color:#9cd6ff;background:rgba(119,187,221,.12);border:1px solid rgba(119,187,221,.28);border-radius:8px;padding:5px 8px;display:flex;justify-content:space-between;align-items:center}#capBtn{width:100%;justify-content:center;text-align:center;padding:10px 14px;font-size:13px;border-color:rgba(119,187,221,.45);background:rgba(119,187,221,.14);color:#dff3ff}#capBtn:hover{background:rgba(119,187,221,.25);border-color:var(--cy)}#vidSyncBox{border:1px solid rgba(79,227,164,.35);background:rgba(79,227,164,.07);border-radius:11px;padding:8px 10px;display:flex;flex-direction:column;gap:7px}#vidSyncBox[hidden]{display:none}#vidSyncTitle{font-size:12px;font-weight:700;color:#8ef2c8}#syncTimeIn{width:130px;font-size:12px;font-family:ui-monospace,monospace}#syncGoBtn{width:100%;justify-content:center;text-align:center;padding:8px 12px;font-size:12.5px;border-color:rgba(79,227,164,.55);background:rgba(79,227,164,.18);color:#e6fff4}#syncGoBtn:hover{background:rgba(79,227,164,.32)}#syncCdOnlyBtn{width:100%;justify-content:center;text-align:center;padding:7px 10px;font-size:12px}#syncCatchRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)}#syncCatchRow[hidden]{display:none}#syncNowTxt{font-size:11.5px;color:#bdeeff;font-family:ui-monospace,monospace}#vidCd{position:fixed;inset:0;z-index:56;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;pointer-events:none;background:radial-gradient(circle,rgba(5,10,20,.56) 0%,rgba(5,10,20,0) 68%)}#vidCd.show{display:flex}#vidCdInfo{background:rgba(8,15,28,.9);border:1px solid rgba(79,227,164,.55);color:#dffef0;border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700;max-width:90vw;text-align:center}#vidCdNum{font-size:min(24vw,126px);font-weight:900;line-height:1;color:#fff;text-shadow:0 0 28px rgba(79,227,164,.85),0 0 60px rgba(119,187,221,.6)}body.hud2 #vidPanel{display:none}#cUo{position:relative;overflow:hidden}#cUo.on{background:#ff6a00d9;color:#fff;border-color:#ffd27a;box-shadow:0 0 14px #ff6a00aa}#cUo.on kbd{color:inherit}#cUoAct.on{background:rgba(255,112,20,.26);border-color:#ff9442;color:#ffe6c8}#uoMeter{height:7px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}#uoMeter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff6a00,#ffd466,#fff);transition:width .08s linear}#uoStatTxt{font-size:12px;color:#ffd9ad;font-variant-numeric:tabular-nums}#ugBar{position:absolute;left:0;bottom:0;height:3px;width:0;background:linear-gradient(90deg,#ffd24a,#ff5100);pointer-events:none}#cKata{position:relative;overflow:hidden}#kgBar{position:absolute;left:0;bottom:0;height:3px;width:0;background:linear-gradient(90deg,var(--cy),var(--ok));pointer-events:none}#cPress{position:relative;overflow:hidden}#pgBar{position:absolute;left:0;bottom:0;height:3px;width:0;background:linear-gradient(90deg,var(--cy),var(--hot));pointer-events:none}</style>
 <link rel="stylesheet" href="./assets/room-voice.css">
+<link rel="stylesheet" href="./assets/room-song.css">
+<style>
+#vidPanel [hidden] { display: none !important; }
+#biliExternal { text-decoration: none; }
+</style>
 </head>
 <body>
 
@@ -233,7 +238,11 @@
 <div id="vidPanel" class="sheet" data-nosnippet>
   <div class="tabp on">
     <div class="row" style="gap:6px">
-      <input id="biliIn" type="text" placeholder="BV番号 または Bilibili URL（例: BV1...）" autocomplete="off" spellcheck="false">
+      <input id="biliIn" type="text" aria-label="Bilibili" placeholder="BV番号・動画・ライブのURL" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="row" id="biliTimeRow" hidden>
+      <label for="syncTimeIn" id="syncTimeLbl">開始位置</label>
+      <input id="syncTimeIn" type="text" placeholder="00:00" autocomplete="off" spellcheck="false">
     </div>
     <div class="row">
       <label for="hideBand" id="hideBandLbl">ステージ上の5人・楽器・音響を隠す</label>
@@ -261,65 +270,67 @@
       <input id="biliY" type="range" min="-300" max="300" step="5" value="0">
       <span id="biliYV">0</span>
     </div>
-    <div class="row">
+    <div class="row" id="biliLoadRow">
       <button id="biliLoad" class="tutBtn" type="button">▶ 背景スクリーンに読み込む</button>
     </div>
-    <div class="vidSep"></div>
-    <div class="row">
-      <button id="capBtn" class="ghostBtn" type="button">🖥️ タブ・ウィンドウをキャプチャ</button>
-    </div>
-    <div class="row">
-      <label for="capAudio" id="capAudioLbl">共有タブの音声も取り込む</label>
-      <input id="capAudio" type="checkbox">
-    </div>
-    <div class="row">
-      <label for="capCover" id="capCoverLbl">画面を枠いっぱいにトリミング表示</label>
-      <input id="capCover" type="checkbox">
-    </div>
-    <div class="row" id="capVolRow" hidden>
-      <label for="capVol" id="capVolLbl">🔊 キャプチャ音量</label>
-      <input id="capVol" type="range" min="0" max="100" value="100">
-      <span id="capVolV">100%</span>
+    <div id="biliCaptureControls">
+      <div class="vidSep"></div>
+      <div class="row">
+        <button id="capBtn" class="ghostBtn" type="button">🖥️ タブ・ウィンドウをキャプチャ</button>
+      </div>
+      <div class="row">
+        <label for="capAudio" id="capAudioLbl">共有タブの音声も取り込む</label>
+        <input id="capAudio" type="checkbox">
+      </div>
+      <div class="row">
+        <label for="capCover" id="capCoverLbl">画面を枠いっぱいにトリミング表示</label>
+        <input id="capCover" type="checkbox">
+      </div>
+      <div class="row" id="capVolRow" hidden>
+        <label for="capVol" id="capVolLbl">🔊 キャプチャ音量</label>
+        <input id="capVol" type="range" min="0" max="100" value="100">
+        <span id="capVolV">100%</span>
+      </div>
     </div>
     <div id="vidSyncBox" hidden>
-      <div id="vidSyncTitle">👥 ルーム全員で同期再生</div>
-      <div class="row">
-        <label for="syncTimeIn" id="syncTimeLbl">開始 / 同期位置</label>
-        <input id="syncTimeIn" type="text" placeholder="00:00 (例: 1:30)" autocomplete="off" spellcheck="false">
-      </div>
-      <button id="syncGoBtn" class="ghostBtn" type="button">📡 全員に同期（3秒カウント同時再生）</button>
-      <button id="syncCdOnlyBtn" class="ghostBtn" type="button">⏱ 全員3秒カウントダウンのみ（共有向け）</button>
-      <div id="syncCatchRow" hidden>
-        <span id="syncNowTxt"></span>
-        <button id="syncCatchBtn" class="ghostBtn" type="button">🔄 現在位置に追いつく</button>
-      </div>
+      <button id="syncCdOnlyBtn" class="ghostBtn" type="button">⏱ 全員3秒カウントダウン</button>
+    </div>
+    <div class="row" id="syncCatchRow" hidden>
+      <button id="syncCatchBtn" class="ghostBtn" type="button">現在位置に同期</button>
+      <a id="biliExternal" class="ghostBtn" target="_blank" rel="noopener noreferrer" hidden>Bilibiliで開く</a>
     </div>
     <div class="btns" id="biliActRow" hidden>
       <button id="biliClose" class="ghostBtn" type="button">✕ 動画を閉じる</button>
     </div>
     <p class="hint" id="vidTip">Bilibili のプレーヤーは画面内で操作できます。タブ共有では元の動画をウェブ全画面にできます。</p>
+    <p class="hint" id="biliLiveStatus" role="status" hidden></p>
   </div>
 </div>
 
 <div id="bgmPanel" class="sheet" data-nosnippet>
   <div class="tabp on">
-    <div class="row" style="gap:6px">
-      <select id="bgmSel" aria-label="BGM"></select>
+    <div class="bgmPicker" id="bgmPicker">
+      <button id="bgmSel" class="b bgmPickerButton" type="button" aria-haspopup="listbox"
+              aria-expanded="false" aria-controls="bgmOptions">
+        <span id="bgmSelectedLabel">曲を選択</span>
+      </button>
+      <div id="bgmOptions" class="bgmOptions" role="listbox" tabindex="0" aria-label="BGM" hidden></div>
     </div>
-    <div class="btns" style="justify-content:flex-start;gap:6px">
+    <div id="bgmLocalFiles" class="btns" style="justify-content:flex-start;gap:6px">
       <button id="bgmDirBtn" class="ghostBtn" type="button">📂 フォルダ選択</button>
       <button id="bgmFileBtn" class="ghostBtn" type="button">🎵 MP3選択</button>
       <input id="bgmDirIn" type="file" webkitdirectory multiple accept=".mp3,audio/*" hidden>
       <input id="bgmFileIn" type="file" multiple accept=".mp3,audio/*" hidden>
     </div>
-    <div class="row">
+    <div id="bgmPrimaryRow" class="row">
       <button id="bgmGo" class="tutBtn" type="button" disabled>▶ 読み込んで5秒後に再生</button>
+      <button id="bgmListen" class="tutBtn" type="button" hidden>▶ 同期再生</button>
     </div>
     <div class="row"><span id="bgmStat">未読み込み</span></div>
     <div id="bgmCtrl" hidden>
       <div id="bgmNow"></div>
       <div class="row"><input id="bgmSeek" type="range" min="0" max="1000" value="0"><span id="bgmTime">0:00 / 0:00</span></div>
-      <div class="btns" style="justify-content:flex-start">
+      <div id="bgmTransport" class="btns" style="justify-content:flex-start">
         <button id="bgmPlay" class="b" type="button">⏸ 一時停止</button>
         <button id="bgmRe5" class="ghostBtn" type="button">⏱ 5秒カウント再再生</button>
         <button id="bgmStop" class="ghostBtn" type="button">⏹ 停止</button>
@@ -1188,7 +1199,25 @@ function _sendAct(k,data){
 window.__emitAct=(k,data)=>_sendAct(k,data);
 window.__chatSys=txt=>_chatSys(txt);
 window.__inRoom=()=>!!T;
-window.__sendRoomVid=(k,data)=>{if(!T)return;const by=et.name||__T("ゲスト"),pl=Object.assign({by},data||{});if(k==="vs"&&pl.bv){u.roomVid={bv:pl.bv,p:pl.p||1,dm:pl.dm?1:0,sec:pl.sec||0,at:Date.now()+(pl.cd||3000)};_trackPresence()}_sendAct(k,pl)};
+const emptyRoomMedia={joined:false,ready:false,supported:false,host:false,host_id:null,song:null,video:null,revision:0};
+let roomMediaState=emptyRoomMedia;
+let roomMediaClock=null;
+const roomMediaRefs=new Set();
+function publishRoomMedia(state){
+  roomMediaState=state;
+  window.dispatchEvent(new CustomEvent("roommediachange",{detail:state}));
+}
+window.RoomMedia={
+  get state(){return roomMediaState},
+  now(){return roomMediaClock?roomMediaClock.at+performance.now()-roomMediaClock.received:Date.now()},
+  set(kind,media){
+    if(!roomMediaState.ready||!roomMediaState.host||!u.joined||!Be())return false;
+    const ref=String(++u.refN);
+    try{u.ws.send(JSON.stringify({topic:u.topic,event:"room_media",payload:{kind,media},ref}))}catch{return false}
+    roomMediaRefs.add(ref);
+    return true;
+  }
+};
 window.__emitActTh=(key,ms,k,data)=>{
   if(!T||!Be()||!u.joined||u.order.length<=1)return;
   const now=performance.now(),rem=ms-(now-(_thLast[key]||0));
@@ -1220,7 +1249,7 @@ function _trackPresence(){
         pid:u.myPid,n:et.name||__T("ゲスト"),c:et.color,
         il:n.itemL|0,ir:n.itemR|0,cl:pc.l,cr:pc.r,o:n.oshiI|0,
         bk:n.wBack?1:0,lf:n.wLift?1:0,wv:n.wave?1:0,ut:n.uoType,us:n.uoSt===2?1:0,ua:n.uoSt===2?Math.round(Math.max(0,n.uoAge)):-1,
-        t0:u.joinedAt,ord:u.seatOrd,rv:u.roomVid||null
+        t0:u.joinedAt,ord:u.seatOrd
       }},
       ref:String(++u.refN)
     }));
@@ -1266,11 +1295,9 @@ function Ii(){
 
 function _syncPeersFromPres(){
   const list=[];
-  let latestRv=null;
   u.pres.forEach((metas,pid)=>{
     if(!metas||!metas.length)return;
     const m=metas[metas.length-1];
-    if(m.rv&&m.rv.bv&&(!latestRv||(+m.rv.at||0)>(+latestRv.at||0)))latestRv=m.rv;
     list.push({
       pid:String(pid),
       name:String(m.n||__T("ゲスト")).slice(0,12),
@@ -1317,7 +1344,6 @@ function _syncPeersFromPres(){
   u.peak=Math.max(u.peak||0,list.length);
   u.ready=!0;
   Ii();pe();updRoomStat();
-  if(latestRv&&(!u.roomVid||latestRv.at>u.roomVid.at)){u.roomVid=latestRv;window.__onRoomVidPres&&window.__onRoomVidPres(latestRv)}
 }
 
 function _applyPeerAct(peer,act,t){
@@ -1601,6 +1627,8 @@ function _onWsMsg(raw){
       const maxPlayers=response?.max_players;
       u.maxPlayers=Number.isSafeInteger(maxPlayers)&&maxPlayers>0?maxPlayers:null;
       T=!0;u.joined=!0;u.tries=0;u.want="";
+      u.roomMediaLag=Math.min(1000,(performance.now()-u.roomJoinSentAt)/2);
+      publishRoomMedia({...roomMediaState,joined:true,ready:false,host:false,supported:response?.capabilities?.includes("room_media")===true});
       _updRoomUrl(u.code);
       _trackPresence();
       const ws=u.ws;
@@ -1632,6 +1660,16 @@ function _onWsMsg(raw){
     return;
   }
   if(window.RoomVoice?.handle(m))return;
+  if(m.topic===u.topic&&m.event==="room_media_state"&&roomMediaState.supported&&m.payload){
+    const {host_id,song,video,revision,now}=m.payload;
+    if(Number.isFinite(now))roomMediaClock={at:now+u.roomMediaLag,received:performance.now()};
+    publishRoomMedia({joined:true,ready:true,supported:true,host:host_id===u.myPid,host_id,song,video,revision});
+    return;
+  }
+  if(m.event==="phx_reply"&&roomMediaRefs.delete(m.ref)){
+    if(m.payload?.status==="error")tt(document.documentElement.lang==="ja"?"ルームの再生を更新できませんでした":"房间播放更新失败");
+    return;
+  }
   if(m.event==="presence_state"&&m.payload&&typeof m.payload==="object"){
     u.pres.clear();
     for(const[pid,obj]of Object.entries(m.payload)){
@@ -1682,7 +1720,7 @@ function _onRoomAction(act){
   }
   const peer=u.peers.get(act.f);
   if(act.k==="msg"){const nm=(peer&&peer.name)||act.n||__T("ゲスト"),cl=act.c||(peer&&peer.tag&&peer.tag.style.borderColor)||"#77bbdd";_chatAdd(nm,cl,act.m,!1);_showPeerBub(peer,act.m);return}
-  if(act.k==="vs"||act.k==="vcd"){const nm=(peer&&peer.name)||act.by||__T("ゲスト");if(act.k==="vs"&&act.bv){u.roomVid={bv:act.bv,p:act.p||1,dm:act.dm?1:0,sec:act.sec||0,at:Date.now()+(act.cd||3000)}}window.__onRoomVidEvent&&window.__onRoomVidEvent(Object.assign({},act,{by:nm}));return}
+  if(act.k==="vcd"&&roomMediaState.supported){window.__onRoomVideoCountdown?.(peer?.name||__T("ゲスト"),act.cd);return}
   if(peer)_applyPeerAct(peer,act,_());
 }
 
@@ -1707,6 +1745,9 @@ function _closeRoomSocket(leave=false){
   u.ws=null;
   u.joined=false;
   u.joinRef="";
+  roomMediaRefs.clear();
+  if(leave&&roomMediaState.joined){roomMediaClock=null;publishRoomMedia(emptyRoomMedia)}
+  else if(roomMediaState.ready)publishRoomMedia({...roomMediaState,ready:false,host:false});
   window.RoomVoice?.leave({reconnecting:!leave});
   if(!ws)return;
   if(leave&&ws.readyState===WebSocket.OPEN&&u.topic){
@@ -1756,9 +1797,10 @@ function _openRoomSocket(directEndpoint=null){
     u.connectT=0;
     const jRef=String(++u.refN);
     u.joinRef=jRef;
+    u.roomJoinSentAt=performance.now();
     ws.send(JSON.stringify({
       topic:u.topic,event:"phx_join",
-      payload:{config:{presence:{key:u.myPid}},capabilities:["action_batch","roster_delta","voice_v1"]},
+      payload:{config:{presence:{key:u.myPid}},capabilities:["action_batch","roster_delta","voice_v1","room_media"]},
       ref:jRef
     }));
     u.hbT=setInterval(()=>{
@@ -1798,7 +1840,7 @@ function wn(code){
 function Ke(msg){
   _clrTh();clearTimeout(u.presT);
   _closeRoomSocket(true);
-  T=!1;u.joined=!1;u.want="";u.code="";u.topic="";u.seatOrd=null;u.tries=0;u.maxPlayers=null;u.roomVid=null;window.__onRoomStateChange&&window.__onRoomStateChange(!1);
+  T=!1;u.joined=!1;u.want="";u.code="";u.topic="";u.seatOrd=null;u.tries=0;u.maxPlayers=null;window.__onRoomStateChange&&window.__onRoomStateChange(!1);
   u.peers.forEach(p=>{clearTimeout(p.bubT);Yn(p.rig);p.tag.remove()});_chatReset();
   u.peers.clear();u.pres.clear();u.list=[];u.order=[];u.ready=!1;oe.length=0;
   n.bamiZ=Ft;
@@ -2022,10 +2064,13 @@ function Ui(t,e,a){
 (function(){
   const $ = id => document.getElementById(id);
   const T = s => (window.__T ? window.__T(s) : s);
-  const btn = $("bgmBtn"), panel = $("bgmPanel"), sel = $("bgmSel"),
+  const copy = (ja, zh) => (window.__I18N?.lang === "ja" ? ja : zh);
+  const btn = $("bgmBtn"), panel = $("bgmPanel"), picker = $("bgmPicker"),
+        selectBtn = $("bgmSel"), selectedLabel = $("bgmSelectedLabel"), options = $("bgmOptions"),
+        localFiles = $("bgmLocalFiles"), transport = $("bgmTransport"), primaryRow = $("bgmPrimaryRow"),
         dirBtn = $("bgmDirBtn"), fileBtn = $("bgmFileBtn"),
         dirIn = $("bgmDirIn"), fileIn = $("bgmFileIn"),
-        goBtn = $("bgmGo"), statEl = $("bgmStat"), ctrlEl = $("bgmCtrl"),
+        goBtn = $("bgmGo"), listenBtn = $("bgmListen"), statEl = $("bgmStat"), ctrlEl = $("bgmCtrl"),
         nowEl = $("bgmNow"), seekEl = $("bgmSeek"), timeEl = $("bgmTime"),
         playBtn = $("bgmPlay"), re5Btn = $("bgmRe5"), stopBtn = $("bgmStop"),
         volEl = $("bgmVol"), volV = $("bgmVolV"), loopEl = $("bgmLoop"),
@@ -2046,6 +2091,24 @@ function Ui(t,e,a){
   let loadPct = -1;
   let cdSec = 5;
   let seeking = false;
+  let seekDirty = false;
+  let shownTracks = [];
+  let selectedKey = "";
+  let activeOption = -1;
+  let roomJoined = false;
+  let soloSelection = "";
+  let soloLoop = false;
+  let entrySong = null;
+  let roomSong = null;
+  let roomSongKey = "";
+  let pendingRoomSong = null;
+  let playAttempt = null;
+  let needsGesture = false;
+  let roomLoadError = false;
+
+  const roomState = () => window.RoomMedia?.state;
+  const roomClock = () => window.RoomMedia?.now() ?? Date.now();
+  const canControl = () => !roomJoined || (roomState()?.ready && roomState()?.host);
 
   function fmtTime(sec) {
     if (!Number.isFinite(sec) || sec < 0) sec = 0;
@@ -2087,8 +2150,17 @@ function Ui(t,e,a){
   }
 
   function updStatusText() {
+    statEl.hidden = state === "idle" && canControl() && shownTracks.length > 0;
     if (state === "idle") {
-      statEl.textContent = tracks.length ? T("曲を選んで読み込みボタンを押してください（未読み込み）") : T("music フォルダに MP3 がありません。「📂 フォルダ選択」または「🎵 MP3選択」も使えます");
+      if (roomJoined && !roomState()?.ready) {
+        statEl.textContent = roomState()?.supported === false
+          ? copy("このサーバーではルームの選曲を同期できません", "该服务器暂不支持房间音乐同步")
+          : copy("ルームに接続中…", "正在连接房间…");
+      } else if (roomJoined && !canControl()) {
+        statEl.textContent = copy("ルームの曲はホストが選びます", "等待房主选歌");
+      } else if (!shownTracks.length) {
+        statEl.textContent = T("music フォルダに MP3 がありません。「📂 フォルダ選択」または「🎵 MP3選択」も使えます");
+      }
       btn.textContent = "🎵 BGM";
       btn.classList.remove("playing");
     } else if (state === "loading") {
@@ -2118,26 +2190,125 @@ function Ui(t,e,a){
     if (curTrack && !cdWrap.hidden && cdWrap.classList.contains("show")) {
       cdSong.textContent = "🎵 " + curTrack.title;
     }
+    if (roomLoadError) {
+      statEl.hidden = false;
+      statEl.textContent = copy("曲を読み込めませんでした", "歌曲加载失败");
+    } else if (needsGesture) statEl.hidden = true;
+    updateControls();
   }
 
-  function rebuildSelect(keepKey) {
-    const prev = keepKey !== undefined ? keepKey : sel.value;
-    sel.textContent = "";
-    const ph = document.createElement("option");
-    ph.value = "";
-    ph.textContent = tracks.length ? T("曲を選択") : T("-- music フォルダに MP3 を入れてください --");
-    sel.appendChild(ph);
-    tracks.forEach((tr, idx) => {
-      const opt = document.createElement("option");
-      opt.value = tr.key;
-      opt.textContent = (idx + 1) + ". " + tr.title + (tr.bpm ? " (" + tr.bpm + " BPM)" : "");
-      sel.appendChild(opt);
+  function updateControls() {
+    const editable = canControl();
+    selectBtn.disabled = !editable || !shownTracks.length;
+    goBtn.hidden = !editable;
+    goBtn.disabled = !selectedKey || (!roomJoined && state === "loading");
+    localFiles.hidden = roomJoined;
+    transport.hidden = !editable;
+    seekEl.disabled = !editable;
+    loopEl.disabled = !editable;
+    nowEl.hidden = curTrack?.key === selectedKey;
+    cdCancel.hidden = !editable || state !== "countdown";
+    listenBtn.hidden = !(roomJoined && roomSong?.playing && (needsGesture || roomLoadError));
+    listenBtn.textContent = roomLoadError ? copy("再試行", "重试") : copy("▶ 同期再生", "▶ 同步收听");
+    primaryRow.hidden = goBtn.hidden && listenBtn.hidden;
+    if (selectBtn.disabled && !options.hidden) closePicker();
+  }
+
+  function closePicker(restoreFocus = false) {
+    options.hidden = true;
+    selectBtn.setAttribute("aria-expanded", "false");
+    if (restoreFocus) selectBtn.focus();
+  }
+
+  function highlightOption(index) {
+    if (!shownTracks.length) return;
+    options.children[activeOption]?.classList.remove("active");
+    activeOption = Math.max(0, Math.min(index, shownTracks.length - 1));
+    const option = options.children[activeOption];
+    option.classList.add("active");
+    options.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({ block: "nearest" });
+  }
+
+  function openPicker() {
+    if (selectBtn.disabled) return;
+    options.hidden = false;
+    selectBtn.setAttribute("aria-expanded", "true");
+    options.focus({ preventScroll: true });
+    highlightOption(Math.max(0, shownTracks.findIndex(tr => tr.key === selectedKey)));
+  }
+
+  function chooseOption(index) {
+    if (!canControl() || !shownTracks[index]) return;
+    const old = shownTracks.findIndex(tr => tr.key === selectedKey);
+    options.children[old]?.setAttribute("aria-selected", "false");
+    const track = shownTracks[index];
+    selectedKey = track.key;
+    selectedLabel.textContent = track.title;
+    options.children[index].setAttribute("aria-selected", "true");
+    updateControls();
+    closePicker(true);
+  }
+
+  function rebuildSelect(keepKey = selectedKey) {
+    shownTracks = roomJoined ? tracks.filter(track => track.shared) : tracks;
+    selectedKey = shownTracks.some(tr => tr.key === keepKey) ? keepKey : "";
+    if (!selectedKey && shownTracks.length === 1 && canControl()) selectedKey = shownTracks[0].key;
+    selectedLabel.textContent = shownTracks.find(tr => tr.key === selectedKey)?.title || T("曲を選択");
+    options.replaceChildren();
+    activeOption = -1;
+    const fragment = document.createDocumentFragment();
+    shownTracks.forEach((tr, idx) => {
+      const option = document.createElement("div");
+      option.id = "bgmOption-" + idx;
+      option.className = "bgmOption";
+      option.dataset.index = idx;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(tr.key === selectedKey));
+      option.textContent = tr.title + (tr.bpm ? " (" + tr.bpm + " BPM)" : "");
+      fragment.appendChild(option);
     });
-    if (prev && tracks.some(t => t.key === prev)) sel.value = prev;
-    else if (tracks.length === 1) sel.value = tracks[0].key;
-    goBtn.disabled = !sel.value;
+    options.appendChild(fragment);
+    if (!options.hidden) highlightOption(Math.max(0, shownTracks.findIndex(tr => tr.key === selectedKey)));
     updStatusText();
   }
+
+  selectBtn.addEventListener("click", () => options.hidden ? openPicker() : closePicker());
+  selectBtn.addEventListener("keydown", event => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    event.stopPropagation();
+    openPicker();
+  });
+  let typeAhead = "", typeTime = 0;
+  options.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.key === "Tab") return;
+    const keys = { ArrowUp: activeOption - 1, ArrowDown: activeOption + 1, Home: 0, End: shownTracks.length - 1 };
+    if (Object.hasOwn(keys, event.key)) highlightOption(keys[event.key]);
+    else if (event.key === "Enter" || event.key === " ") chooseOption(activeOption);
+    else if (event.key === "Escape") closePicker(true);
+    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const now = performance.now();
+      typeAhead = (now - typeTime < 700 ? typeAhead : "") + event.key.toLocaleLowerCase();
+      typeTime = now;
+      const match = shownTracks.findIndex(tr => tr.title.toLocaleLowerCase().startsWith(typeAhead));
+      if (match >= 0) highlightOption(match);
+    } else return;
+    event.preventDefault();
+  });
+  options.addEventListener("keyup", event => event.stopPropagation());
+  options.addEventListener("mousedown", event => event.preventDefault());
+  options.addEventListener("click", event => {
+    const option = event.target.closest(".bgmOption");
+    if (option) chooseOption(Number(option.dataset.index));
+  });
+  picker.addEventListener("focusout", event => {
+    if (!picker.contains(event.relatedTarget)) closePicker();
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!options.hidden && !picker.contains(event.target)) closePicker();
+  });
 
   function addManifestTracks(list) {
     if (!Array.isArray(list)) return;
@@ -2149,7 +2320,7 @@ function Ui(t,e,a){
       if (tracks.some(t => t.key === key)) return;
       const title = (typeof item === "object" && item.title) ? item.title : file.replace(/\.mp3$/i, "");
       const bpm = (typeof item === "object" && Number.isFinite(+item.bpm)) ? +item.bpm : null;
-      tracks.push({ key, file, title, bpm, fileObj: null });
+      tracks.push({ key, file, title, bpm, fileObj: null, shared: true });
     });
   }
 
@@ -2177,7 +2348,7 @@ function Ui(t,e,a){
 
   // 3. Local folder / MP3 file picker (stores File references only; zero bytes read until user clicks Load!)
   function onLocalFiles(fileList) {
-    if (!fileList || !fileList.length) return;
+    if (roomJoined || !fileList || !fileList.length) return;
     const mp3s = [...fileList].filter(f => /\.mp3$/i.test(f.name) || f.type === "audio/mpeg")
       .sort((a, b) => a.name.localeCompare(b.name));
     if (!mp3s.length) return;
@@ -2196,8 +2367,6 @@ function Ui(t,e,a){
   fileBtn.addEventListener("click", () => fileIn.click());
   dirIn.addEventListener("change", e => { onLocalFiles(e.target.files); dirIn.value = ""; });
   fileIn.addEventListener("change", e => { onLocalFiles(e.target.files); fileIn.value = ""; });
-
-  sel.addEventListener("change", () => { goBtn.disabled = !sel.value; });
 
   function clearCountdown() {
     if (cdTimer) { clearInterval(cdTimer); clearTimeout(cdTimer); cdTimer = 0; }
@@ -2224,6 +2393,190 @@ function Ui(t,e,a){
     updStatusText();
   }
 
+  function drawCountdown(text, high) {
+    cdNum.textContent = text;
+    cdNum.classList.remove("pop");
+    void cdNum.offsetWidth;
+    cdNum.classList.add("pop");
+    playTick(high);
+  }
+
+  function applyBeat() {
+    if (curTrack?.bpm) {
+      const bpmEl = $("bpm");
+      if (bpmEl) {
+        bpmEl.value = Math.max(80, Math.min(220, Math.round(curTrack.bpm)));
+        bpmEl.dispatchEvent(new Event("input"));
+      }
+    }
+    window.__resetBeat?.();
+  }
+
+  function setRoomSong(track, position, playing, delay = 0) {
+    if (!roomJoined || !canControl() || !track?.shared) return;
+    sendRoomSong({
+      file: track.file, position, playing, loop: loopEl.checked, delay
+    });
+  }
+
+  function sendRoomSong(song) {
+    if (window.RoomMedia.set("song", song)) {
+      pendingRoomSong = { ...song, at: roomClock() + (song.delay || 0), expires: performance.now() + 3000 };
+    }
+  }
+
+  function songPending() {
+    return pendingRoomSong && performance.now() < pendingRoomSong.expires ? pendingRoomSong : null;
+  }
+
+  function syncRoomPlayback(forceSeek = false) {
+    const song = roomSong;
+    if (!song || roomLoadError || roomClock() < song.at) return;
+    const elapsed = song.playing ? Math.max(0, (roomClock() - song.at) / 1000) : 0;
+    let position = song.position + elapsed;
+    const duration = audio.duration;
+    const ended = song.playing && !song.loop && Number.isFinite(duration) && position >= duration;
+    if (Number.isFinite(duration) && duration > 0) {
+      position = song.loop ? position % duration : Math.min(position, duration);
+    }
+    if (audio.readyState > 0 && !seeking && (forceSeek || Math.abs(audio.currentTime - position) > 0.6)) {
+      audio.currentTime = position;
+    }
+    if (!song.playing || ended) {
+      audio.pause();
+      state = ended ? "ended" : "paused";
+    } else if (audio.paused && !needsGesture && !playAttempt) {
+      const attempt = playAttempt = audio.play();
+      attempt.then(() => {
+        if (playAttempt !== attempt) return;
+        playAttempt = null;
+        needsGesture = false;
+        syncRoomPlayback(true);
+      }, error => {
+        if (playAttempt !== attempt) return;
+        playAttempt = null;
+        needsGesture = error.name === "NotAllowedError";
+        roomLoadError = !needsGesture;
+        state = "paused";
+        updStatusText();
+      });
+      return;
+    } else if (!audio.paused) {
+      state = "playing";
+    }
+    updStatusText();
+  }
+
+  function startRoomSchedule(song) {
+    let lastShown = 0;
+    const countdown = () => {
+      if (roomSong !== song) return;
+      const remaining = Math.ceil((song.at - roomClock()) / 1000);
+      if (remaining < 1) {
+        const showStart = cdWrap.classList.contains("show");
+        clearCountdown();
+        if (showStart) {
+          cdWrap.classList.add("show");
+          drawCountdown("START!", true);
+          cdTimer = setTimeout(clearCountdown, 480);
+          applyBeat();
+        }
+        syncRoomPlayback(true);
+      } else if (remaining !== lastShown) {
+        lastShown = remaining;
+        cdSec = remaining;
+        cdSong.textContent = "🎵 " + curTrack.title;
+        drawCountdown(String(remaining), false);
+        updStatusText();
+      }
+    };
+    if (song.playing && song.at > roomClock()) {
+      state = "countdown";
+      panel.classList.remove("open");
+      closePicker();
+      btn.setAttribute("aria-expanded", "false");
+      cdWrap.classList.add("show");
+      cdTimer = setInterval(countdown, 50);
+      countdown();
+    } else {
+      syncRoomPlayback(true);
+    }
+  }
+
+  function followRoomSong(song, reload = false) {
+    const track = tracks.find(item => item.shared && item.file === song?.file);
+    clearCountdown();
+    playAttempt = null;
+    needsGesture = false;
+    roomLoadError = false;
+    seeking = seekDirty = false;
+    if (!track) {
+      if (!canControl()) rebuildSelect("");
+      stopAll(true);
+      return;
+    }
+    if (loadedKey !== track.key || reload) {
+      audio.pause();
+      if (loadedKey !== track.key) rebuildSelect(track.key);
+      loadedKey = track.key;
+      state = "loading";
+      loadPct = -1;
+      audio.src = "./music/" + encodeURIComponent(track.file);
+      audio.load();
+    } else if (!song.playing || song.at > roomClock()) {
+      audio.pause();
+    }
+    curTrack = track;
+    loopEl.checked = audio.loop = song.loop;
+    nowEl.textContent = "🎵 " + track.title;
+    ctrlEl.hidden = false;
+    updStatusText();
+    startRoomSchedule(song);
+  }
+
+  function onRoomMediaChange() {
+    const room = roomState();
+    const joined = !!room?.joined;
+    if (joined !== roomJoined) {
+      if (joined) {
+        soloSelection = selectedKey;
+        soloLoop = loopEl.checked;
+        if (curTrack?.shared && !audio.paused && !audio.ended) {
+          entrySong = { file: curTrack.file, position: audio.currentTime, playing: true, loop: audio.loop };
+        }
+      } else {
+        entrySong = null;
+      }
+      roomJoined = joined;
+      roomSong = null;
+      roomSongKey = "";
+      pendingRoomSong = null;
+      playAttempt = null;
+      needsGesture = false;
+      roomLoadError = false;
+      stopAll(true);
+      if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = ""; }
+      audio.preload = joined ? "auto" : "none";
+      loopEl.checked = audio.loop = joined ? false : soloLoop;
+      closePicker();
+      rebuildSelect(joined ? "" : soloSelection);
+    }
+    if (!room?.host || !room?.ready) pendingRoomSong = null;
+    if (!roomJoined || !room?.ready) { updStatusText(); return; }
+    if (entrySong) {
+      const song = entrySong;
+      entrySong = null;
+      if (room.host && !room.song && room.revision === 0) sendRoomSong(song);
+    }
+    if (pendingRoomSong && room.song && ["file", "position", "playing", "loop"].every(key =>
+      pendingRoomSong[key] === room.song[key])) pendingRoomSong = null;
+    const nextKey = room.song ? JSON.stringify(room.song) : "";
+    if (nextKey === roomSongKey) { updStatusText(); return; }
+    roomSong = room.song;
+    roomSongKey = nextKey;
+    followRoomSong(roomSong);
+  }
+
   function startFiveSecCountdown(seq) {
     if (seq !== loadSeq || !curTrack) return;
     clearCountdown();
@@ -2237,15 +2590,7 @@ function Ui(t,e,a){
     cdCancel.hidden = false;
     cdWrap.classList.add("show");
 
-    function showNum(txt, high) {
-      cdNum.textContent = txt;
-      cdNum.classList.remove("pop");
-      void cdNum.offsetWidth;
-      cdNum.classList.add("pop");
-      playTick(high);
-    }
-
-    showNum("5", false);
+    drawCountdown("5", false);
     updStatusText();
 
     const tStart = performance.now();
@@ -2257,23 +2602,16 @@ function Ui(t,e,a){
       if (rem >= 1 && rem < lastShown) {
         lastShown = rem;
         cdSec = rem;
-        showNum(String(rem), false);
+        drawCountdown(String(rem), false);
         updStatusText();
       } else if (elapsed >= 5) {
         clearInterval(cdTimer);
         cdTimer = 0;
         cdCancel.hidden = true;
-        showNum("START!", true);
+        drawCountdown("START!", true);
         // Sync stage BPM (if specified) & beat phase right at song start!
-        if (curTrack.bpm) {
-          const bpmEl = $("bpm");
-          if (bpmEl) {
-            bpmEl.value = Math.max(80, Math.min(220, Math.round(curTrack.bpm)));
-            bpmEl.dispatchEvent(new Event("input"));
-          }
-        }
-        if (window.__resetBeat) window.__resetBeat();
-        audio.volume = (+volEl.value || 85) / 100;
+        applyBeat();
+        audio.volume = Number(volEl.value) / 100;
         audio.loop = loopEl.checked;
         audio.currentTime = 0;
         const p = audio.play();
@@ -2332,9 +2670,13 @@ function Ui(t,e,a){
   }
 
   async function loadSelectedAndCountdown() {
-    const key = sel.value;
-    const tr = tracks.find(t => t.key === key);
-    if (!tr) return;
+    const tr = shownTracks.find(t => t.key === selectedKey);
+    if (!tr || !canControl()) return;
+    if (roomJoined) {
+      unlockAudio(!loadedKey);
+      setRoomSong(tr, 0, true, 5000);
+      return;
+    }
 
     const isAsyncFetch = !tr.fileObj && /^https?:$/.test(location.protocol);
     unlockAudio(isAsyncFetch);
@@ -2420,19 +2762,41 @@ function Ui(t,e,a){
       startFiveSecCountdown(seq);
     } catch (err) {
       if (seq !== loadSeq) return;
-      goBtn.disabled = !sel.value;
+      goBtn.disabled = !selectedKey;
       stopAll(true);
       statEl.textContent = T("読み込みに失敗しました。music フォルダ内に MP3 があるか確認してください");
     }
   }
 
   goBtn.addEventListener("click", loadSelectedAndCountdown);
-  re5Btn.addEventListener("click", () => {
-    if (!loadedKey || !curTrack) return;
+  const retryRoomAudio = () => {
+    if (!roomJoined || !roomSong?.playing) return;
     unlockAudio();
+    if (roomLoadError) followRoomSong(roomSong, true);
+    else {
+      needsGesture = false;
+      syncRoomPlayback(true);
+    }
+  };
+  listenBtn.addEventListener("click", retryRoomAudio);
+  audio.volume = Number(volEl.value) / 100;
+  re5Btn.addEventListener("click", () => {
+    if (!canControl() || !loadedKey || !curTrack) return;
+    unlockAudio();
+    if (roomJoined) {
+      setRoomSong(curTrack, 0, true, 5000);
+      return;
+    }
     startFiveSecCountdown(++loadSeq);
   });
   cdCancel.addEventListener("click", () => {
+    if (!canControl()) return;
+    if (roomJoined) {
+      if (roomSong) setRoomSong(curTrack, roomSong.position, false);
+      panel.classList.add("open");
+      btn.setAttribute("aria-expanded", "true");
+      return;
+    }
     clearCountdown();
     if (loadedKey) {
       state = "paused";
@@ -2446,8 +2810,18 @@ function Ui(t,e,a){
   });
 
   playBtn.addEventListener("click", () => {
-    if (!loadedKey) return;
+    if (!canControl() || !loadedKey) return;
     unlockAudio();
+    if (roomJoined) {
+      const pending = songPending();
+      const song = pending || roomSong;
+      const ended = !pending && state === "ended";
+      if (!pending && song?.playing && (needsGesture || roomLoadError)) retryRoomAudio();
+      else if (song?.file === curTrack?.file) {
+        setRoomSong(curTrack, ended ? 0 : (pending?.position ?? audio.currentTime), ended || !song.playing);
+      }
+      return;
+    }
     if (audio.paused) {
       if (audio.ended) audio.currentTime = 0;
       audio.play().then(() => { state = "playing"; updStatusText(); }).catch(() => {});
@@ -2459,7 +2833,11 @@ function Ui(t,e,a){
   });
 
   stopBtn.addEventListener("click", () => {
-    if (!loadedKey) return;
+    if (!canControl() || !loadedKey) return;
+    if (roomJoined) {
+      setRoomSong(curTrack, 0, false);
+      return;
+    }
     clearCountdown();
     audio.pause();
     audio.currentTime = 0;
@@ -2476,36 +2854,63 @@ function Ui(t,e,a){
     timeEl.textContent = fmtTime(cur) + " / " + fmtTime(dur);
   });
   audio.addEventListener("loadedmetadata", () => {
+    if (roomJoined && roomSong) syncRoomPlayback(true);
     timeEl.textContent = fmtTime(audio.currentTime || 0) + " / " + fmtTime(audio.duration || 0);
+  });
+  audio.addEventListener("error", () => {
+    if (!roomJoined || !roomSong || !audio.error || audio.src.startsWith("data:")) return;
+    roomLoadError = true;
+    updStatusText();
   });
   audio.addEventListener("ended", () => {
     if (!audio.loop) { state = "ended"; updStatusText(); }
   });
 
-  seekEl.addEventListener("pointerdown", () => { seeking = true; });
+  seekEl.addEventListener("pointerdown", () => { seeking = canControl(); });
   seekEl.addEventListener("input", () => {
+    if (!canControl()) return;
+    seeking = seekDirty = true;
     const dur = audio.duration || 0;
     if (dur > 0) timeEl.textContent = fmtTime(seekEl.value / 1000 * dur) + " / " + fmtTime(dur);
   });
   const endSeek = () => {
-    if (!seeking) return;
-    seeking = false;
+    if (!seekDirty || !canControl()) return;
+    seeking = seekDirty = false;
     const dur = audio.duration || 0;
-    if (dur > 0) audio.currentTime = seekEl.value / 1000 * dur;
+    if (!(dur > 0)) return;
+    const position = seekEl.value / 1000 * dur;
+    if (roomJoined) {
+      const song = songPending() || roomSong;
+      if (song?.file === curTrack?.file) {
+        setRoomSong(curTrack, position, song.playing, Math.max(0, Math.round(song.at - roomClock())));
+      }
+    } else audio.currentTime = position;
   };
   seekEl.addEventListener("change", endSeek);
-  seekEl.addEventListener("pointerup", endSeek);
+  seekEl.addEventListener("pointerup", () => { seeking = false; });
+  seekEl.addEventListener("pointercancel", () => { seeking = seekDirty = false; });
+  seekEl.addEventListener("blur", () => { seeking = false; });
 
   volEl.addEventListener("input", () => {
     const v = +volEl.value;
     audio.volume = v / 100;
     volV.textContent = v + "%";
   });
-  loopEl.addEventListener("change", () => { audio.loop = loopEl.checked; });
+  loopEl.addEventListener("change", () => {
+    if (!canControl()) return;
+    if (roomJoined) {
+      const pending = songPending();
+      const song = pending || roomSong;
+      if (song?.file === curTrack?.file) {
+        setRoomSong(curTrack, pending?.position ?? audio.currentTime, song.playing, Math.max(0, Math.round(song.at - roomClock())));
+      }
+    } else audio.loop = loopEl.checked;
+  });
 
   // Toggle BGM sheet mutually exclusively with Settings & Room panels
   btn.addEventListener("click", () => {
     const open = panel.classList.toggle("open");
+    if (!open) closePicker();
     btn.setAttribute("aria-expanded", open);
     if (open) {
       $("panel").classList.remove("open");
@@ -2516,16 +2921,25 @@ function Ui(t,e,a){
   $("setBtn").addEventListener("click", () => {
     panel.classList.remove("open");
     btn.setAttribute("aria-expanded", "false");
+    closePicker();
   });
   $("hudBtn").addEventListener("click", () => {
     panel.classList.remove("open");
     btn.setAttribute("aria-expanded", "false");
+    closePicker();
   });
 
   window.addEventListener("langchange", () => {
     rebuildSelect();
-    updStatusText();
   });
+  window.addEventListener("roommediachange", onRoomMediaChange);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && roomJoined && roomSong) syncRoomPlayback();
+  });
+  setInterval(() => {
+    if (roomJoined && roomSong?.playing) syncRoomPlayback();
+  }, 2000);
+  onRoomMediaChange();
 })();
 </script>
 
@@ -2539,9 +2953,10 @@ function Ui(t,e,a){
         sizeEl = $("biliSize"), sizeV = $("biliSizeV"), yEl = $("biliY"), yV = $("biliYV"),
         loadBtn = $("biliLoad"), capBtn = $("capBtn"), capAudioChk = $("capAudio"), capCoverChk = $("capCover"),
         capVolRow = $("capVolRow"), capVolEl = $("capVol"), capVolV = $("capVolV"),
-        syncBox = $("vidSyncBox"), syncTimeIn = $("syncTimeIn"), syncGoBtn = $("syncGoBtn"),
+        syncBox = $("vidSyncBox"), syncTimeIn = $("syncTimeIn"), timeRow = $("biliTimeRow"), loadRow = $("biliLoadRow"),
         syncCdOnlyBtn = $("syncCdOnlyBtn"), syncCatchRow = $("syncCatchRow"),
-        syncNowTxt = $("syncNowTxt"), syncCatchBtn = $("syncCatchBtn"),
+        syncCatchBtn = $("syncCatchBtn"), captureControls = $("biliCaptureControls"),
+        external = $("biliExternal"), vidTip = $("vidTip"), liveStatus = $("biliLiveStatus"),
         vidCdEl = $("vidCd"), vidCdInfo = $("vidCdInfo"), vidCdNum = $("vidCdNum"),
         actRow = $("biliActRow"), closeBtn = $("biliClose"),
         stageEl = $("biliStage"), camEl = $("biliCam"), scrEl = $("biliScreen");
@@ -2549,8 +2964,16 @@ function Ui(t,e,a){
   const STORE_KEY = "masai.bili.v1";
   let active = false;
   let mode = ""; // "bili" | "capture"
-  let curBvid = "";
-  let curPage = 1;
+  const room = window.RoomMedia;
+  const liveOrigin = "https://www.bilibili.com";
+  const words = (zh,ja) => document.documentElement.lang==="ja" ? ja : zh;
+  let currentMedia = null;
+  let currentFrame = null;
+  let liveNotice = "";
+  let roomVideoKey = null;
+  let wasInRoom = false;
+  let soloDraft = "";
+  let soloVideo = null;
   let capStream = null;
   let capVid = null;
 
@@ -2575,7 +2998,7 @@ function Ui(t,e,a){
   function savePrefs() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        raw: inp.value.trim(),
+        raw: (room.state.joined && !room.state.host ? soloDraft : inp.value).trim(),
         hide: hideChk.checked,
         hideL: lightChk.checked,
         hideS: stageChk.checked,
@@ -2591,19 +3014,74 @@ function Ui(t,e,a){
 
   function parseBili(raw) {
     const s = (raw || "").trim();
-    const m = s.match(/BV[0-9A-Za-z]{8,14}/i);
-    if (!m) return null;
-    // Preserve exact case of BV id from input (Bilibili BV IDs are case-sensitive)
-    const bvid = "BV" + m[0].slice(2);
-    const pm = s.match(/[?&#](?:p|page)=(\d+)/i);
-    const page = pm ? Math.max(1, parseInt(pm[1], 10) || 1) : 1;
-    return { bvid, page };
+    const bv = value => /^BV[0-9A-Za-z]{10}$/i.test(value||"") ? "BV"+value.slice(2) : null;
+    const standalone = s.match(/^(BV[0-9A-Za-z]{10})(?:\?.*)?$/i);
+    let url;
+    try { url = new URL(standalone ? "https://www.bilibili.com/video/"+s : /^https?:\/\//i.test(s) ? s : "https://"+s); }
+    catch { return null; }
+    if (!/^https?:$/.test(url.protocol)||url.username||url.password||url.port) return null;
+    const numeric = value => /^[1-9]\d{0,11}$/.test(value||"");
+    if (url.hostname === "live.bilibili.com") {
+      const id = url.pathname.match(/^\/(?:blanc\/)?([1-9]\d{0,11})\/?$/)?.[1];
+      return id ? {type:"live",room_id:id} : null;
+    }
+    if (url.hostname === "www.bilibili.com" && url.pathname === "/blackboard/live/live-activity-player.html") {
+      const id=url.searchParams.get("cid");
+      return numeric(id) ? {type:"live",room_id:id} : null;
+    }
+    let id=null;
+    if (["www.bilibili.com","bilibili.com","m.bilibili.com"].includes(url.hostname)) {
+      id=bv(url.pathname.match(/^\/video\/([^/]+)\/?$/)?.[1]);
+    } else if (url.hostname==="player.bilibili.com" && url.pathname==="/player.html") {
+      id=bv(url.searchParams.get("bvid"));
+    }
+    if (!id) return null;
+    const p=Math.max(1,Math.min(9999,parseInt(url.searchParams.get("p")||url.searchParams.get("page"),10)||1));
+    return {type:"vod",bv:id,p,sec:parseSec(url.searchParams.get("t")),dm:dmChk.checked};
+  }
+
+  function sourceUrl(media) {
+    if (media.type==="live") return "https://live.bilibili.com/"+media.room_id;
+    return "https://www.bilibili.com/video/"+media.bv+(media.p>1?"?p="+media.p:"");
   }
 
   function updUI() {
+    const state=room.state;
+    const canSet=!state.joined||state.host;
+    const live=(canSet ? parseBili(inp.value) : state.video)?.type==="live";
     vidBtn.textContent = active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
     vidBtn.classList.toggle("playing", active);
-    actRow.hidden = !active;
+    inp.placeholder=words("BV 号、B 站视频或直播链接","BV番号・動画・ライブのURL");
+    inp.disabled=!canSet;
+    dmChk.disabled=!canSet;
+    dmChk.closest(".row").hidden=live;
+    timeRow.hidden=!state.joined||!canSet||live;
+    $("syncTimeLbl").textContent=words("播放起点","開始位置");
+    loadRow.hidden=!canSet;
+    loadBtn.disabled=!canSet;
+    loadBtn.textContent=state.joined ? words("▶ 房间播放","▶ ルームで再生") : T("▶ 背景スクリーンに読み込む");
+    actRow.hidden=!canSet||(!active&&!state.video);
+    closeBtn.disabled=!canSet;
+    captureControls.hidden=state.joined;
+    syncBox.hidden=!state.joined||!state.host;
+    syncCdOnlyBtn.textContent=words("全员倒数 3 秒","全員3秒カウントダウン");
+    syncCatchRow.hidden=!currentMedia||(!state.joined&&currentMedia.type!=="live");
+    syncCatchBtn.textContent=currentMedia?.type==="live" ?
+      (liveNotice==="muted"||liveNotice==="blocked" ? words("启用本机声音","この端末で音声を有効にする") : words("重新连接直播","ライブに再接続")) :
+      words("同步当前进度","現在位置に同期");
+    external.hidden=!currentMedia;
+    if(currentMedia)external.href=sourceUrl(currentMedia);
+    external.textContent=words("在 B 站打开","Bilibiliで開く");
+    if(currentFrame?.dataset.roomVideo&&currentMedia?.type==="live"){
+      // The official autoplay overlay may need a local tap. The live controls stay hidden.
+      currentFrame.style.pointerEvents=liveNotice==="muted"||liveNotice==="blocked"?"auto":"none";
+    }
+    liveStatus.hidden=liveNotice!=="offline";
+    liveStatus.textContent=words("直播间暂未开播","ライブは配信されていません");
+    vidTip.hidden=state.joined&&state.host;
+    vidTip.textContent=state.joined ? (state.supported?words("房主控制房间播放","再生はホストが操作します"):
+      words("房间媒体需要新版服务器","ルーム再生には新しいサーバーが必要です")) :
+      T("Bilibili のプレーヤーは画面内で操作できます。タブ共有では元の動画をウェブ全画面にできます。");
     capBtn.textContent = (active && mode === "capture")
       ? T("🔄 キャプチャ画面を切り替え")
       : T("🖥️ タブ・ウィンドウをキャプチャ");
@@ -2677,7 +3155,6 @@ function Ui(t,e,a){
     capVolRow.hidden = true;
   }
 
-  let roomVid = null;
   let cdTimer = 0;
   let cdTickT = 0;
 
@@ -2697,23 +3174,9 @@ function Ui(t,e,a){
     const mm = String(m).padStart(2, "0"), s2 = String(ss).padStart(2, "0");
     return h > 0 ? (h + ":" + mm + ":" + s2) : (mm + ":" + s2);
   }
-  function estRoomSec() {
-    if (!roomVid) return 0;
-    const elapsed = Math.max(0, Math.round((Date.now() - roomVid.startedAt) / 1000));
-    return (roomVid.baseSec || 0) + elapsed;
+  function roomPosition(media) {
+    return Math.min(36000,media.sec+Math.max(0,(room.now()-media.at)/1000));
   }
-  function updSyncCatch() {
-    if (!syncCatchRow) return;
-    const inR = !!(window.__inRoom && window.__inRoom());
-    if (syncBox) syncBox.hidden = !inR;
-    if (!inR || !roomVid) {
-      syncCatchRow.hidden = true;
-      return;
-    }
-    syncCatchRow.hidden = false;
-    syncNowTxt.textContent = roomVid.bv + (roomVid.p > 1 ? (" P" + roomVid.p) : "") + " · " + fmtSec(estRoomSec());
-  }
-  setInterval(() => { if (roomVid && panel.classList.contains("open")) updSyncCatch(); }, 1000);
 
   function cancelVidCd() {
     if (cdTimer) { clearTimeout(cdTimer); cdTimer = 0; }
@@ -2722,7 +3185,7 @@ function Ui(t,e,a){
   }
   function runVidCd(label, cdMs, onDone) {
     cancelVidCd();
-    const dur = Math.max(1000, Math.min(5000, cdMs || 3000));
+    const dur = Math.max(0, Math.min(5000, cdMs));
     const endAt = performance.now() + dur;
     if (vidCdInfo) vidCdInfo.textContent = label;
     if (vidCdEl) vidCdEl.classList.add("show");
@@ -2746,39 +3209,26 @@ function Ui(t,e,a){
     }, dur);
   }
 
-  function loadVideo(opts) {
-    const o = opts && typeof opts === "object" ? opts : null;
-    let parsed;
-    if (o && o.bvid) {
-      parsed = { bvid: o.bvid, page: Math.max(1, o.page | 0 || 1) };
-      inp.value = parsed.bvid + (parsed.page > 1 ? ("?p=" + parsed.page) : "");
-      if (typeof o.dm === "boolean") dmChk.checked = o.dm;
-    } else {
-      parsed = parseBili(inp.value);
-    }
-    if (!parsed) {
-      showToast(T("BV番号が見つかりませんでした（例: BV1xx411c7mD）"));
-      inp.focus();
-      return;
-    }
+  function loadVideo(media, shared) {
     stopCaptureOnly();
-    curBvid = parsed.bvid;
-    curPage = parsed.page;
-    savePrefs();
-
-    const dm = dmChk.checked ? 1 : 0;
-    const seekSec = o && o.seekSec > 0 ? Math.floor(o.seekSec) : 0;
-    const auto = o && o.autoplay ? 1 : 0;
-    const src = "https://player.bilibili.com/player.html?isOutside=true&bvid=" + encodeURIComponent(curBvid) + "&p=" + curPage + (seekSec > 0 ? "&t=" + seekSec : "") + "&high_quality=1&danmaku=" + dm + "&autoplay=" + auto;
-    scrEl.textContent = "";
+    const live=media.type==="live";
+    const src=new URL(live?liveOrigin+"/blackboard/live/live-activity-player.html":"https://player.bilibili.com/player.html");
+    const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:1,danmaku:0,entrance:0,recommend:0} :
+      {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
+       danmaku:media.dm?1:0,autoplay:shared?1:0,muted:0};
+    src.search=new URLSearchParams(params);
     const ifr = document.createElement("iframe");
-    ifr.src = src;
+    ifr.src = src.href;
+    ifr.title=live?words("B 站直播","Bilibili ライブ"):words("B 站视频","Bilibili 動画");
     ifr.setAttribute("scrolling", "no");
     ifr.setAttribute("frameborder", "no");
-    ifr.setAttribute("allowfullscreen", "true");
-    ifr.setAttribute("allow", "autoplay; fullscreen");
+    ifr.setAttribute("allow", "autoplay; encrypted-media; fullscreen");
     ifr.referrerPolicy = "no-referrer";
-    scrEl.appendChild(ifr);
+    if(shared){ifr.dataset.roomVideo="true";ifr.tabIndex=-1;ifr.style.pointerEvents="none"}
+    currentMedia=media;
+    currentFrame=ifr;
+    liveNotice="";
+    scrEl.replaceChildren(ifr);
 
     active = true;
     mode = "bili";
@@ -2786,12 +3236,10 @@ function Ui(t,e,a){
     stageEl.style.visibility = "visible";
     applySize();
     updUI();
-    panel.classList.remove("open");
-    vidBtn.setAttribute("aria-expanded", "false");
-    if (!o || !o.silent) showToast(T("背景スクリーンに動画を読み込みました！再生ボタンを押してください"));
   }
 
   async function startCapture() {
+    if(room.state.joined)return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
       showToast(location.protocol === "file:"
         ? T("ローカル file:// では画面共有を使えません。HTTPS ページまたは localhost で開いてください")
@@ -2823,6 +3271,7 @@ function Ui(t,e,a){
       return;
     }
     if (!stream) return;
+    if(room.state.joined){stream.getTracks().forEach(track=>track.stop());return}
 
     stopCaptureOnly();
     savePrefs();
@@ -2841,6 +3290,9 @@ function Ui(t,e,a){
 
     scrEl.textContent = "";
     scrEl.appendChild(v);
+    currentFrame=null;
+    currentMedia=null;
+    liveNotice="";
     v.play().catch(() => {});
 
     const vTrack = stream.getVideoTracks()[0];
@@ -2861,98 +3313,138 @@ function Ui(t,e,a){
     showToast(T("ステージ大屏に投影しました！元タブで「ウェブ全画面」にすると最適です"));
   }
 
-  function closeVideo(fromCaptureEnd) {
+  function closeVideo(fromCaptureEnd, silent=false) {
     const wasCap = mode === "capture";
     stopCaptureOnly();
     active = false;
     mode = "";
+    currentFrame=null;
+    currentMedia=null;
+    liveNotice="";
     scrEl.textContent = "";
     stageEl.classList.remove("on");
     if (window.__setBili3D) window.__setBili3D(false, false, void 0, void 0, false, false);
     updUI();
-    showToast((fromCaptureEnd || wasCap) ? T("画面キャプチャを終了しました") : T("背景動画を閉じました"));
+    if(!silent)showToast((fromCaptureEnd || wasCap) ? T("画面キャプチャを終了しました") : T("背景動画を閉じました"));
   }
 
-  loadBtn.addEventListener("click", () => loadVideo());
-
-  function triggerSyncStart(bv, page, dm, baseSec, cdMs, byName) {
-    roomVid = { bv, p: page, dm: !!dm, baseSec: baseSec || 0, startedAt: Date.now() + (cdMs || 3000) };
-    updSyncCatch();
-    const label = "📺 " + byName + " " + T("全員同期再生を開始") + " · " + bv + " (" + fmtSec(baseSec) + ")";
-    window.__chatSys && window.__chatSys(label);
+  function hideVideoPanel() {
     panel.classList.remove("open");
     vidBtn.setAttribute("aria-expanded", "false");
-    const keepCap = active && mode === "capture";
-    if (keepCap) {
-      inp.value = bv + (page > 1 ? ("?p=" + page) : "");
-      showToast(T("画面共有中のため映像切替をスキップ（カウントダウンのみ表示）"));
-    }
-    runVidCd(label, cdMs || 3000, () => {
-      if (!keepCap) {
-        loadVideo({ bvid: bv, page, dm: !!dm, seekSec: baseSec, autoplay: true, silent: true });
-      }
-      showToast(T("同時再生スタート！"));
-    });
   }
 
-  syncGoBtn && syncGoBtn.addEventListener("click", () => {
-    const parsed = parseBili(inp.value);
-    if (!parsed) {
-      showToast(T("BV番号が見つかりませんでした（例: BV1xx411c7mD）"));
+  function requestVideo() {
+    const state=room.state;
+    if(state.joined&&!state.host)return;
+    const media=parseBili(inp.value);
+    if(!media){
+      showToast(words("请输入 BV 号、B 站视频或直播链接","BV番号、動画またはライブのURLを入力してください"));
       inp.focus();
       return;
     }
-    const baseSec = parseSec(syncTimeIn ? syncTimeIn.value : "");
-    const dm = dmChk.checked ? 1 : 0;
-    const myName = ($("meName") && $("meName").value.trim()) || T("ゲスト");
-    window.__sendRoomVid && window.__sendRoomVid("vs", { bv: parsed.bvid, p: parsed.page, dm, sec: baseSec, cd: 3000 });
-    triggerSyncStart(parsed.bvid, parsed.page, !!dm, baseSec, 3000, myName);
-  });
-
-  syncCdOnlyBtn && syncCdOnlyBtn.addEventListener("click", () => {
-    const myName = ($("meName") && $("meName").value.trim()) || T("ゲスト");
-    const label = "⏱ " + myName + " " + T("全員3秒カウントダウン！");
-    window.__sendRoomVid && window.__sendRoomVid("vcd", { cd: 3000 });
-    window.__chatSys && window.__chatSys(label);
-    panel.classList.remove("open");
-    vidBtn.setAttribute("aria-expanded", "false");
-    runVidCd(label, 3000, () => showToast(T("同時再生スタート！")));
-  });
-
-  syncCatchBtn && syncCatchBtn.addEventListener("click", () => {
-    if (!roomVid) return;
-    const sec = estRoomSec();
-    loadVideo({ bvid: roomVid.bv, page: roomVid.p, dm: roomVid.dm, seekSec: sec, autoplay: true, silent: true });
-    showToast(T("現在の推定位置に合わせて再読み込みしました") + " (" + fmtSec(sec) + ")");
-  });
-
-  window.__onRoomStateChange = inRoom => {
-    if (!inRoom) { roomVid = null; cancelVidCd(); }
-    updSyncCatch();
-  };
-  window.__onRoomVidEvent = act => {
-    if (act.k === "vs" && act.bv) {
-      triggerSyncStart(act.bv, act.p || 1, !!act.dm, act.sec || 0, act.cd || 3000, act.by || T("ゲスト"));
-    } else if (act.k === "vcd") {
-      const label = "⏱ " + (act.by || T("ゲスト")) + " " + T("全員3秒カウントダウン！");
-      window.__chatSys && window.__chatSys(label);
-      runVidCd(label, act.cd || 3000, () => showToast(T("同時再生スタート！")));
+    if(media.type==="vod"&&state.joined&&syncTimeIn.value.trim())media.sec=parseSec(syncTimeIn.value);
+    savePrefs();
+    if(state.joined){
+      if(room.set("video",{...media,delay:media.type==="vod"?3000:0}))hideVideoPanel();
+      return;
     }
-  };
-  window.__onRoomVidPres = rv => {
-    if (!rv || !rv.bv) return;
-    const isNew = !roomVid || roomVid.bv !== rv.bv || roomVid.startedAt !== rv.at;
-    roomVid = { bv: rv.bv, p: rv.p || 1, dm: !!rv.dm, baseSec: rv.sec || 0, startedAt: rv.at || Date.now() };
-    if (!inp.value.trim()) inp.value = rv.bv + (rv.p > 1 ? ("?p=" + rv.p) : "");
-    updSyncCatch();
-    if (isNew && !active) {
-      const msg = "📺 " + T("ルームで同期再生中: ") + rv.bv + " (" + fmtSec(estRoomSec()) + ") · " + T("「背景動画」→「現在位置に追いつく」で合流できます");
-      window.__chatSys && window.__chatSys(msg);
+    loadVideo(media,false);
+    hideVideoPanel();
+    if(media.type==="vod")showToast(T("背景スクリーンに動画を読み込みました！再生ボタンを押してください"));
+  }
+
+  function syncVideo(state) {
+    if(state.joined&&!wasInRoom){
+      soloDraft=inp.value;
+      soloVideo=currentMedia;
+      wasInRoom=true;
+      if(active)closeVideo(false,true);
     }
+    if(!state.joined&&wasInRoom){
+      wasInRoom=false;
+      soloVideo=null;
+      roomVideoKey=null;
+      inp.value=soloDraft;
+      syncTimeIn.value="";
+      cancelVidCd();
+      if(active)closeVideo(false,true);
+    }
+    if(state.ready){
+      const media=state.video;
+      if(!state.host)inp.value=media?sourceUrl(media):"";
+      if(media?.type==="vod"&&!state.host)dmChk.checked=media.dm;
+      if(state.host&&!media&&soloVideo)room.set("video",{...soloVideo,delay:soloVideo.type==="vod"?3000:0});
+      soloVideo=null;
+      const key=media ? JSON.stringify(media) : null;
+      if(key!==roomVideoKey){
+        roomVideoKey=key;
+        cancelVidCd();
+        if(!media){
+          if(active)closeVideo(false,true);
+        }else{
+          const delay=media.at-room.now();
+          const play=()=>{if(roomVideoKey===key)loadVideo(media,true)};
+          if(delay>100){
+            const title=media.type==="live"?media.room_id:media.bv+" · "+fmtSec(media.sec);
+            runVidCd(title,delay,play);
+          }else play();
+        }
+      }
+    }
+    updUI();
+  }
+
+  syncCdOnlyBtn.addEventListener("click", () => {
+    if(!room.state.host)return;
+    const myName = ($("meName") && $("meName").value.trim()) || T("ゲスト");
+    window.__emitAct?.("vcd",{cd:3000});
+    hideVideoPanel();
+    window.__onRoomVideoCountdown(myName,3000);
+  });
+  window.__onRoomVideoCountdown=(name,delay)=>{
+    if(room.state.video?.at>room.now()&&cdTimer)return;
+    const label="⏱ "+name+" "+T("全員3秒カウントダウン！");
+    window.__chatSys?.(label);
+    runVidCd(label,delay||3000,()=>showToast(T("同時再生スタート！")));
   };
+
+  syncCatchBtn.addEventListener("click", () => {
+    const media=room.state.joined?room.state.video:currentMedia;
+    if(!media)return;
+    if(media.type==="live"&&(liveNotice==="muted"||liveNotice==="blocked")){
+      for(const action of [{type:"play",value:true},{type:"changeVolume",value:{volume:80}}]){
+        currentFrame?.contentWindow?.postMessage("setPlayer-"+JSON.stringify(action),liveOrigin);
+      }
+      return;
+    }
+    if(room.state.joined&&media.at>room.now())return;
+    loadVideo(media,room.state.joined);
+  });
+
+  window.addEventListener("roommediachange",event=>syncVideo(event.detail));
+  window.addEventListener("message",event=>{
+    if(event.origin!==liveOrigin||event.source!==currentFrame?.contentWindow||currentMedia?.type!=="live"||
+       typeof event.data!=="string"||!event.data.startsWith("playerOperation-"))return;
+    let message;
+    try{message=JSON.parse(event.data.slice("playerOperation-".length))}catch{return}
+    if(message?.type==="MutePlay")liveNotice="muted";
+    else if(message?.type==="NotAutoPlay")liveNotice="blocked";
+    else if(message?.type==="liveStateChange"&&message.value?.status===0)liveNotice="offline";
+    else if(message?.type==="playing"&&liveNotice!=="muted")liveNotice="";
+    else if(message?.type==="volumeChange"&&message.value?.value>0&&!message.value.disabled)liveNotice="";
+    else return;
+    updUI();
+  });
+  loadBtn.addEventListener("click",requestVideo);
   capBtn.addEventListener("click", startCapture);
-  inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); loadVideo(); } });
-  closeBtn.addEventListener("click", () => closeVideo(false));
+  inp.addEventListener("input",updUI);
+  for(const input of [inp,syncTimeIn])input.addEventListener("keydown",e=>{
+    if(e.key==="Enter"){e.preventDefault();requestVideo()}
+  });
+  closeBtn.addEventListener("click",()=>{
+    if(!room.state.joined)closeVideo(false);
+    else if(room.state.host)room.set("video",null);
+  });
 
   hideChk.addEventListener("change", () => {
     savePrefs();
@@ -2968,7 +3460,11 @@ function Ui(t,e,a){
   });
   dmChk.addEventListener("change", () => {
     savePrefs();
-    if (active && mode === "bili" && curBvid) loadVideo();
+    const media=room.state.joined?room.state.video:currentMedia;
+    if(media?.type!=="vod")return;
+    if(room.state.joined){
+      if(room.state.host)room.set("video",{...media,sec:roomPosition(media),dm:dmChk.checked});
+    }else loadVideo({...media,dm:dmChk.checked},false);
   });
   capAudioChk.addEventListener("change", savePrefs);
   capCoverChk.addEventListener("change", () => {
@@ -3005,8 +3501,8 @@ function Ui(t,e,a){
     });
   });
 
-  window.addEventListener("langchange", () => { updUI(); updSyncCatch(); });
-  updUI(); updSyncCatch();
+  window.addEventListener("langchange", updUI);
+  syncVideo(room.state);
 })();
 </script>
 

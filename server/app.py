@@ -32,7 +32,11 @@ async def response_headers(request, response):
 
 def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
     app = web.Application()
-    relay = RoomRelay(max_room_players)
+    music = SITE_ROOT / "music"
+    song_files = frozenset(
+        path.name for path in music.glob("*") if path.suffix.lower() == ".mp3" and path.is_file() and not path.is_symlink()
+    )
+    relay = RoomRelay(max_room_players, song_files=song_files)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(relay.shutdown)
     app.router.add_get("/", index)
@@ -41,7 +45,7 @@ def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
     app.router.add_get("/r/{code}", room_link)
     app.router.add_get("/realtime", relay.handle, allow_head=False)
     app.router.add_static("/assets/", SITE_ROOT / "assets")
-    app.router.add_static("/music/", SITE_ROOT / "music")
+    app.router.add_static("/music/", music)
     return app
 
 
