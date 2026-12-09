@@ -165,6 +165,15 @@
 <style>
 #vidPanel [hidden] { display: none !important; }
 #biliExternal { text-decoration: none; }
+#roomDirectory { margin-top: 16px; }
+#roomDirectoryTitle { margin: 0 0 6px; font-size: 13px; }
+#roomDirectoryStatus { margin: 6px 0 0; }
+#roomDirectoryList { margin: 0; padding: 0; list-style: none; max-height: min(250px, 36vh); overflow: auto; }
+#roomDirectoryList li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
+#roomDirectoryList li + li { border-top: 1px solid var(--line); }
+#roomDirectoryList .room-code { flex: 1; font-weight: 700; }
+#roomDirectoryList .room-count { color: var(--mute); font-variant-numeric: tabular-nums; }
+#roomDirectoryList button:disabled { opacity: 0.55; cursor: default; }
 </style>
 </head>
 <body>
@@ -300,6 +309,10 @@
       <button id="syncCatchBtn" class="ghostBtn" type="button">現在位置に同期</button>
       <a id="biliExternal" class="ghostBtn" target="_blank" rel="noopener noreferrer" hidden>Bilibiliで開く</a>
     </div>
+    <div class="row" id="biliLocalPlayRow" hidden>
+      <button id="biliLocalPlay" class="ghostBtn" type="button">この端末で再生</button>
+      <button id="biliHideControls" class="ghostBtn" type="button">操作パネルを隠す</button>
+    </div>
     <div class="btns" id="biliActRow" hidden>
       <button id="biliClose" class="ghostBtn" type="button">✕ 動画を閉じる</button>
     </div>
@@ -365,6 +378,11 @@
     <div id="roomOut">
       <div class="btns"><button id="roomMake" class="tutBtn" type="button" style="width:100%;justify-content:center">ルームを作る</button></div>
       <div id="roomJoinRow"><input id="roomCodeIn" type="text" maxlength="12" placeholder="ルーム番号を入力（例: k7m2x9）" autocomplete="off" spellcheck="false"><button id="roomJoinCodeBtn" class="ghostBtn" type="button">参加する</button></div>
+      <section id="roomDirectory" aria-labelledby="roomDirectoryTitle">
+        <h3 id="roomDirectoryTitle">開いているルーム</h3>
+        <ul id="roomDirectoryList"></ul>
+        <p class="hint" id="roomDirectoryStatus" role="status" hidden></p>
+      </section>
     </div>
     <div class="btns" id="roomJoin" hidden>
       <button id="roomEnter" class="tutBtn" type="button">このルームに入る</button>
@@ -1145,11 +1163,25 @@ function _updUoUi(){
 })();r("bpm").addEventListener("input",t=>{const e=_(),a=(e-Vt)/Nt();bt=+t.target.value,Vt=e-a*Nt(),r("bpmV").textContent=bt,T&&!u.applying&&(za(),bn())}),r("power").addEventListener("input",t=>{n.power=t.target.value/100,r("powerV").textContent=t.target.value+"%"}),(function(){const t="masai.panel.tab",e=[...document.querySelectorAll("#panel .tab")],a=[...document.querySelectorAll("#panel .tabp")];function i(c){e.some(s=>s.dataset.tab===c)||(c=e[0].dataset.tab),e.forEach(s=>{const f=s.dataset.tab===c;s.classList.toggle("on",f),s.setAttribute("aria-selected",f)}),a.forEach(s=>s.classList.toggle("on",s.dataset.tab===c));try{localStorage.setItem(t,c)}catch{}}e.forEach(c=>c.addEventListener("click",()=>i(c.dataset.tab)));let o="";try{o=localStorage.getItem(t)||""}catch{}i(o)})(),(function(){const t="masai.prefs.v1",e=["autoCam","autoN","camCut","bamiDir","bamiN","bpm","power"],a=c=>c.type==="checkbox"?c.checked:c.value;let i=null;try{i=JSON.parse(localStorage.getItem(t))}catch{}i&&typeof i=="object"&&e.forEach(c=>{if(!(c in i))return;const s=r(c);if(s.type==="checkbox")s.checked=!!i[c];else{if(s.tagName==="SELECT"&&![...s.options].some(f=>f.value===String(i[c])))return;s.value=i[c]}s.dispatchEvent(new Event("input")),s.dispatchEvent(new Event("change"))});const o=()=>{if(T)return;const c={};e.forEach(s=>{c[s]=a(r(s))});try{localStorage.setItem(t,JSON.stringify(c))}catch{}};e.forEach(c=>r(c).addEventListener("change",o)),e.forEach(c=>r(c).addEventListener("change",()=>E(c,String(a(r(c))))))})();const Ma="masai.config.mygo.v2";let b=Sn(),Q=b.members.slice(),ka=0,va=0,Pe=null;const Ta=(t,e)=>JSON.stringify(t)===JSON.stringify(e);function tt(t,e,a){const i=r("toast");if(i.textContent=t,e){const o=document.createElement("button");o.type="button",o.textContent=e,o.addEventListener("click",()=>{i.classList.remove("show"),a()}),i.appendChild(o)}i.classList.add("show"),clearTimeout(va),va=setTimeout(()=>i.classList.remove("show"),e?7e3:2600)}function Sa(){T||(clearTimeout(ka),ka=setTimeout(()=>{try{localStorage.setItem(Ma,JSON.stringify(b))}catch{}},250))}function fe(){r("shareOut").hidden=!0}function Zt(){const t=b.members.length,e=Bn(t);for(gt.length=0,b.members.forEach(a=>gt.push(parseInt(a.color.slice(1),16)));U.length>t;){const a=U.pop();P.remove(a.g),a.col.dispose(),a.hMat.dispose(),a.gtObj.mat.dispose(),a.baObj.mat.dispose()}for(;U.length<t;){const a=Za();P.add(a.g),U.push(a)}U.forEach((a,i)=>{a.i=i,a.bx=e[i].x,a.bz=e[i].z,a.col.color.setHex(gt[i]),a.col.emissive.setHex(gt[i]),_cfgBandMember(a,b.members[i],i,t),a.fresh&&(a.fresh=!1,a.cx=a.bx,a.cz=a.bz)}),_t.forEach((a,i)=>{kt.setHex(gt[Math.floor(a.fav*t)]),Jt.setColorAt(i,kt)}),Jt.instanceColor.needsUpdate=!0,cn(b.oshi),T&&!u.applying&&bn()}const wi=[[""],[__T("前"),__T("後")],[__T("前"),__T("中"),__T("後")]],Ei=t=>{const e=parseInt(t.slice(1),16);return(e>>16)*.299+(e>>8&255)*.587+(e&255)*.114>150?"#16121f":"#fff"};function La(t,e){t.style.background=e.color,t.style.color=Ei(e.color)}function ue(){const t=b.members.length,e=Bn(t),a=wi[t<=4?0:t<=10?1:2],i=r("memList"),o=r("memMap");Lt=-1,r("memNV").textContent=t,r("memDec").disabled=t<=1,r("memInc").disabled=t>=Ln,r("grpName").value!==b.group&&(r("grpName").value=b.group),i.textContent="",o.textContent="",b.members.forEach((c,s)=>{const f=document.createElement("li");f.dataset.i=s;const h=document.createElement("span");h.className="no",h.textContent=s+1;const d=document.createElement("input");d.type="color",d.value=c.color,d.setAttribute("aria-label",s+1+__T("番の色"));const k=document.createElement("input");k.type="text",k.value=c.name,k.maxLength=20,k.placeholder=__T("なまえ"),k.autocomplete="off",k.enterKeyHint="done",k.setAttribute("aria-label",s+1+__T("番の名前"));const S=document.createElement("span");S.className="tag",S.textContent=__T(a[e[s].row]);const p=document.createElement("label"),g=document.createElement("input");g.type="radio",g.name="memOshi",g.checked=s===b.oshi,p.append(g,__T("推し")),f.append(h,d,k,S,p),i.appendChild(f);const y=document.createElement("button");y.type="button",y.dataset.i=s,y.textContent=s+1,y.setAttribute("aria-pressed","false"),y.setAttribute("aria-label",s+1+__T("番")+(c.name?"（"+c.name+"）":"")+__T("。続けて別の番号を選ぶと立ち位置を交換")),y.style.left=50+e[s].x/5.6*46+"%",y.style.top=64-(-e[s].z-2.7)/2.8*48+"%",La(y,c),y.classList.toggle("oshi",s===b.oshi),o.appendChild(y)})}function xi(){document.querySelectorAll("#memList input[type=radio]").forEach((t,e)=>{t.checked=e===b.oshi}),document.querySelectorAll("#memMap button").forEach((t,e)=>t.classList.toggle("oshi",e===b.oshi))}function he(t){b=t,Q=t.members.slice(),Zt(),ue(),fe()}function Ra(t){if(t=Math.max(1,Math.min(Ln,t)),t!==b.members.length){for(;Q.length<t;){const e=Q.map(a=>a.color);Q.push({color:Qt.find(a=>!e.includes(a))||Qt[Q.length%Qt.length],name:""})}b.members=Q.slice(0,t),b.oshi=Math.min(b.oshi,t-1),Zt(),ue(),fe(),E("member_count",t)}}r("grpName").addEventListener("input",t=>{b.group=t.target.value,fe(),Sa(),T&&bn(),E("group_name")}),r("memDec").addEventListener("click",()=>Ra(b.members.length-1)),r("memInc").addEventListener("click",()=>Ra(b.members.length+1)),r("memList").addEventListener("input",t=>{const e=t.target.closest("li");if(!e)return;const a=+e.dataset.i,i=b.members[a];if(fe(),t.target.type==="radio"){cn(a),E("oshi");return}t.target.type==="color"?(i.color=t.target.value,La(r("memMap").children[a],i),E("member_color")):(i.name=t.target.value,E("member_name")),Zt()});let Lt=-1,gn=!1;function Mi(){[...r("memMap").children].forEach((t,e)=>{t.classList.toggle("sel",e===Lt),t.setAttribute("aria-pressed",e===Lt)})}function Ca(t,e){t===e||t<0||e<0||([Q[t],Q[e]]=[Q[e],Q[t]],b.members=Q.slice(0,b.members.length),[U[t],U[e]]=[U[e],U[t]],b.oshi=b.oshi===t?e:b.oshi===e?t:b.oshi,Zt(),ue(),fe(),E("member_swap"))}r("memMap").addEventListener("click",t=>{const e=t.target.closest("button");if(!e||gn)return;const a=+e.dataset.i;Lt<0||Lt===a?(Lt=Lt===a?-1:a,Mi()):Ca(Lt,a)}),(function(){const t=r("memMap");let e=null;t.addEventListener("pointerdown",i=>{const o=i.target.closest("button");if(!(!o||e)){e={el:o,i:+o.dataset.i,id:i.pointerId,x0:i.clientX,y0:i.clientY,on:!1,to:-1};try{o.setPointerCapture(i.pointerId)}catch{}}}),t.addEventListener("pointermove",i=>{if(!e||i.pointerId!==e.id)return;const o=i.clientX-e.x0,c=i.clientY-e.y0;if(!e.on){if(o*o+c*c<64)return;e.on=!0,e.el.classList.add("drag")}e.el.style.transform="translate("+o+"px,"+c+"px)";let s=-1,f=676;[...t.children].forEach((h,d)=>{if(h.classList.remove("drop"),d===e.i)return;const k=h.getBoundingClientRect(),S=i.clientX-k.left-k.width/2,p=i.clientY-k.top-k.height/2,g=S*S+p*p;g<f&&(f=g,s=d)}),e.to=s,s>=0&&t.children[s].classList.add("drop")});const a=i=>{if(!e||i.pointerId!==e.id)return;const{el:o,i:c,on:s,to:f}=e;e=null,o.classList.remove("drag"),o.style.transform="",[...t.children].forEach(h=>h.classList.remove("drop")),s&&(gn=!0,setTimeout(()=>{gn=!1},60),f>=0&&i.type==="pointerup"&&Ca(c,f))};t.addEventListener("pointerup",a),t.addEventListener("pointercancel",a)})(),r("memReset").addEventListener("click",()=>{E("member_reset");const t=b;he(Sn()),tt(__T("メンバーを初期設定に戻しました"),__T("元に戻す"),()=>he(t))});const ki=t=>btoa(String.fromCharCode.apply(null,new TextEncoder().encode(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),vi=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),e=>e.charCodeAt(0)));async function Ti(){const t=JSON.stringify(Gt(b));if(Pe&&Pe.body===t)return Pe.url;let e;try{const a=await fetch("/api/share",{method:"POST",headers:{"content-type":"application/json"},body:t});if(!a.ok)throw 0;const i=await a.json();if(!i||!i.token)throw 0;e=location.origin+"/s/"+i.token}catch{e=location.origin+location.pathname+"#m="+ki(JSON.stringify(qi(Gt(b))))}return Pe={body:t,url:e},e}async function Si(t,e){try{return await navigator.clipboard.writeText(t),!0}catch{}try{const a=e||r("shareUrl");a.focus(),a.setSelectionRange(0,t.length);const i=document.execCommand("copy");return a.blur(),i}catch{return!1}}const yn=(t,e)=>Promise.race([Si(t,e),new Promise(a=>setTimeout(()=>a(!1),800))]);r("memShare").addEventListener("click",async()=>{const t=r("memShare");t.disabled=!0;const e=await Ti();t.disabled=!1,r("shareUrl").value=e,r("shareOut").hidden=!1,v("share_create",{method:/\/s\//.test(e)?"short_link":"embedded",members:b.members.length,named:b.members.filter(a=>a.name.trim()).length,has_group:b.group.trim()?1:0}),tt(await yn(e)?__T("共有URLをコピーしました"):__T("共有URLができました。「コピー」を押してね"))}),r("shareCopy").addEventListener("click",async()=>{tt(await yn(r("shareUrl").value)?__T("共有URLをコピーしました"):__T("コピーできませんでした。URLを長押ししてコピーしてね"))});{let t=null;try{t=Gt(JSON.parse(localStorage.getItem(Ma)))}catch{}t&&(b=t,Q=t.members.slice())}Zt(),ue();function Aa(){const t=new URL(location.href),e=t.pathname.match(/^\/s\/([^/]+)\/?$/),a=e?e[1]:t.searchParams.get("t"),i=(t.hash.match(/[#&]m=([\w-]+)/)||[])[1]||t.searchParams.get("m");if(!a&&!i)return;t.searchParams.delete("t"),t.searchParams.delete("m"),history.replaceState(null,"",location.pathname+t.search);const o=s=>{if(!s){tt(__T("共有されたメンバー設定を読み込めませんでした"));return}const f=b,h=!Ta(f,s)&&!Ta(f,Sn());he(s),v("share_open",{members:s.members.length,has_group:s.group?1:0}),tt((s.group?"「"+s.group+__T("」の"):__T("共有された"))+__T("メンバー設定を読み込みました"),h?__T("元に戻す"):"",()=>he(f))},c=e&&r("sharedCfg");if(c){let s=null;try{s=Gt(JSON.parse(c.textContent))}catch{}o(s)}else if(a){if(!/^[0-9a-z]{8,12}$/.test(a)){o(null);return}fetch("/api/load?t="+a).then(s=>s.ok?s.json():null).then(s=>o(Gt(s)),()=>o(null))}else{let s=null;try{s=Gt(JSON.parse(vi(i)))}catch{}o(s)}}Aa(),addEventListener("hashchange",Aa);function Ia(){const t=$.clientWidth||innerWidth,e=$.clientHeight||innerHeight;Yt.setSize(t,e,!1),G.aspect=t/e,G.fov=pa(),G.updateProjectionMatrix()}addEventListener("resize",Ia),Ia(),document.addEventListener("click",t=>{const e=t.target.closest&&t.target.closest("button");e&&e.blur()});const Ha="masai.me.v1",Li=.78;
 const realPlayersOnly = r("realPlayersOnly");
 const realPlayersOnlyKey = "masai.realPlayersOnly.v1";
-try { realPlayersOnly.checked = localStorage.getItem(realPlayersOnlyKey) === "true"; } catch {}
-audience.visible = !realPlayersOnly.checked;
+let soloRealPlayersOnly = false;
+let realPlayersRoomCode = null;
+try { soloRealPlayersOnly = localStorage.getItem(realPlayersOnlyKey) === "true"; } catch {}
+function applyRealPlayersOnly(enabled){
+  realPlayersOnly.checked = enabled;
+  audience.visible = !enabled;
+}
+applyRealPlayersOnly(soloRealPlayersOnly);
 realPlayersOnly.addEventListener("change", () => {
-  audience.visible = !realPlayersOnly.checked;
-  try { localStorage.setItem(realPlayersOnlyKey, String(realPlayersOnly.checked)); } catch {}
+  applyRealPlayersOnly(realPlayersOnly.checked);
+  if(realPlayersRoomCode !== null)return;
+  soloRealPlayersOnly = realPlayersOnly.checked;
+  try { localStorage.setItem(realPlayersOnlyKey, String(soloRealPlayersOnly)); } catch {}
+});
+window.addEventListener("roommediachange", ({detail}) => {
+  const code = detail.joined ? u.code : null;
+  if(code === realPlayersRoomCode)return;
+  realPlayersRoomCode = code;
+  applyRealPlayersOnly(code !== null || soloRealPlayersOnly);
 });
 function showStagePerformers(){
   return !window.__hideBand && !realPlayersOnly.checked;
@@ -1165,7 +1197,7 @@ function _roomPlayerId(){
   return id;
 }
 const u={
-  code:"",want:"",ws:null,topic:"",myPid:_roomPlayerId(),
+  code:"",want:"",ws:null,topic:"",myPid:_roomPlayerId(),joinExisting:false,
   joinedAt:Date.now(),seatOrd:null,joined:!1,refN:0,joinRef:"",hbT:0,connectT:0,retryT:0,
   pres:new Map,list:[],order:[],peers:new Map,ready:!1,tries:0,maxPlayers:null,
   presT:0,t0:0,peak:0,applying:!1
@@ -1643,7 +1675,7 @@ function _onWsMsg(raw){
       const response=m.payload.response;
       const maxPlayers=response?.max_players;
       u.maxPlayers=Number.isSafeInteger(maxPlayers)&&maxPlayers>0?maxPlayers:null;
-      T=!0;u.joined=!0;u.tries=0;u.want="";
+      T=!0;u.joined=!0;u.tries=0;u.want="";u.joinExisting=false;
       u.roomMediaLag=Math.min(1000,(performance.now()-u.roomJoinSentAt)/2);
       publishRoomMedia({...roomMediaState,joined:true,ready:false,host:false,supported:response?.capabilities?.includes("room_media")===true});
       _updRoomUrl(u.code);
@@ -1669,6 +1701,9 @@ function _onWsMsg(raw){
       if(reason==="player_in_use"&&T){
         // The original connection can still be closing when the fallback rejoins.
         _retryRoomConnection();
+      }else if(reason==="room_closed"){
+        Ke(roomDirectoryText("这个房间已关闭", "このルームは終了しました"));
+        refreshRoomDirectory();
       }else{
         const message=reason==="room_kicked"||reason==="kicked"?window.RoomVoice?.kickMessage?.():null;
         Ke(message||(reason==="room_full"?__T("ルームが満員です"):__T("ルームサーバーに接続できませんでした")));
@@ -1817,7 +1852,8 @@ function _openRoomSocket(directEndpoint=null){
     u.roomJoinSentAt=performance.now();
     ws.send(JSON.stringify({
       topic:u.topic,event:"phx_join",
-      payload:{config:{presence:{key:u.myPid}},capabilities:["action_batch","roster_delta","voice_v1","room_media"]},
+      payload:{config:{presence:{key:u.myPid}},capabilities:["action_batch","roster_delta","voice_v1","room_media"],
+        ...(u.joinExisting?{join_existing:true}:{})},
       ref:jRef
     }));
     u.hbT=setInterval(()=>{
@@ -1835,7 +1871,7 @@ function _openRoomSocket(directEndpoint=null){
   };
 }
 
-function wn(code){
+function wn(code,joinExisting=false){
   if(!/^https?:$/.test(location.protocol)){
     tt(__T("ルームを使うにはサーバーからページを開いてください"));
     return;
@@ -1844,6 +1880,7 @@ function wn(code){
   if(code.length<4){tt(__T("6桁のルーム番号を入力してください"));return}
   _closeRoomSocket();
   u.code=code;
+  u.joinExisting=joinExisting;
   u.topic="realtime:live_room_"+code;
   u.maxPlayers=null;
   u.tries=0;
@@ -1857,7 +1894,7 @@ function wn(code){
 function Ke(msg){
   _clrTh();clearTimeout(u.presT);
   _closeRoomSocket(true);
-  T=!1;u.joined=!1;u.want="";u.code="";u.topic="";u.seatOrd=null;u.tries=0;u.maxPlayers=null;window.__onRoomStateChange&&window.__onRoomStateChange(!1);
+  T=!1;u.joined=!1;u.want="";u.code="";u.topic="";u.joinExisting=false;u.seatOrd=null;u.tries=0;u.maxPlayers=null;window.__onRoomStateChange&&window.__onRoomStateChange(!1);
   u.peers.forEach(p=>{clearTimeout(p.bubT);Yn(p.rig);p.tag.remove()});_chatReset();
   u.peers.clear();u.pres.clear();u.list=[];u.order=[];u.ready=!1;oe.length=0;
   n.bamiZ=Ft;
@@ -1937,6 +1974,111 @@ function Ni(){
     }else if(mb.style.display!=="none"){mb.style.display="none"}
   }
 }
+
+const directoryPanel = r("roomPanel");
+const directoryLobby = r("roomOut");
+const directoryList = r("roomDirectoryList");
+const directoryStatus = r("roomDirectoryStatus");
+const roomDirectoryText = (zh,ja) => document.documentElement.lang==="ja" ? ja : zh;
+let directoryRooms = [];
+let directoryState = "loading";
+let directoryView = "";
+let directoryPoll = null;
+let directoryRequest = null;
+
+function renderRoomDirectory(){
+  const snapshot=JSON.stringify([document.documentElement.lang,directoryState,directoryRooms]);
+  if(snapshot===directoryView)return;
+  directoryView=snapshot;
+  const focusedCode=directoryList.contains(document.activeElement)?document.activeElement.dataset.roomCode:null;
+  const fragment=document.createDocumentFragment();
+  let restoreFocus=null;
+  for(const room of directoryRooms){
+    const item=document.createElement("li");
+    const code=document.createElement("span");
+    code.className="room-code";
+    code.textContent="#"+room.code;
+    const count=document.createElement("span");
+    count.className="room-count";
+    count.textContent=room.players+"/"+room.max_players;
+    const join=document.createElement("button");
+    join.type="button";
+    join.className="ghostBtn";
+    join.dataset.roomCode=room.code;
+    join.disabled=room.players>=room.max_players;
+    join.textContent=join.disabled?roomDirectoryText("已满","満員"):roomDirectoryText("加入","参加");
+    join.setAttribute("aria-label",join.textContent+" #"+room.code);
+    if(room.code===focusedCode&&!join.disabled)restoreFocus=join;
+    item.append(code,count,join);
+    fragment.append(item);
+  }
+  directoryList.replaceChildren(fragment);
+  restoreFocus?.focus({preventScroll:true});
+  r("roomDirectoryTitle").textContent=roomDirectoryText("开启的房间","開いているルーム");
+  const status={
+    loading:roomDirectoryText("正在查找房间…","ルームを読み込み中…"),
+    empty:roomDirectoryText("当前没有开启的房间","現在開いているルームはありません"),
+    unavailable:roomDirectoryText("暂时无法加载房间列表","ルーム一覧を読み込めません"),
+  }[directoryState] || "";
+  directoryStatus.textContent=status;
+  directoryStatus.hidden=!status;
+}
+
+function roomDirectoryVisible(){
+  return directoryPanel.classList.contains("open")&&!directoryLobby.hidden&&!document.hidden;
+}
+
+async function refreshRoomDirectory(){
+  if(!roomDirectoryVisible()||directoryRequest)return;
+  const controller=new AbortController();
+  directoryRequest=controller;
+  const timeout=setTimeout(()=>controller.abort(),5000);
+  try{
+    const response=await fetch("/rooms",{signal:controller.signal,cache:"no-store"});
+    if(!response.ok)throw new Error("Room directory unavailable");
+    const {rooms}=await response.json();
+    if(directoryRequest!==controller)return;
+    directoryRooms=rooms.filter(room=>room&&typeof room.code==="string"&&/^[a-z0-9]{4,12}$/.test(room.code)&&
+      Number.isSafeInteger(room.players)&&room.players>0&&Number.isSafeInteger(room.max_players)&&room.max_players>0);
+    directoryState=directoryRooms.length?"ready":"empty";
+    renderRoomDirectory();
+  }catch{
+    if(directoryRequest!==controller)return;
+    directoryRooms=[];
+    directoryState="unavailable";
+    renderRoomDirectory();
+  }finally{
+    clearTimeout(timeout);
+    if(directoryRequest===controller)directoryRequest=null;
+  }
+}
+
+function updateRoomDirectoryPolling(){
+  if(!roomDirectoryVisible()){
+    clearInterval(directoryPoll);
+    directoryPoll=null;
+    directoryRequest?.abort();
+    directoryRequest=null;
+    return;
+  }
+  if(directoryPoll!==null)return;
+  directoryRooms=[];
+  directoryState=/^https?:$/.test(location.protocol)?"loading":"unavailable";
+  renderRoomDirectory();
+  if(directoryState!=="loading")return;
+  refreshRoomDirectory();
+  directoryPoll=setInterval(refreshRoomDirectory,8000);
+}
+
+const roomDirectoryObserver=new MutationObserver(updateRoomDirectoryPolling);
+roomDirectoryObserver.observe(directoryPanel,{attributes:true,attributeFilter:["class"]});
+roomDirectoryObserver.observe(directoryLobby,{attributes:true,attributeFilter:["hidden"]});
+document.addEventListener("visibilitychange",updateRoomDirectoryPolling);
+window.addEventListener("langchange",renderRoomDirectory);
+directoryList.addEventListener("click",event=>{
+  const button=event.target.closest("button[data-room-code]");
+  if(button&&!button.disabled&&!T&&!u.ws)wn(button.dataset.roomCode,true);
+});
 
 r("roomBtn").addEventListener("click",()=>{
   const open=r("roomPanel").classList.toggle("open");
@@ -2973,6 +3115,7 @@ function Ui(t,e,a){
         syncBox = $("vidSyncBox"), syncTimeIn = $("syncTimeIn"), timeRow = $("biliTimeRow"), loadRow = $("biliLoadRow"),
         syncCdOnlyBtn = $("syncCdOnlyBtn"), syncCatchRow = $("syncCatchRow"),
         syncCatchBtn = $("syncCatchBtn"), captureControls = $("biliCaptureControls"),
+        localPlayRow = $("biliLocalPlayRow"), localPlayBtn = $("biliLocalPlay"), hideControlsBtn = $("biliHideControls"),
         external = $("biliExternal"), vidTip = $("vidTip"), liveStatus = $("biliLiveStatus"),
         vidCdEl = $("vidCd"), vidCdInfo = $("vidCdInfo"), vidCdNum = $("vidCdNum"),
         actRow = $("biliActRow"), closeBtn = $("biliClose"),
@@ -2990,6 +3133,8 @@ function Ui(t,e,a){
   let liveLookup = null;
   let currentMedia = null;
   let currentFrame = null;
+  let openingPlayer = false;
+  let endLocalVideoControl = null;
   let liveNotice = "";
   let roomVideoKey = null;
   let wasInRoom = false;
@@ -3088,7 +3233,8 @@ function Ui(t,e,a){
     const state=room.state;
     const canSet=!state.joined||state.host;
     const live=(canSet ? parseBili(inp.value) : state.video)?.type==="live";
-    vidBtn.textContent = active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
+    vidBtn.textContent = openingPlayer ? words("📺 正在打开视频", "📺 動画を開いています") :
+      active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
     vidBtn.classList.toggle("playing", active);
     inp.placeholder=words("BV 号、B 站视频或直播链接","BV番号・動画・ライブのURL");
     inp.disabled=!canSet;
@@ -3109,6 +3255,10 @@ function Ui(t,e,a){
     syncCatchBtn.textContent=currentMedia?.type==="live" ?
       (liveNotice==="muted"||liveNotice==="blocked" ? words("启用本机声音","この端末で音声を有効にする") : words("重新连接直播","ライブに再接続")) :
       words("同步当前进度","現在位置に同期");
+    localPlayRow.hidden=!state.joined||currentMedia?.type!=="vod";
+    localPlayBtn.textContent=words("本机播放或开声","この端末で再生・音声を有効にする");
+    hideControlsBtn.hidden=!matchMedia("(any-hover: hover)").matches;
+    hideControlsBtn.textContent=words("收起播放器控件","操作パネルを隠す");
     external.hidden=!currentMedia;
     if(currentMedia)external.href=sourceUrl(currentMedia);
     external.textContent=words("在 B 站打开","Bilibiliで開く");
@@ -3250,6 +3400,7 @@ function Ui(t,e,a){
   }
 
   function loadVideo(media, shared) {
+    endLocalVideoControl?.();
     stopCaptureOnly();
     const live=media.type==="live";
     const src=new URL(live?liveOrigin+"/blackboard/live/live-activity-player.html":"https://player.bilibili.com/player.html");
@@ -3267,7 +3418,13 @@ function Ui(t,e,a){
     if(shared){ifr.dataset.roomVideo="true";ifr.tabIndex=-1;ifr.style.pointerEvents="none"}
     currentMedia=media;
     currentFrame=ifr;
+    openingPlayer=shared&&!live;
     liveNotice="";
+    if(openingPlayer)ifr.addEventListener("load",()=>{
+      if(currentFrame!==ifr)return;
+      openingPlayer=false;
+      updUI();
+    },{once:true});
     scrEl.replaceChildren(ifr);
 
     active = true;
@@ -3334,6 +3491,7 @@ function Ui(t,e,a){
     scrEl.appendChild(v);
     currentFrame=null;
     currentMedia=null;
+    openingPlayer=false;
     liveNotice="";
     v.play().catch(() => {});
 
@@ -3356,12 +3514,14 @@ function Ui(t,e,a){
   }
 
   function closeVideo(fromCaptureEnd, silent=false) {
+    endLocalVideoControl?.();
     const wasCap = mode === "capture";
     stopCaptureOnly();
     active = false;
     mode = "";
     currentFrame=null;
     currentMedia=null;
+    openingPlayer=false;
     liveNotice="";
     scrEl.textContent = "";
     stageEl.classList.remove("on");
@@ -3475,6 +3635,38 @@ function Ui(t,e,a){
     }
     if(room.state.joined&&media.at>room.now())return;
     loadVideo(media,room.state.joined);
+  });
+
+  function allowLocalVideoControl(hint) {
+    const frame=currentFrame;
+    if(currentMedia?.type!=="vod"||!frame?.dataset.roomVideo)return;
+    endLocalVideoControl?.();
+    // A blocked cross-origin player needs an actual click inside its own frame.
+    frame.style.pointerEvents="auto";
+    const lock=()=>{
+      clearTimeout(timer);
+      frame.removeEventListener("pointerleave",relockAfterExit);
+      frame.style.pointerEvents="none";
+      if(document.activeElement===frame)frame.blur();
+      endLocalVideoControl=null;
+    };
+    const relockAfterExit=()=>{
+      clearTimeout(timer);
+      // Let Bilibili receive the pointer exit before removing the frame from hit testing.
+      timer=setTimeout(lock,100);
+    };
+    let timer=setTimeout(lock,15000);
+    endLocalVideoControl=lock;
+    frame.addEventListener("pointerleave",relockAfterExit,{once:true});
+    hideVideoPanel();
+    showToast(hint);
+  }
+
+  localPlayBtn.addEventListener("click", () => {
+    allowLocalVideoControl(words("点击舞台画面里的播放或音量按钮","舞台画面の再生ボタンか音量ボタンを押してください"));
+  });
+  hideControlsBtn.addEventListener("click", () => {
+    allowLocalVideoControl(words("把鼠标移入舞台画面，稍停后再移出","舞台画面にカーソルを合わせてから、少し待って外してください"));
   });
 
   window.addEventListener("roommediachange",event=>syncVideo(event.detail));

@@ -38,12 +38,17 @@ def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
         path.name for path in music.glob("*") if path.suffix.lower() == ".mp3" and path.is_file() and not path.is_symlink()
     )
     relay = RoomRelay(max_room_players, song_files=song_files)
+
+    async def room_directory(request):
+        return web.json_response({"rooms": relay.active_rooms()}, headers={"Cache-Control": "no-store"})
+
     app.cleanup_ctx.append(bilibili_session)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(relay.shutdown)
     app.router.add_get("/", index)
     app.router.add_get("/index.html", index)
     app.router.add_get("/healthz", health)
+    app.router.add_get("/rooms", room_directory)
     app.router.add_get("/r/{code}", room_link)
     app.router.add_get("/realtime", relay.handle, allow_head=False)
     app.router.add_get("/bilibili/live/{id}", resolve_bilibili_room, allow_head=False)

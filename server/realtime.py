@@ -214,6 +214,10 @@ class _Room:
     last_action: float = -math.inf
     action_flush: asyncio.TimerHandle | None = None
 
+    @property
+    def player_count(self) -> int:
+        return sum(peer.presence is not None for peer in self.peers.values())
+
     def broadcast_action(self, sender: _Peer, action: _Action) -> None:
         if len(self.peers) >= ACTION_BATCH_MIN_PLAYERS:
             loop = asyncio.get_running_loop()
@@ -246,6 +250,18 @@ class RoomRelay:
         self._game_sockets: set[web.WebSocketResponse] = set()
         self._voice_sockets: set[web.WebSocketResponse] = set()
         self.voice = VoiceRelay()
+
+    def active_rooms(self) -> list[dict[str, str | int]]:
+        rooms = []
+        for topic, room in sorted(self._rooms.items()):
+            players = room.player_count
+            if players:
+                rooms.append({
+                    "code": topic.removeprefix(TOPIC_PREFIX),
+                    "players": players,
+                    "max_players": self._max_room_players,
+                })
+        return rooms
 
     async def shutdown(self, _app: web.Application) -> None:
         sockets = self._pending_sockets | self._game_sockets | self._voice_sockets
@@ -287,7 +303,7 @@ class RoomRelay:
                         "upserts": [] if upsert is None else [upsert],
                         "removes": [] if remove is None else [remove],
                         "host_id": self.voice.host_id(topic),
-                        "count": sum(member.presence is not None for member in peers.values()),
+                        "count": room.player_count,
                         "max_players": self._max_room_players,
                     })
                 peer.send(delta)
@@ -463,7 +479,12 @@ class RoomRelay:
                 await socket.send_frame(_reply(topic, ref, "room_kicked"), WSMsgType.TEXT)
                 return socket
 
-            room = self._rooms.setdefault(topic, _Room())
+            room = self._rooms.get(topic)
+            if payload.get("join_existing") is True and (room is None or room.player_count == 0):
+                await socket.send_frame(_reply(topic, ref, "room_closed"), WSMsgType.TEXT)
+                return socket
+            if room is None:
+                room = self._rooms[topic] = _Room()
             if pid in room.peers:
                 await socket.send_frame(_reply(topic, ref, "player_in_use"), WSMsgType.TEXT)
                 return socket
