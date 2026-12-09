@@ -4,7 +4,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .bilibili import bilibili_session, resolve_bilibili_room
+from .bilibili import bilibili_session, resolve_bilibili_room, resolve_bilibili_vod, resolve_bilibili_vod_source
 from .realtime import DEFAULT_MAX_ROOM_PLAYERS, ROOM_CODE, RoomRelay
 
 
@@ -42,6 +42,36 @@ def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
     async def room_directory(request):
         return web.json_response({"rooms": relay.active_rooms()}, headers={"Cache-Control": "no-store"})
 
+    async def room_video(request):
+        code = request.match_info["code"].lower()
+        if not ROOM_CODE.fullmatch(code):
+            raise web.HTTPNotFound()
+        state = relay.room_video_state(code)
+        if state is None:
+            raise web.HTTPNotFound()
+        return web.json_response(state, headers={"Cache-Control": "no-store"})
+
+    async def room_video_source(request):
+        code = request.query.get("room", "").lower()
+        if not ROOM_CODE.fullmatch(code):
+            raise web.HTTPNotFound()
+
+        def selected_source_matches():
+            state = relay.room_video_state(code)
+            video = state["video"] if state else None
+            return (
+                video is not None and video["type"] == "vod"
+                and video["bv"] == request.match_info["bvid"]
+                and str(video["p"]) == request.match_info["page"]
+            )
+
+        if not selected_source_matches():
+            raise web.HTTPNotFound()
+        response = await resolve_bilibili_vod_source(request)
+        if not selected_source_matches():
+            raise web.HTTPNotFound()
+        return response
+
     app.cleanup_ctx.append(bilibili_session)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(relay.shutdown)
@@ -49,9 +79,12 @@ def create_app(max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS):
     app.router.add_get("/index.html", index)
     app.router.add_get("/healthz", health)
     app.router.add_get("/rooms", room_directory)
+    app.router.add_get("/rooms/{code}/video", room_video, allow_head=False)
     app.router.add_get("/r/{code}", room_link)
     app.router.add_get("/realtime", relay.handle, allow_head=False)
     app.router.add_get("/bilibili/live/{id}", resolve_bilibili_room, allow_head=False)
+    app.router.add_get("/bilibili/vod/{bvid}/{page}", resolve_bilibili_vod, allow_head=False)
+    app.router.add_get("/bilibili/vod/{bvid}/{page}/source", room_video_source, allow_head=False)
     app.router.add_static("/assets/", SITE_ROOT / "assets")
     app.router.add_static("/music/", music)
     return app

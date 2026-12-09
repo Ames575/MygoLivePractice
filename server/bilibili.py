@@ -1,20 +1,26 @@
-"""Resolve room links and event pages using Bilibili's public metadata."""
+"""Resolve Bilibili live rooms and VOD playback metadata."""
 
 import asyncio
 import json
 import re
+import time
+from collections import OrderedDict
 
 from aiohttp import ClientError, ClientSession, DummyCookieJar, TCPConnector, web
 from yarl import URL
 
-from .media import LIVE_ROOM_ID
+from .media import BVID, LIVE_ROOM_ID
 
 
 LIVE_ORIGIN = URL("https://live.bilibili.com")
 LIVE_API_ORIGIN = URL("https://api.live.bilibili.com")
+VOD_API_ORIGIN = URL("https://api.bilibili.com")
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 MAX_PAGE_BYTES = 512 * 1024
 MAX_EVENT_FEEDS = 16
+MAX_SOURCE_QUERIES = 2
+MAX_SOURCE_CACHE_ENTRIES = 64
+SOURCE_CACHE_SECONDS = 15
 BILIBILI_SESSION = web.AppKey("bilibili_session", ClientSession)
 
 
@@ -138,7 +144,153 @@ async def bilibili_session(app):
     headers = {"User-Agent": "MygoLivePractice/1.0 (+https://github.com/Ames575/MygoLivePractice)", "Accept": "text/html"}
     async with ClientSession(connector=TCPConnector(limit=4), cookie_jar=DummyCookieJar(), headers=headers) as session:
         app[BILIBILI_SESSION] = session
-        yield
+        sources = _VodSources()
+        app[VOD_SOURCES] = sources
+        try:
+            yield
+        finally:
+            await sources.close()
+
+
+async def _vod_api_data(session, path, params):
+    url = VOD_API_ORIGIN.with_path(path)
+    try:
+        async with asyncio.timeout(4):
+            async with session.get(
+                url, params=params, headers={"Accept": "application/json"}, allow_redirects=False
+            ) as response:
+                if response.status != 200:
+                    raise web.HTTPBadGateway()
+                metadata = json.loads(await _read_limited(response, MAX_PAGE_BYTES))
+    except (ClientError, TimeoutError, ValueError, RecursionError):
+        raise web.HTTPBadGateway() from None
+
+    if not isinstance(metadata, dict) or type(metadata.get("code")) is not int:
+        raise web.HTTPBadGateway()
+    if metadata["code"] == -404:
+        raise web.HTTPNotFound()
+    if metadata["code"] != 0:
+        raise web.HTTPBadGateway()
+    return metadata.get("data")
+
+
+async def _vod_part(request):
+    bvid = request.match_info["bvid"]
+    requested_page = request.match_info["page"]
+    if not BVID.fullmatch(bvid) or not re.fullmatch(r"[1-9][0-9]{0,3}", requested_page):
+        raise web.HTTPNotFound()
+    page = int(requested_page)
+    pages = await _vod_api_data(request.app[BILIBILI_SESSION], "/x/player/pagelist", {"bvid": bvid})
+    if not isinstance(pages, list):
+        raise web.HTTPBadGateway()
+
+    for entry in pages:
+        if isinstance(entry, dict) and type(entry.get("page")) is int and entry["page"] == page:
+            duration = entry.get("duration")
+            if type(duration) is not int or duration <= 0:
+                raise web.HTTPBadGateway()
+            return entry
+    raise web.HTTPNotFound()
+
+
+async def resolve_bilibili_vod(request):
+    part = await _vod_part(request)
+    return web.json_response({"duration": part["duration"]}, headers={"Cache-Control": "max-age=300"})
+
+
+async def _lookup_vod_source(request):
+    part = await _vod_part(request)
+    cid = part.get("cid")
+    if type(cid) is not int or cid <= 0:
+        raise web.HTTPBadGateway()
+    playback = await _vod_api_data(request.app[BILIBILI_SESSION], "/x/player/playurl", {
+        "bvid": request.match_info["bvid"], "cid": cid, "qn": 16, "fnval": 1, "platform": "html5",
+    })
+    if not isinstance(playback, dict) or playback.get("format") != "mp4":
+        raise web.HTTPBadGateway()
+    segments = playback.get("durl")
+    if not isinstance(segments, list) or len(segments) != 1 or not isinstance(segments[0], dict):
+        raise web.HTTPBadGateway()
+
+    src = segments[0].get("url")
+    if not isinstance(src, str) or not re.fullmatch(r"[\x21-\x7e]+", src) or "\\" in src:
+        raise web.HTTPBadGateway()
+    try:
+        url = URL(src)
+        host = url.raw_host or ""
+        if (
+            url.scheme != "https"
+            or not (host.endswith((".bilivideo.com", ".bilivideo.cn")) or host == "upos-hz-mirrorakam.akamaized.net")
+            or url.port != 443
+            or url.user is not None
+            or url.password is not None
+            or url.fragment
+            or not url.path.endswith(".mp4")
+        ):
+            raise web.HTTPBadGateway()
+        value = url.query.get("deadline", "")
+        deadline = int(value) if re.fullmatch(r"[0-9]{1,10}", value) else None
+    except ValueError:
+        raise web.HTTPBadGateway() from None
+    if deadline is not None and deadline <= time.time():
+        raise web.HTTPBadGateway()
+    return {"src": src, "duration": part["duration"]}, deadline
+
+
+class _VodSources:
+    def __init__(self):
+        self.cached = OrderedDict()
+        self.pending = {}
+
+    async def get(self, request):
+        key = (request.match_info["bvid"], request.match_info["page"])
+        cached = self.cached.get(key)
+        if cached and cached[0] > time.time():
+            self.cached.move_to_end(key)
+            return 200, cached[1]
+        self.cached.pop(key, None)
+
+        task = self.pending.get(key)
+        if task is None:
+            if len(self.pending) >= MAX_SOURCE_QUERIES:
+                return 503, None
+            task = asyncio.create_task(self._fetch(request, key))
+            self.pending[key] = task
+        return await asyncio.shield(task)
+
+    async def _fetch(self, request, key):
+        try:
+            async with asyncio.timeout(6):
+                source, deadline = await _lookup_vod_source(request)
+            now = time.time()
+            if deadline is not None and deadline > now + 2:
+                self.cached[key] = (min(now + SOURCE_CACHE_SECONDS, deadline - 2), source)
+                if len(self.cached) > MAX_SOURCE_CACHE_ENTRIES:
+                    self.cached.popitem(last=False)
+            return 200, source
+        except web.HTTPException as error:
+            return error.status, None
+        except TimeoutError:
+            return 502, None
+        finally:
+            self.pending.pop(key, None)
+
+    async def close(self):
+        tasks = list(self.pending.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+VOD_SOURCES = web.AppKey("bilibili_vod_sources", _VodSources)
+
+
+async def resolve_bilibili_vod_source(request):
+    status, source = await request.app[VOD_SOURCES].get(request)
+    headers = {"Cache-Control": "no-store"}
+    if source is None:
+        return web.Response(status=status, headers=headers)
+    return web.json_response(source, headers=headers)
 
 
 async def resolve_bilibili_room(request):
