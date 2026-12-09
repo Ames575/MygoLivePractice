@@ -366,6 +366,12 @@ class RoomRelay:
                 })
         return rooms
 
+    def room_video_state(self, code: str) -> dict | None:
+        room = self._rooms.get(f"{TOPIC_PREFIX}{code}")
+        if room is None:
+            return None
+        return {"video": room.media.video, "now": now_ms()}
+
     async def shutdown(self, _app: web.Application) -> None:
         sockets = self._pending_sockets | self._game_sockets | self._voice_sockets
         await asyncio.gather(

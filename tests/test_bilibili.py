@@ -1,4 +1,6 @@
+import asyncio
 import json
+import time
 import unittest
 from unittest.mock import patch
 
@@ -6,7 +8,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.app import create_app
-from server.bilibili import room_ids_from_page
+from server.bilibili import MAX_PAGE_BYTES, room_ids_from_page
 
 
 def event_page():
@@ -83,3 +85,134 @@ class BilibiliLiveResolverTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_uses_first_feed_when_no_candidate_redirects_to_activity_page(self):
         await self.assert_resolved("433", "8301201")
+
+
+class BilibiliVodResolverTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.bvids = []
+        self.playback_requests = []
+        self.video_url = f"https://node.bilivideo.com/video.mp4?token=test%2Bsignature&deadline={int(time.time()) + 600}"
+        self.playback = {"code": 0, "data": {"format": "mp4", "durl": [{"url": self.video_url}]}}
+        self.room_video = {"type": "vod", "bv": "BV1B7411m7LV", "p": 2}
+        self.metadata = {"code": 0, "data": [
+            {"page": 1, "duration": 590, "cid": 100},
+            {"page": 2, "duration": 62, "cid": 200},
+        ]}
+
+        async def pagelist(request):
+            self.bvids.append(request.query.get("bvid"))
+            return web.json_response(self.metadata)
+
+        async def playurl(request):
+            self.playback_requests.append(dict(request.query))
+            self.assertNotIn("Cookie", request.headers)
+            self.assertNotIn("Referer", request.headers)
+            return web.json_response(self.playback)
+
+        provider = web.Application()
+        provider.router.add_get("/x/player/pagelist", pagelist)
+        provider.router.add_get("/x/player/playurl", playurl)
+        upstream = TestServer(provider)
+        await upstream.start_server()
+        self.addAsyncCleanup(upstream.close)
+        self.enterContext(patch("server.bilibili.VOD_API_ORIGIN", upstream.make_url("/").origin()))
+        self.enterContext(patch("server.app.RoomRelay.room_video_state", side_effect=lambda code: (
+            {"video": self.room_video} if code == "room01" else None
+        )))
+        self.client = TestClient(TestServer(create_app()))
+        self.addAsyncCleanup(self.client.close)
+        await self.client.start_server()
+
+    async def test_returns_exact_part_duration(self):
+        async with self.client.get("/bilibili/vod/BV1B7411m7LV/2") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(await response.json(), {"duration": 62})
+        self.assertEqual(self.bvids, ["BV1B7411m7LV"])
+
+    async def test_source_resolves_exact_part_and_preserves_signed_url(self):
+        async with self.client.get("/bilibili/vod/BV1B7411m7LV/2/source?room=room01") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+            self.assertEqual(await response.json(), {"src": self.video_url, "duration": 62})
+        self.assertEqual(self.playback_requests, [{
+            "bvid": "BV1B7411m7LV", "cid": "200", "qn": "16", "fnval": "1", "platform": "html5",
+        }])
+
+    async def test_source_rejects_incompatible_formats_and_untrusted_urls(self):
+        for playback in (
+            {"format": "dash", "durl": []},
+            {"format": "mp4", "durl": [{"url": self.video_url}, {"url": self.video_url}]},
+            {"format": "mp4", "durl": [{"url": "http://node.bilivideo.com/video.mp4"}]},
+            {"format": "mp4", "durl": [{"url": "https://node.bilivideo.com.example.net/video.mp4"}]},
+            {"format": "mp4", "durl": [{"url": "https://node.bilivideo.com:444/video.mp4"}]},
+            {"format": "mp4", "durl": [{"url": "https://user@node.bilivideo.com/video.mp4"}]},
+        ):
+            with self.subTest(playback=playback):
+                self.playback = {"code": 0, "data": playback}
+                async with self.client.get("/bilibili/vod/BV1B7411m7LV/2/source?room=room01") as response:
+                    self.assertEqual(response.status, 502)
+        self.playback = {"code": 0, "data": {"format": "mp4", "durl": [{"url": self.video_url}]}}
+        async with self.client.get("/bilibili/vod/BV1B7411m7LV/2/source?room=room01") as response:
+            self.assertEqual(response.status, 200)
+
+    async def test_source_unknown_part_does_not_request_playback_metadata(self):
+        self.room_video["p"] = 3
+        async with self.client.get("/bilibili/vod/BV1B7411m7LV/3/source?room=room01") as response:
+            self.assertEqual(response.status, 404)
+        self.assertEqual(self.bvids, ["BV1B7411m7LV"])
+        self.assertEqual(self.playback_requests, [])
+
+    async def test_source_requires_matching_room_video_before_upstream(self):
+        for path in (
+            "/bilibili/vod/BV1B7411m7LV/2/source",
+            "/bilibili/vod/BV1B7411m7LV/2/source?room=otherroom",
+            "/bilibili/vod/BV1B7411m7LV/1/source?room=room01",
+            "/bilibili/vod/BV1Q541167Qg/2/source?room=room01",
+        ):
+            with self.subTest(path=path):
+                async with self.client.get(path) as response:
+                    self.assertEqual(response.status, 404)
+        self.assertEqual(self.bvids, [])
+
+    async def test_source_coalesces_concurrent_and_recent_matching_requests(self):
+        async def requested_source():
+            async with self.client.get("/bilibili/vod/BV1B7411m7LV/2/source?room=room01") as response:
+                self.assertEqual(response.status, 200)
+                return await response.json()
+
+        want = {"src": self.video_url, "duration": 62}
+        self.assertEqual(await asyncio.gather(*(requested_source() for _ in range(8))), [want] * 8)
+        self.assertEqual(await requested_source(), want)
+        self.assertEqual(self.bvids, ["BV1B7411m7LV"])
+        self.assertEqual(len(self.playback_requests), 1)
+
+    async def test_source_rejects_expired_cdn_address(self):
+        self.playback["data"]["durl"][0]["url"] = "https://node.bilivideo.com/video.mp4?deadline=1"
+        async with self.client.get("/bilibili/vod/BV1B7411m7LV/2/source?room=room01") as response:
+            self.assertEqual(response.status, 502)
+
+    async def test_unknown_part_and_video_return_not_found(self):
+        async with self.client.get("/bilibili/vod/BV1B7411m7LV/3") as response:
+            self.assertEqual(response.status, 404)
+        self.metadata = {"code": -404}
+        async with self.client.get("/bilibili/vod/BV1B7411m7LV/1") as response:
+            self.assertEqual(response.status, 404)
+
+    async def test_rejects_invalid_video_id_and_page_before_requesting_metadata(self):
+        for suffix in ("invalid/1", "BV1B7411m7LV/0", "BV1B7411m7LV/10000", "BV1B7411m7LV/1e2"):
+            with self.subTest(suffix=suffix):
+                async with self.client.get(f"/bilibili/vod/{suffix}") as response:
+                    self.assertEqual(response.status, 404)
+        self.assertEqual(self.bvids, [])
+
+    async def test_upstream_errors_return_bad_gateway(self):
+        for metadata in (
+            {"code": -412},
+            {"code": 0, "data": {"1": 590}},
+            {"code": 0, "data": [{"page": 1, "duration": -1}]},
+            {"code": 0, "data": [], "padding": " " * MAX_PAGE_BYTES},
+        ):
+            with self.subTest(code=metadata["code"], data=metadata.get("data")):
+                self.metadata = metadata
+                async with self.client.get("/bilibili/vod/BV1B7411m7LV/1") as response:
+                    self.assertEqual(response.status, 502)

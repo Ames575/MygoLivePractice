@@ -55,6 +55,27 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
     async def act(self, socket, data):
         await self.send(socket, "broadcast", {"event": "act", "payload": data}, "old")
 
+    async def test_preflight_reads_only_current_video_and_server_time(self):
+        async with self.client.get("/rooms/media01/video") as response:
+            self.assertEqual(response.status, 404)
+        host = await self.join("host")
+        async with self.client.get("/rooms/media01/video") as response:
+            self.assertEqual(response.status, 200)
+            self.assertIsNone((await response.json())["video"])
+        await self.set_media(host, "song", SONG)
+        await self.set_media(host, "video", VOD)
+
+        before = now_ms()
+        async with self.client.get("/rooms/MEDIA01/video") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+            state = await response.json()
+        guest = await self.join("guest")
+        snapshot = await self.read(guest, "room_media_state")
+        self.assertGreaterEqual(state["now"], before)
+        self.assertLessEqual(state["now"], snapshot["now"])
+        self.assertEqual(state, {"video": snapshot["video"], "now": state["now"]})
+
     async def test_room_timeline_persists_for_late_join_reconnect_and_new_host(self):
         host = await self.join("host")
         state = await self.read(host, "room_media_state")
