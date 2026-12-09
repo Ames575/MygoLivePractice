@@ -181,7 +181,7 @@
 #roomDirectoryList .room-count { color: var(--mute); font-variant-numeric: tabular-nums; }
 #roomDirectoryList button:disabled { opacity: 0.55; cursor: default; }
 </style>
-<link rel="stylesheet" href="./assets/wotagei.css?v=10">
+<link rel="stylesheet" href="./assets/wotagei.css?v=11">
 <link rel="preload" as="script" href="./assets/wotagei-public-poses.js" fetchpriority="low">
 </head>
 <body>
@@ -592,6 +592,7 @@
       <button class="b" type="button" data-technique="muramasa" aria-pressed="false">村正</button>
       <button class="b" type="button" data-technique="romance" aria-pressed="false">罗曼斯</button>
       <button id="wotageiMore" class="b" type="button" aria-expanded="false" aria-controls="wotageiExtras" hidden>＋</button>
+      <button id="wotageiStop" class="b" type="button" hidden>停止</button>
     </div>
     <div id="wotageiExtras" role="group" aria-label="更多地下艺" hidden></div>
     <output id="wotageiStatus" aria-live="polite"></output>
@@ -3954,6 +3955,6 @@ function Ui(t,e,a){
 })();
 </script>
 
-<script src="./assets/wotagei.js?v=50"></script>
+<script src="./assets/wotagei.js?v=51"></script>
 </body>
 </html>

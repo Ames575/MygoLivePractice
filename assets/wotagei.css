@@ -87,10 +87,18 @@
   #wotageiStatus:not(:empty) { flex: 1 0 100%; text-align: center; }
 }
 
-#wotageiMore[hidden], #wotageiExtras[hidden] { display: none; }
+#wotageiMore[hidden], #wotageiExtras[hidden], #wotageiStop[hidden] { display: none; }
 
 #wotageiMore { min-width: 34px; }
 #wotageiMore[aria-expanded="true"] { color: var(--cy); border-color: var(--cy); }
+
+#wotageiStop {
+  border-color: #ff6b7a;
+  color: #ff9aa5;
+}
+#wotageiStop:hover {
+  background: rgba(255, 107, 122, .18);
+}
 
 #wotageiExtras {
   display: flex;

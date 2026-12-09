@@ -19,6 +19,7 @@ const DEPTH = [0, 0, -.08, -.115, -.16, -.215, .025, .025, -.075, -.075, 0, 0];
 const toggle = document.querySelector('#wotageiToggle');
 const actions = document.querySelector('#wotageiActions');
 const more = document.querySelector('#wotageiMore');
+const stopBtn = document.querySelector('#wotageiStop');
 const extras = document.querySelector('#wotageiExtras');
 const hint = document.querySelector('#wotageiBpmHint');
 const tempo = document.querySelector('#wotageiTempo');
@@ -98,6 +99,11 @@ function updateActions() {
   tempo.title = ja ? 'タップで BPM 測定、左右ドラッグで調整' : '点按打拍测 BPM，按住左右滑动调速';
   tempo.textContent = bpm + ' BPM';
   beats.value = active ? active.beats + ' 拍' : '— 拍';
+  if (stopBtn) {
+    stopBtn.hidden = !(active || queued || requested);
+    stopBtn.textContent = ja ? '停止' : '停止';
+    stopBtn.title = ja ? '再生中のヲタ芸を停止' : '停止当前地下艺';
+  }
   if (loadFailed) setStatus(ja ? '読込失敗・開き直して再試行' : '动作加载失败，重新打开可重试');
   else if (requested) setStatus(ja ? '読み込み中' : '加载中');
   else if (queued) setStatus((ja ? '次 ' : '接 ') + name(queued));
@@ -373,7 +379,23 @@ actions.addEventListener('click', event => {
     selectTechnique(id);
   }
 });
+function stopTechnique() {
+  const had = !!(active || queued || requested);
+  active = undefined;
+  queued = undefined;
+  requested = undefined;
+  elapsedBeats = 0;
+  lastUpdate = performance.now();
+  lastTechniqueTap = { id: null, at: 0 };
+  if (had) {
+    if (!circleEnabled) broadcast('wote', {});
+    publishMotion();
+  }
+  updateActions();
+}
+
 more.addEventListener('click', () => showExtras(extras.hidden));
+stopBtn?.addEventListener('click', stopTechnique);
 toggle.addEventListener('click', () => {
   actions.hidden = !actions.hidden;
   toggle.setAttribute('aria-expanded', String(!actions.hidden));
