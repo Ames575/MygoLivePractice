@@ -169,8 +169,8 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 ├── assets/                       # 本地 Three.js r128、语音客户端、地下艺骨架与模块
 │   ├── wotagei.js                # 地下艺动作、BPM 联动与开圈客户端
 │   ├── wotagei.css               # 地下艺操作栏与 BPM 样式
-│   ├── wotagei-public-poses.json # 公开四技骨架
-│   └── wotagei-extra-poses.json  # 扩展技骨架
+│   ├── wotagei-public-poses.js   # 公开四技骨架（支持离线双击直接加载）
+│   └── wotagei-extra-poses.js    # 扩展技骨架（支持离线双击直接加载）
 ├── music/                        # 内置 BGM 曲目与 playlist.js 清单
 ├── server/
 │   ├── app.py                    # aiohttp HTTP 静态托管、健康检查与路由入口

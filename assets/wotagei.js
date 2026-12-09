@@ -1,3 +1,13 @@
+(() => {
+'use strict';
+
+const SCRIPT_BASE = (() => {
+  const src = typeof document !== 'undefined' ? document.currentScript?.src : '';
+  if (src) return new URL('./', src).href;
+  const base = typeof location !== 'undefined' && location.href ? location.href : 'http://localhost/';
+  return new URL('./assets/', base).href;
+})();
+
 const MIN_INTERVAL = 60_000 / 300;
 const MAX_INTERVAL = 60_000 / 45;
 const TEMPO_HISTORY = 7;
@@ -129,13 +139,31 @@ function advance(now) {
   updateActions();
 }
 
-async function fetchTechniques(path, options) {
-  const response = await fetch(new URL(path, import.meta.url), options);
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  return (await response.json()).techniques;
+function loadTechniqueBundle(key, path) {
+  const existing = window.__WOTAGEI_POSES__?.[key];
+  if (existing?.techniques) return Promise.resolve(existing.techniques);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = new URL(path, SCRIPT_BASE).href;
+    script.async = true;
+    script.onload = () => {
+      const data = window.__WOTAGEI_POSES__?.[key];
+      if (data?.techniques) resolve(data.techniques);
+      else {
+        script.remove?.();
+        reject(new Error('Missing pose bundle: ' + key));
+      }
+    };
+    script.onerror = () => {
+      script.remove?.();
+      reject(new Error('Failed to load ' + path));
+    };
+    (document.head || document.documentElement).appendChild(script);
+  });
 }
 
 function addExtraButtons(motions) {
+  extras.textContent = '';
   for (const [id, motion] of Object.entries(motions)) {
     const button = document.createElement('button');
     button.className = 'b';
@@ -155,8 +183,8 @@ function showExtras(open) {
 async function loadPoses() {
   try {
     const [core, extra] = await Promise.all([
-      fetchTechniques('./wotagei-public-poses.json'),
-      fetchTechniques('./wotagei-extra-poses.json').catch(error => {
+      loadTechniqueBundle('public', './wotagei-public-poses.js'),
+      loadTechniqueBundle('extra', './wotagei-extra-poses.js').catch(error => {
         console.warn('Extra wotagei motion:', error);
         return {};
       }),
@@ -1349,3 +1377,4 @@ updateActions();
 circleLabel();
 updateInviteLocale();
 ensurePoses();
+})();

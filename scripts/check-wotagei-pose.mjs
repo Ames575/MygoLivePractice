@@ -12,14 +12,15 @@ const makeElement = () => ({
 const window = { addEventListener() {} };
 const document = {
   body: makeElement(), head: makeElement(), documentElement: { lang: 'zh' },
+  currentScript: { src: asset('wotagei.js').href },
   createElement: makeElement, getElementById: makeElement, querySelector: makeElement,
 };
-const publicPoses = JSON.parse(readFileSync(asset('wotagei-public-poses.json'), 'utf8'));
-const extras = JSON.parse(readFileSync(asset('wotagei-extra-poses.json'), 'utf8'));
-const source = readFileSync(asset('wotagei.js'), 'utf8').replace('import.meta.url', JSON.stringify(asset('wotagei.js').href));
-const context = { window, document, THREE: { MeshLambertMaterial: class {} }, location: { hostname: 'localhost' }, URL, setTimeout: () => 0, console,
-  fetch: async url => ({ ok: true, json: async () => url.pathname.endsWith('extra-poses.json') ? extras : publicPoses }),
-};
+runInNewContext(readFileSync(asset('wotagei-public-poses.js'), 'utf8'), { window });
+runInNewContext(readFileSync(asset('wotagei-extra-poses.js'), 'utf8'), { window });
+const extras = window.__WOTAGEI_POSES__.extra;
+const rawSource = readFileSync(asset('wotagei.js'), 'utf8');
+const source = rawSource.replace(/^\(\(\) => \{\s*'use strict';\s*/, '').replace(/\s*\}\)\(\);\s*$/, '');
+const context = { window, document, THREE: { MeshLambertMaterial: class {} }, location: { hostname: 'localhost', href: 'http://localhost/' }, URL, setTimeout: () => 0, console };
 runInNewContext(source + `
 window.poseTest = {
   ready: loading,
