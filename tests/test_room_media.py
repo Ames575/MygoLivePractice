@@ -3,12 +3,13 @@ import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from server.app import create_app
+from server.app import SITE_ROOT, create_app
 from server.media import now_ms
 
 
 ROOM = "realtime:live_room_media01"
-SONG = {"file": "処救生.mp3", "position": 12.5, "playing": True, "loop": False}
+SONG_FILE = sorted(path.name for path in (SITE_ROOT / "music").glob("*.mp3"))[0]
+SONG = {"file": SONG_FILE, "position": 12.5, "playing": True, "loop": False}
 VOD = {"type": "vod", "bv": "BV1Q541167Qg", "p": 2, "sec": 20, "dm": False}
 LIVE = {"type": "live", "room_id": "22603245"}
 
@@ -108,7 +109,7 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
     async def test_room_rejects_unrecognized_files_external_urls_and_invalid_timestamps(self):
         host = await self.join("host")
         for kind, media in (
-            ("song", {**SONG, "file": "../処救生.mp3"}),
+            ("song", {**SONG, "file": f"../{SONG_FILE}"}),
             ("song", {**SONG, "file": "unknown.mp3"}),
             ("song", {**SONG, "position": -1}),
             ("song", {**SONG, "playing": 1}),
