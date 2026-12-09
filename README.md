@@ -1,6 +1,14 @@
-# MyGO!!!!! Live Practice
+# MyGO!!!!! Live Practice (3D 打 Call 模拟器)
 
 基于 **Three.js** 构建的浏览器端 **MyGO!!!!!** 3D Live House 前排打 Call 模拟器，支持桌面键盘、手机触控、游戏手柄、多人联机房间、实时聊天、B 站背景巨幕与标签页高清投屏、内置 BGM 播放以及中/日双语切换。
+
+本仓库在上游版本之上增加了**地下艺（ヲタ芸）练习**：常用的雷蛇、龙茅、村正、罗曼斯，以及十余个扩展技的真人骨架回放，并与联机房间、开圈（圈内 NPC 一起打）打通。
+
+## 在线体验
+
+- 地下艺单人练习（GitHub Pages，无联机后端）：[默认视角](https://zhanima.github.io/MygoLivePractice/) · [全景视角](https://zhanima.github.io/MygoLivePractice/?view=wide)
+- 联机房间需要自托管后端，见下文「运行自托管版本」。
+- 上游原版：`https://ames575.github.io/MygoLivePractice/` · `https://ames575.github.io/MygoLivePractice/?view=wide`
 
 ---
 
@@ -35,19 +43,24 @@
   - **化棒 · EX 橙**：`0` → 对敲 `0.2s` 爆发至白热 `600` → 持续 `10s` 后线性衰减至 `0`；
   - **化棒 · 橙**：`0` → 对敲 `0.3s` 升至 `400` → 持续 `30s` 后线性衰减至 `0`。
 - **重敲换新与地上废弃化棒上限 `K`**：化棒模式下按 **`I`**（或烧尽后按 `T`）可将旧一对化棒以抛物线丢到地上（余光在地面继续衰减并投射地面橙色反光），同时掏出新一对暗棒对敲点亮；可在设置中调节单人/联机共享上限 **`K`（`0 ~ 120` 根，默认 `30` 根）** 或一键清理。
-- **精致模型与多层光效**：区分一次性大閃光（六角握柄、尾钩环、半透明管壳与内部药液管芯）和电化棒（哑光黑电池手柄、银环与电源开关）两种 3D 外观，搭配五指环握拳模型、自定义 Fresnel 体积柔光 Shader、高斯径向辉光与 EX 镜头拉丝炫光。
 
 ### 4. 背景视频巨幕与内置 BGM
 - **📺 背景视频**：
   - **B 站官方外链**：输入 BV 号或完整链接，通过 3D 透视联动直接嵌入舞台大屏；
   - **🖥️ 捕获标签页 / 窗口（`getDisplayMedia`）**：可将浏览器其他标签页的高清视频/直播（如 B 站 1080P/4K、直播间、YouTube Live）或播放器窗口实时投射到舞台大屏，内置防回声音频控制与画面铺满裁边；
   - 支持自由调节 **画面大小（`70% ~ 180%`）**、**上下位置（`-3.00m ~ +3.00m`）**，以及一键 **隐藏台上人物/乐器/音响**、**关闭两侧舞台灯**、**隐藏舞台台面**。
-- **🎵 BGM 播放器**：内置多首 MyGO!!!!! 曲目并支持本地选文件夹 / MP3 按需懒加载，加载后自动进行 5 秒倒数开播，支持进度拖拽、音量与单曲循环。
+- **🎵 BGM 播放器**：内置 MyGO!!!!! 曲目并支持本地选文件夹 / MP3 按需懒加载，加载后自动进行 5 秒倒数开播，支持进度拖拽、音量与单曲循环。
 
 ### 5. 多人联机房间、实时聊天与全房视频同步
 - **低流量纯离散动作同步**：房间上限由服务端配置，玩家随人数自动分排站位。服务端批量发送密集动作并增量同步成员名单，客户端按顺序还原动作和 UO 光效。
 - **实时聊天与 3D 头顶气泡**：内置右下角悬浮聊天窗（未读角标、一键应援快捷词、Enter 发送后自动失焦不抢动作按键），发言同时在 3D 人物头顶弹出 4.5 秒实时气泡。
 - **全房视频同步**：支持向全房推送当前 B 站 BV 号并发起 **全房 3 秒齐播倒数**、按房间当前估算进度 **一键追上进度**，以及兼容标签页投屏模式的 **仅全房 3 秒倒数**。
+
+### 6. 地下艺（ヲタ芸）练习与联机开圈
+- **动作条**：底部「搭肩摇」右侧的「地下艺」按钮展开菜单，雷蛇、龙茅、村正、罗曼斯直接点选，右侧「＋」展开其余扩展技。每次点选打一技，打完回待机；播放中选下一技会排队，双击同一技立即打断重打。
+- **BPM 联动**：点顶部 BPM 按钮打拍测速（至少三下，长按手动输入），与舞台「歌曲 BPM」双向同步，共用 80–220 范围。挥棒、举挥、指推、跳跃只做动作，不计入打拍。
+- **开圈（联机）**：点「开圈」建立圈，圈主可加 NPC，其他成员点「加入」走进圈内；加入的真人都在圈上等距站位、面向圆心，NPC 跟随圈主当前技一起打。圈主长按退圈或离房时按加入顺序交接，非成员保持原站位。晚进房、断线重连、圈主交接后的 NPC、播放技和时间轴都能恢复。
+- **开圈仲裁在服务端**：圈 ID、版本、成员、NPC 数量与入场计划由房间进程统一裁决，同一房间不会出现两个圈，先后到达的旧消息按版本丢弃。
 
 ---
 
@@ -72,6 +85,8 @@
 
 ## 运行自托管版本（含完整多人联机）
 
+联机房间、聊天、房间媒体与语音只有自托管后端提供；GitHub Pages 上是单人版本。
+
 需要 **Python 3.12** 或更新版本。在仓库根目录运行：
 
 ```sh
@@ -81,7 +96,7 @@ python3 -m venv .venv
 .venv/bin/python -m server.app --host 127.0.0.1 --port 8080
 ```
 
-打开 `http://127.0.0.1:8080/`。同一服务提供静态资源、`/healthz`、`/r/{code}` 房间短链重定向和 `/realtime` 同源 WebSocket。在线成员、聊天和动作在该进程内按房间转发，进程重启会结束当前房间会话。
+打开 `http://127.0.0.1:8080/`。同一服务提供静态资源、`/healthz`、`/r/{code}` 房间短链重定向、`/rooms` 在线房间列表和 `/realtime` 同源 WebSocket。在线成员、聊天、开圈状态和动作都在该进程内按房间处理，进程重启会结束当前房间会话。
 
 Lightsail 私有预览可以沿用回环监听。在本机另开终端，把 `USER` 和 `LIGHTSAIL_HOST` 换成 SSH 连接信息：
 
@@ -96,6 +111,18 @@ ssh -N -o ExitOnForwardFailure=yes \
 `--max-room-players` 设置单房间人数，默认 20 人。进程最多同时承载 256 条房间连接和
 256 条语音连接。新版网页接收动作批次和成员名单变更。首次进房会收到完整名单。
 
+### 地下艺素材与托管
+
+站点由 GitHub Pages 从 main 分支根目录发布，只提供单人练习。地下艺骨架来自本地人工标注的动作缓存，脚本见 `scripts/`：
+
+```sh
+node scripts/export-wotagei.cjs                 # 生成常用四技（MygoLivePractice 仓库内）
+python scripts/export-extra-wotagei.py          # 合并已确认的扩展技
+python scripts/publish-local-wotagei.py         # 把本地试作技提升为公开资源
+node scripts/check-double-tap.mjs <页面地址>     # 双击切技回归
+node scripts/check-wotagei-pose.mjs             # 骨架与 root=feet 回归
+```
+
 ### 房间语音与管理
 
 进房后，麦克风和语音接收默认关闭。打开聊天可独立开启两项，也可以在「成员」中关掉某个人的声音。
@@ -105,14 +132,6 @@ ssh -N -o ExitOnForwardFailure=yes \
 
 第一位完成进房的玩家是房主。房主可以在「管理」中踢出成员、限制其文字聊天，或强制关麦。
 解除关麦限制后，成员可自行重新开麦。房主退出后，权限移交给最早加入的在线成员。
-
-### 可选的 WebSocket 直连入口
-
-如果同一个房间服务同时提供同源和直连 WebSocket，可以把 `index.html` 中
-`<meta name="mygo-direct-wss" content="">` 的 `content` 设为直连入口的完整
-`wss://` 地址。HTTPS 网页会优先尝试直连，在握手报错、超时或连接关闭时使用同源
-`/realtime`。留空时使用同源入口。直连反代应校验网页的 `Origin`，按房间服务的
-同源要求转发 `Host`，并与同源入口指向同一个房间进程。
 
 ### Lightsail 自动发布
 
@@ -136,32 +155,31 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 
 ---
 
-## GitHub Pages 单人演示
-
-纯静态单人版本（不含联机 `/realtime` 后端）：
-
-- 默认视角：`https://ames575.github.io/MygoLivePractice/`
-- 全景视角：`https://ames575.github.io/MygoLivePractice/?view=wide`
-
----
-
 ## 项目结构
 
 ```text
 .
-├── index.html                    # 前端主应用（3D 舞台、动作系统、UI、联机客户端）
-├── assets/                       # 本地 Three.js r128、语音客户端与应用图标
+├── index.html                    # 前端主应用（上游最新页面 + 地下艺 / 开圈钩子）
+├── assets/                       # 本地 Three.js r128、语音客户端、地下艺骨架与模块
+│   ├── wotagei.js                # 地下艺动作、BPM 联动与开圈客户端
+│   ├── wotagei-public-poses.json # 公开四技骨架
+│   └── wotagei-extra-poses.json  # 扩展技骨架
 ├── music/                        # 内置 BGM 曲目与 playlist.js 清单
 ├── server/
 │   ├── app.py                    # aiohttp HTTP 静态托管、健康检查与路由入口
-│   ├── realtime.py               # WebSocket 多人房间中继（Phoenix 协议）
+│   ├── realtime.py               # WebSocket 多人房间中继（Phoenix 协议）与开圈状态
+│   ├── media.py                  # 房间 BGM / B 站视频共享状态
+│   ├── bilibili.py               # B 站直播短链解析
 │   └── voice.py                  # 房间语音转发与房主管理
-├── tests/                        # 房间动作、语音与服务端测试
+├── tests/                        # 房间动作、开圈、语音与服务端测试
+├── scripts/                      # 地下艺骨架导出与浏览器回归脚本
 ├── deploy/
 │   ├── update.sh                 # Lightsail 拉取、单测、预检与原子回滚脚本
 │   └── systemd/                  # systemd 服务与 30 分钟自动更新定时器
 └── requirements.txt              # Python 服务端依赖
 ```
+
+页面以仓库根目录的 `index.html` 为唯一前端实现：房间列表、房间媒体、语音、座位分排与「只显示真人玩家」都直接用上游最新页面，本仓库只在其上叠加地下艺（`assets/wotagei.js`）与开圈（`circle_v2` 由服务端仲裁）所需的钩子。旧的本地中继媒体面板（`assets/local-room-media.js`）与灰度重复页 `preview-*` 已删除。
 
 ---
 
@@ -172,6 +190,7 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 ### 贡献者名单
 - **[@Ames575](https://github.com/Ames575)**：项目发起与核心开发（MyGO!!!!! 3D 舞台定制、全套打 Call 动作物理与手感设计、UO 对敲/亮度衰减/精致模型与物理光效系统、自定义棒色、B 站巨幕与标签页投屏、内置 BGM 播放器、多人聊天与视频同步）。
 - **[@JoeyZhuoer](https://github.com/JoeyZhuoer)**（Joe）：贡献自托管 `aiohttp` 多人实时房间后端（`server/`）、异步单元测试（`tests/`）、Lightsail `systemd` 自动化灰度发布与回滚脚本（`deploy/`）及界面文案精简优化（[#1](https://github.com/Ames575/MygoLivePractice/pull/1)）。
+- **[@zhanima](https://github.com/zhanima)**：地下艺（ヲタ芸）练习、骨架回放与联机开圈。
 
 ### 特别致谢
 - 感谢 **[Let's Masai](https://letsmasai.omanchos.com/)**（[@otkrickey](https://x.com/otkrickey)）提供的 3D Live 前排打 Call 模拟器原始创意与基础场景框架。

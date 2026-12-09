@@ -69,6 +69,44 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await self.send(ws, "phoenix", "heartbeat", {}, ref)
         await self.assert_reply(ws, "phoenix", ref)
 
+    async def test_circle_action_and_late_join_snapshot(self):
+        host, guest = await self.connect(), await self.connect()
+        motion = {"id": "raisnake", "at": 3100, "start": 3000, "bpm": 140, "circleId": "round-1"}
+        round_state = {
+            "id": "round-1", "rev": 1, "by": "phost", "owner": "phost", "name": "Host",
+            "members": ["phost"], "count": 1, "spawns": [3000], "acks": ["open-1"],
+            "arrivals": [{"at": 3000, "angle": 1, "x": 1, "z": 4, "distance": 2, "finish": 3500}],
+            "run": motion, "runOwner": "phost", "baseline": 0,
+        }
+        for ws, player in ((host, "phost"), (guest, "pguest")):
+            config = {"config": {"presence": {"key": player}}, "capabilities": ["circle_v1"]}
+            await self.send(ws, ROOM, "phx_join", config, "1")
+            reply = await self.next_event(ws, "phx_reply", ROOM)
+            self.assertIn("circle_v1", reply["payload"]["response"]["capabilities"])
+            room_meta = {"motion": motion, "round": round_state} if player == "phost" else {}
+            await self.send(ws, ROOM, "presence", {
+                "event": "track", "payload": {"pid": player, "n": player, **room_meta},
+            }, "2")
+            state = await self.next_event(ws, "presence_state", ROOM)
+            self.assertEqual(state["payload"]["phost"]["metas"][0]["round"], round_state)
+            if player == "pguest":
+                await self.next_event(host, "presence_state", ROOM)
+
+        cut = {**motion, "id": "romance", "at": 3200, "start": 3200}
+        await self.send(host, ROOM, "broadcast", {
+            "event": "act", "payload": {"k": "wmotion", "motion": cut},
+        }, "3")
+        action = await self.next_event(guest, "broadcast", ROOM)
+        relayed = action["payload"]["payload"]
+        self.assertEqual(relayed["k"], "wmotion")
+        self.assertEqual(relayed["f"], "phost")
+        # The relay rebases the leader's timestamps onto its own clock and
+        # announces that clock, so a viewer with a skewed clock can convert.
+        self.assertIsInstance(relayed["snow"], int)
+        self.assertEqual(relayed["motion"]["at"], relayed["snow"])
+        self.assertEqual(relayed["motion"]["start"] - cut["start"], relayed["snow"] - cut["at"])
+        self.assertEqual(relayed["motion"]["id"], cut["id"])
+
     async def test_static_page_and_health(self):
         async with self.client.get("/") as response:
             self.assertEqual(response.status, 200)
@@ -216,3 +254,118 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                 })
             self.assertEqual((await try_join("overflow"))["response"]["reason"], "room_full")
             self.assertEqual((await try_join("p0"))["response"]["reason"], "player_in_use")
+
+    async def join_circle(self, ws, player, capabilities=("circle_v2",)):
+        config = {"config": {"presence": {"key": player}}, "capabilities": list(capabilities)}
+        await self.send(ws, ROOM, "phx_join", config, "1")
+        reply = await self.next_event(ws, "phx_reply", ROOM)
+        self.assertEqual(reply["payload"]["status"], "ok")
+        return reply["payload"]["response"]
+
+    async def track_player(self, ws, player, name=None):
+        await self.send(ws, ROOM, "presence", {
+            "event": "track", "payload": {"pid": player, "n": name or player, "c": "#77bbdd", "t0": 1000},
+        }, "2")
+
+    async def wait_circle(self, ws, kind, tries=24):
+        for _ in range(tries):
+            message = await ws.receive_json(timeout=3)
+            if message["event"] != "broadcast" or message["topic"] != ROOM:
+                continue
+            act = message["payload"]["payload"]
+            if act.get("k") == kind:
+                return act
+        raise AssertionError(f"no {kind} circle frame")
+
+    async def intent(self, ws, op, request, **fields):
+        payload = {"k": "cintent", "op": op, "request": request, **fields}
+        await ws.send_json({
+            "topic": ROOM, "event": "broadcast",
+            "payload": {"type": "broadcast", "event": "act", "payload": payload},
+            "ref": "9",
+        })
+
+    async def open_room(self, capabilities=("circle_v2",)):
+        host, guest = await self.connect(), await self.connect()
+        await self.join_circle(host, "phost", capabilities)
+        await self.track_player(host, "phost", "Host")
+        await self.next_event(host, "presence_state", ROOM)
+        await self.join_circle(guest, "pguest", capabilities)
+        await self.track_player(guest, "pguest", "Guest")
+        await self.next_event(host, "presence_state", ROOM)
+        await self.next_event(guest, "presence_state", ROOM)
+        return host, guest
+
+    async def test_circle_is_arbitrated_by_the_relay(self):
+        host, guest = await self.open_room()
+
+        await self.intent(host, "open", "open-1", name="Host")
+        opened = await self.wait_circle(host, "cstate")
+        self.assertEqual(opened["f"], "server")
+        self.assertEqual(opened["round"]["id"], "open-1")
+        self.assertEqual(opened["round"]["owner"], "phost")
+        self.assertEqual(opened["round"]["members"], ["phost"])
+        self.assertEqual(opened["round"]["rev"], 1)
+        self.assertEqual(opened["round"]["by"], "server")
+        self.assertEqual((await self.wait_circle(guest, "cstate"))["round"]["rev"], 1)
+
+        # A second opener cannot fork the room into two circles.
+        await self.intent(guest, "open", "open-2", name="Guest")
+        denied = await self.wait_circle(guest, "cdeny")
+        self.assertEqual(denied["reason"], "circle_exists")
+        self.assertEqual(denied["request"], "open-2")
+
+        await self.intent(guest, "join", "join-1", id="open-1", walk=True)
+        joined = await self.wait_circle(host, "cstate")
+        self.assertEqual(joined["round"]["members"], ["phost", "pguest"])
+        self.assertEqual(joined["round"]["walking"], ["pguest"])
+
+        await self.intent(guest, "add", "add-1", id="open-1")
+        self.assertEqual((await self.wait_circle(guest, "cdeny"))["reason"], "not_owner")
+
+        await self.intent(host, "add", "add-2", id="open-1",
+                          arrival={"at": 1, "angle": 0.5, "x": 1.0, "z": 4.0, "distance": 2.0, "finish": 500})
+        added = await self.wait_circle(guest, "cstate")
+        self.assertEqual(added["round"]["count"], 1)
+        self.assertEqual(len(added["round"]["spawns"]), 1)
+        self.assertGreaterEqual(added["round"]["spawns"][0], 1)
+        self.assertEqual(added["round"]["arrivals"][0]["angle"], 0.5)
+
+        await self.intent(host, "dissolve", "dissolve-1", id="open-1")
+        closed = await self.wait_circle(guest, "cstate")
+        self.assertIsNone(closed["round"]["id"])
+        self.assertGreater(closed["round"]["rev"], added["round"]["rev"])
+
+    async def test_circle_retry_is_idempotent_and_stale_intents_are_rejected(self):
+        host, guest = await self.open_room()
+
+        await self.intent(host, "open", "open-1", name="Host")
+        first = await self.wait_circle(host, "cstate")
+        await self.intent(host, "open", "open-1", name="Host")
+        replay = await self.wait_circle(host, "cstate")
+        self.assertEqual(replay["round"]["rev"], first["round"]["rev"])
+
+        await self.intent(guest, "join", "join-stale", id="another-circle")
+        self.assertEqual((await self.wait_circle(guest, "cdeny"))["reason"], "stale_circle")
+
+    async def test_circle_late_join_and_owner_handoff(self):
+        host, guest = await self.open_room()
+        await self.intent(host, "open", "open-1", name="Host")
+        await self.wait_circle(host, "cstate")
+        await self.wait_circle(guest, "cstate")
+        await self.intent(guest, "join", "join-1", id="open-1")
+        await self.wait_circle(host, "cstate")
+        await self.wait_circle(guest, "cstate")
+
+        late = await self.connect()
+        await self.join_circle(late, "plate")
+        await self.track_player(late, "plate", "Late")
+        await self.next_event(host, "presence_state", ROOM)
+        snapshot = await self.wait_circle(late, "cstate")
+        self.assertEqual(snapshot["round"]["members"], ["phost", "pguest"])
+        self.assertEqual(snapshot["round"]["owner"], "phost")
+
+        await self.send(host, ROOM, "phx_leave", {}, "3")
+        handed = await self.wait_circle(guest, "cstate")
+        self.assertEqual(handed["round"]["owner"], "pguest")
+        self.assertNotIn("phost", handed["round"]["members"])
