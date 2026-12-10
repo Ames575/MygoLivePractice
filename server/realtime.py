@@ -309,6 +309,7 @@ class _Peer:
     transport: asyncio.Transport | None
     capabilities: frozenset[str] = frozenset()
     batch_prefix: bytes | None = None
+    last_photo_flash: float = -math.inf
     outgoing: deque[bytes | _Action | _ActionBatch] = field(default_factory=deque)
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     presence: dict | None = None
@@ -999,6 +1000,15 @@ class RoomRelay:
                     if isinstance(ref, str) and len(ref) <= 32:
                         peer.send(_reply(topic, ref, "host_only"))
                     return True
+                if action == "ph":
+                    flash = data.get("v")
+                    if type(flash) is not int or flash not in (0, 1):
+                        return True
+                    if flash:
+                        now = asyncio.get_running_loop().time()
+                        if now - peer.last_photo_flash < 1:
+                            return True
+                        peer.last_photo_flash = now
                 if action == "msg":
                     if self.voice.chat_muted(topic, pid):
                         if isinstance(ref, str) and len(ref) <= 32:

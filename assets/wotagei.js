@@ -1610,10 +1610,10 @@ function circleCameraOn() {
   return circleEnabled && session.active && session.members.has(selfPid())
     && (!window.__inRoom?.() || (roomRound?.id && localCameraRound === roomRound.id));
 }
-function beforeRender(camera, defaultFov, now, normalLabel) {
+function beforeRender(camera, defaultFov, now, normalLabel, allowCircleCamera = true) {
   if (!circleEnabled) return;
   drawNpcs(now);
-  const takeCamera = Boolean(circleCameraOn());
+  const takeCamera = allowCircleCamera && Boolean(circleCameraOn());
   if (takeCamera) {
     const label=circleCameraLabel(), name=circleCamName();
     if(name&&name.textContent!==label)name.textContent=label;
