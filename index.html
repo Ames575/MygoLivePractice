@@ -163,6 +163,114 @@
 <link rel="stylesheet" href="./assets/room-voice.css">
 <link rel="stylesheet" href="./assets/room-song.css">
 <style>
+:root { --chat-column-width: clamp(280px, 25vw, 360px); }
+
+#chatBox {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--chat-column-width);
+  max-height: none;
+  background: #0b1321;
+  border: 0;
+  border-left: 1px solid #293e53;
+  border-radius: 0;
+  box-shadow: -8px 0 28px #0307124d;
+  font-size: 13px;
+}
+#chatBox .chHd {
+  flex: none;
+  min-height: 50px;
+  padding: 8px 12px 8px 14px;
+  background: #111d2d;
+}
+#chatBox .chHd b { font-size: 14px; }
+#chatMin {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 21px;
+}
+#chatMin:hover { background: #243447; }
+#chatLog {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 12px 14px;
+  gap: 12px;
+}
+#chatLog > :first-child { margin-top: auto; }
+#chatLog .cm {
+  display: grid;
+  grid-template-columns: 7px max-content 1fr;
+  align-items: center;
+  gap: 2px 6px;
+  flex: none;
+}
+#chatLog .cm :is(.cd, .cn, .ct) { margin-right: 0; }
+#chatLog .cm .cx { grid-column: 2 / -1; }
+#chatLog .cm.sys { display: block; }
+#chatQuick {
+  flex: none;
+  padding: 8px 12px;
+  background: #101b2b;
+}
+#chatQuick button { padding: 4px 8px; }
+#chatFoot {
+  flex: none;
+  padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  background: #101b2b;
+}
+#chatIn, #chatSend { min-height: 36px; }
+#chatIn { font-size: 13px; }
+
+.chatBub {
+  bottom: calc(100% + 12px);
+  width: max-content;
+  max-width: min(176px, 44vw);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px 8px 8px 3px;
+  background: #ffdce6;
+  color: #38202c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.chatBub::after {
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 5px);
+  border: 5px solid transparent;
+  border-top-color: #ffdce6;
+  content: "";
+}
+#myBub .chatBub { bottom: 12px; }
+
+@media (min-width: 900px) {
+  html.chat-open body:not(.hud2) :is(#view, #names, #pad, #bar) {
+    right: var(--chat-column-width);
+  }
+  html.chat-open body:not(.hud2) #topR {
+    right: calc(var(--chat-column-width) + 10px);
+  }
+  html.chat-open body:not(.hud2) #toast {
+    left: calc((100% - var(--chat-column-width)) / 2);
+  }
+}
+@media (max-width: 899px) {
+  #chatBox {
+    top: max(45px, env(safe-area-inset-top));
+    bottom: var(--chat-keyboard-inset, 0px);
+    width: min(304px, 74vw);
+    max-height: calc(100% - 45px);
+  }
+  #chatIn { font-size: 16px; }
+}
+
 #vidPanel [hidden] { display: none !important; }
 #biliExternal, #douyuWatch { text-decoration: none; }
 #douyuWatch[hidden] { display: none; }
@@ -247,7 +355,7 @@
     <button class="b" id="cam" type="button">視点 <span id="camName">TPP 背後</span><kbd>C</kbd></button>
     <button class="b" id="setBtn" type="button" aria-expanded="false" aria-controls="panel">設定</button>
     <button class="b" id="roomBtn" type="button" aria-expanded="false" aria-controls="roomPanel">👥 ルーム</button>
-    <button class="b" id="chatBtn" type="button" hidden>💬 <span id="chatBtnLbl">チャット</span><i id="chatBadge" hidden>0</i></button>
+    <button class="b" id="chatBtn" type="button" aria-controls="chatBox" aria-expanded="false" hidden>💬 <span id="chatBtnLbl">チャット</span><i id="chatBadge" hidden>0</i></button>
     <button class="b" id="langBtn" type="button" aria-label="Switch language">日本語</button>
   </div>
   <div class="grp wotagei-tempo">
@@ -263,9 +371,9 @@
 </div>
 
 <div id="names" data-nosnippet><div id="myBub" style="display:none"><span class="chatBub" id="myBubTxt"></span></div></div>
-<div id="chatBox" data-nosnippet>
+<aside id="chatBox" aria-labelledby="chatTitle" data-nosnippet>
   <div class="chHd"><div><b id="chatTitle">💬 ルームチャット</b><span id="chatCnt"></span></div><button id="chatMin" type="button" aria-label="minimize">−</button></div>
-  <div id="chatLog"></div>
+  <div id="chatLog" role="log" aria-labelledby="chatTitle"></div>
   <div id="chatQuick">
     <button type="button" data-q="迷子でもいい！">迷子でもいい！</button>
     <button type="button" data-q="うおおお！">うおおお！</button>
@@ -275,7 +383,7 @@
     <button type="button" data-q="👏👏👏">👏👏👏</button>
   </div>
   <div id="chatFoot"><input id="chatIn" type="text" maxlength="100" placeholder="メッセージ… (Enter で送信)" autocomplete="off" enterkeyhint="send"><button id="chatSend" type="button">送信</button></div>
-</div>
+</aside>
 
 
 
@@ -1675,28 +1783,25 @@ function _chatBadgeUpd(){
   b.hidden=_chat.unread<=0;
   b.textContent=_chat.unread>99?"99+":String(_chat.unread);
 }
-function _chatScroll(force){
+function _appendChatLine(line,scrollToEnd=false){
   const log=r("chatLog");if(!log)return;
-  if(force||log.scrollHeight-log.scrollTop-log.clientHeight<48)log.scrollTop=log.scrollHeight;
+  const nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<48;
+  log.appendChild(line);
+  while(log.childNodes.length>80)log.firstChild.remove();
+  if(scrollToEnd||nearEnd)log.scrollTop=log.scrollHeight;
 }
 function _chatSys(txt){
-  const log=r("chatLog");if(!log)return;
   const div=document.createElement("div");div.className="cm sys";div.textContent=txt;
-  log.appendChild(div);
-  while(log.childNodes.length>80)log.firstChild.remove();
-  _chatScroll(!1);
+  _appendChatLine(div);
 }
 function _chatAdd(name,col,txt,isSelf){
-  const log=r("chatLog");if(!log)return;
   const div=document.createElement("div");div.className="cm";
   const dot=document.createElement("i");dot.className="cd";dot.style.background=/^#[0-9a-f]{6}$/i.test(col||"")?col:"#77bbdd";
   const nm=document.createElement("span");nm.className="cn";nm.textContent=String(name||__T("ゲスト")).slice(0,12);
   const tm=document.createElement("span");tm.className="ct";tm.textContent=_chatTime();
   const tx=document.createElement("span");tx.className="cx";tx.textContent=String(txt||"").slice(0,100);
   div.append(dot,nm,tm,tx);
-  log.appendChild(div);
-  while(log.childNodes.length>80)log.firstChild.remove();
-  _chatScroll(isSelf);
+  _appendChatLine(div,isSelf);
   const box=r("chatBox");
   if(!isSelf&&box&&!box.classList.contains("open")){_chat.unread++;_chatBadgeUpd()}
 }
@@ -1718,8 +1823,13 @@ function _chatOpen(on){
   const box=r("chatBox"),btn=r("chatBtn");
   if(!box||!btn)return;
   box.classList.toggle("open",!!on);
+  document.documentElement.classList.toggle("chat-open",!!on);
   btn.classList.toggle("on",!!on);
-  if(on){_chat.unread=0;_chatBadgeUpd();_chatScroll(!0)}
+  btn.setAttribute("aria-expanded",String(!!on));
+  if(on){
+    _chat.unread=0;_chatBadgeUpd();
+    const log=r("chatLog");if(log)log.scrollTop=log.scrollHeight;
+  }
 }
 function _chatReset(){
   const log=r("chatLog");if(log)log.textContent="";
@@ -1744,6 +1854,19 @@ function sendChat(raw){
 }
 (function(){
   const btn=r("chatBtn"),min=r("chatMin"),inp=r("chatIn"),snd=r("chatSend"),qk=r("chatQuick");
+  if(window.ResizeObserver)new ResizeObserver(Ia).observe($);
+  const viewport=window.visualViewport;
+  if(viewport&&inp){
+    const updateKeyboardInset=()=>{
+      const inset=document.activeElement===inp
+        ? Math.max(0,innerHeight-viewport.height-viewport.offsetTop)
+        : 0;
+      r("chatBox").style.setProperty("--chat-keyboard-inset",inset+"px");
+    };
+    viewport.addEventListener("resize",updateKeyboardInset);
+    viewport.addEventListener("scroll",updateKeyboardInset);
+    inp.addEventListener("blur",updateKeyboardInset);
+  }
   btn&&btn.addEventListener("click",()=>{const box=r("chatBox");_chatOpen(!(box&&box.classList.contains("open")))});
   min&&min.addEventListener("click",()=>_chatOpen(!1));
   const doSend=()=>{if(!inp)return;const v=inp.value;inp.value="";sendChat(v);inp.blur()};
