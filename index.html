@@ -1434,7 +1434,9 @@ function updRoomStat(){
   el.textContent="#"+u.code+" · "+occupancy+__T("人");
 }
 function _sendAct(k,data){
-  if(!T||!Be()||!u.joined||(u.order.length<=1&&k!=="msg"))return;
+  if(!T||!Be()||!u.joined)return;
+  // Chat and circle commands also update server state when nobody else is in the room.
+  if(u.order.length<=1&&k!=="msg"&&k!=="cintent")return;
   const payload=Object.assign({f:u.myPid,k},data||null);
   try{
     u.ws.send(JSON.stringify({topic:u.topic,event:"broadcast",payload:{type:"broadcast",event:"act",payload},ref:String(++u.refN)}));
