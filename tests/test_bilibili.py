@@ -55,14 +55,37 @@ class BilibiliLiveResolverTests(unittest.IsolatedAsyncioTestCase):
                 return web.Response(text=event_page(), content_type="text/html")
             raise web.HTTPNotFound()
 
+        async def room_info(request):
+            if request.query.get("room_id") != "9567001":
+                return web.json_response({"code": 1, "message": "not found"})
+            return web.json_response({"code": 0, "data": {"room_id": 9567001, "title": "  MyGO!!!!! 特別生放送  "}})
+
+        async def vod_view(request):
+            if request.query.get("bvid") != "BV1xx411c7mD":
+                return web.json_response({"code": -404, "message": "nothing found"})
+            return web.json_response({
+                "code": 0,
+                "data": {
+                    "title": "MyGO!!!!! 6th LIVE「見つけた景色、たずさえて」",
+                    "pages": [
+                        {"page": 1, "part": "DAY1"},
+                        {"page": 2, "part": "DAY2 往欄印"},
+                    ],
+                },
+            })
+
         provider = web.Application()
         provider.router.add_get("/room/v1/Room/room_init", room_init)
+        provider.router.add_get("/room/v1/Room/get_info", room_info)
+        provider.router.add_get("/x/web-interface/view", vod_view)
         provider.router.add_get("/{id}", serve_event)
         upstream = TestServer(provider)
         await upstream.start_server()
         self.addAsyncCleanup(upstream.close)
         origin = upstream.make_url("/").origin()
-        self.enterContext(patch.multiple("server.bilibili", LIVE_ORIGIN=origin, LIVE_API_ORIGIN=origin))
+        self.enterContext(
+            patch.multiple("server.bilibili", VOD_API_ORIGIN=origin, LIVE_ORIGIN=origin, LIVE_API_ORIGIN=origin)
+        )
         self.client = TestClient(TestServer(create_app()))
         self.addAsyncCleanup(self.client.close)
         await self.client.start_server()
@@ -86,6 +109,32 @@ class BilibiliLiveResolverTests(unittest.IsolatedAsyncioTestCase):
     async def test_uses_first_feed_when_no_candidate_redirects_to_activity_page(self):
         await self.assert_resolved("433", "8301201")
 
+    async def test_resolves_vod_title_and_multi_page_part(self):
+        async with self.client.get("/bilibili/title/vod/BV1xx411c7mD") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(await response.json(), {"title": "MyGO!!!!! 6th LIVE「見つけた景色、たずさえて」"})
+
+        async with self.client.get("/bilibili/title/vod/BV1xx411c7mD?p=2") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(
+                await response.json(),
+                {"title": "MyGO!!!!! 6th LIVE「見つけた景色、たずさえて」", "part": "DAY2 往欄印"},
+            )
+
+        async with self.client.get("/bilibili/title/vod/invalid") as response:
+            self.assertEqual(response.status, 404)
+        for page in ("0", "01", "10000", "first"):
+            with self.subTest(page=page):
+                async with self.client.get("/bilibili/title/vod/BV1xx411c7mD", params={"p": page}) as response:
+                    self.assertEqual(response.status, 404)
+
+    async def test_resolves_live_room_title(self):
+        async with self.client.get("/bilibili/title/live/9567001") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(await response.json(), {"title": "MyGO!!!!! 特別生放送"})
+
+        async with self.client.get("/bilibili/title/live/9999999") as response:
+            self.assertEqual(response.status, 404)
 
 class BilibiliVodResolverTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

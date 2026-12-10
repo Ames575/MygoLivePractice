@@ -17,6 +17,8 @@ class DouyuAliasTests(unittest.IsolatedAsyncioTestCase):
         async def upstream(request):
             alias = request.match_info["alias"]
             self.lookups.append((request.method, alias))
+            if alias == "45977":
+                return web.Response(text="<head><title> 测试 &amp; 合奏   直播 </title></head>", content_type="text/html")
             if alias.startswith("slow"):
                 if len(self.lookups) == 2:
                     self.lookups_started.set()
@@ -53,6 +55,14 @@ class DouyuAliasTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await response.json(), {"room_id": "45977"})
             self.assertEqual(response.headers["Cache-Control"], "public, max-age=60")
         self.assertEqual(self.lookups, [("HEAD", "yyf")])
+
+    async def test_reads_title_from_a_numeric_room_page(self):
+        async with self.client.get("/douyu/title/live/45977") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(await response.json(), {"title": "测试 & 合奏 直播"})
+        async with self.client.get("/douyu/title/live/yyf") as response:
+            self.assertEqual(response.status, 404)
+        self.assertEqual(self.lookups, [("GET", "45977")])
 
     async def test_rejects_non_aliases_before_upstream_lookup(self):
         for alias in ("12345", "-first", "zh%C4%81ng", "x%2Fy", "a" * 41):

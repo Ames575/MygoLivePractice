@@ -15,6 +15,7 @@ from .media import BVID, LIVE_ROOM_ID
 LIVE_ORIGIN = URL("https://live.bilibili.com")
 LIVE_API_ORIGIN = URL("https://api.live.bilibili.com")
 VOD_API_ORIGIN = URL("https://api.bilibili.com")
+VOD_PAGE = re.compile(r"[1-9][0-9]{0,3}")
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 MAX_PAGE_BYTES = 512 * 1024
 MAX_EVENT_FEEDS = 16
@@ -177,7 +178,7 @@ async def _vod_api_data(session, path, params):
 async def _vod_part(request):
     bvid = request.match_info["bvid"]
     requested_page = request.match_info["page"]
-    if not BVID.fullmatch(bvid) or not re.fullmatch(r"[1-9][0-9]{0,3}", requested_page):
+    if not BVID.fullmatch(bvid) or not VOD_PAGE.fullmatch(requested_page):
         raise web.HTTPNotFound()
     page = int(requested_page)
     pages = await _vod_api_data(request.app[BILIBILI_SESSION], "/x/player/pagelist", {"bvid": bvid})
@@ -320,3 +321,61 @@ async def resolve_bilibili_room(request):
     except (ClientError, TimeoutError, ValueError):
         raise web.HTTPBadGateway() from None
     return web.json_response({"room_id": room_id}, headers={"Cache-Control": "max-age=60"})
+
+
+def _clean_title(value: object, limit: int = 120) -> str | None:
+    if isinstance(value, str):
+        cleaned = " ".join(value.split())
+        if cleaned:
+            return cleaned[:limit]
+    return None
+
+
+async def resolve_bilibili_vod_title(request):
+    bvid = request.match_info["bvid"]
+    page_raw = request.query.get("p", "1")
+    if not BVID.fullmatch(bvid) or not VOD_PAGE.fullmatch(page_raw):
+        raise web.HTTPNotFound()
+    page = int(page_raw)
+
+    data = await _vod_api_data(request.app[BILIBILI_SESSION], "/x/web-interface/view", {"bvid": bvid})
+    if not isinstance(data, dict):
+        raise web.HTTPBadGateway()
+    title = _clean_title(data.get("title"))
+    if title is None:
+        raise web.HTTPNotFound()
+
+    result = {"title": title}
+    if page > 1 and isinstance(pages := data.get("pages"), list):
+        for entry in pages:
+            if isinstance(entry, dict) and entry.get("page") == page:
+                if (part := _clean_title(entry.get("part"), 80)) and part != title:
+                    result["part"] = part
+                break
+    return web.json_response(result, headers={"Cache-Control": "max-age=300"})
+
+
+async def resolve_bilibili_live_title(request):
+    room_id = request.match_info["id"]
+    if not LIVE_ROOM_ID.fullmatch(room_id):
+        raise web.HTTPNotFound()
+
+    session = request.app[BILIBILI_SESSION]
+    url = LIVE_API_ORIGIN.with_path("/room/v1/Room/get_info")
+    try:
+        async with asyncio.timeout(2.5):
+            async with session.get(
+                url, params={"room_id": room_id}, headers={"Accept": "application/json"}, allow_redirects=False
+            ) as response:
+                if response.status != 200:
+                    raise web.HTTPBadGateway()
+                payload = json.loads(await _read_limited(response, 32 * 1024))
+    except (ClientError, TimeoutError, ValueError, RecursionError):
+        raise web.HTTPBadGateway() from None
+
+    if not isinstance(payload, dict) or payload.get("code") != 0 or not isinstance(data := payload.get("data"), dict):
+        raise web.HTTPNotFound()
+    title = _clean_title(data.get("title"))
+    if title is None:
+        raise web.HTTPNotFound()
+    return web.json_response({"title": title}, headers={"Cache-Control": "max-age=60"})
