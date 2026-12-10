@@ -2,18 +2,26 @@
 
 import asyncio
 import json
+import logging
 import math
 import re
+import sqlite3
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
-from .media import MEDIA_CAPABILITY, RoomMedia, now_ms
+from .admin import ROOM_CODE, AdminAccess
+from .chat_store import ChatStore
+from .media import DOUYU_CAPABILITY, MEDIA_CAPABILITY, RoomMedia, now_ms
 from .voice import KICKED_CODE, VOICE_CAPABILITY, VoiceRelay
 
-ROOM_CODE = re.compile(r"[a-z0-9]{4,12}")
+LOGGER = logging.getLogger(__name__)
+ROOM_CLOSED = 4410
+ADMIN_SESSION_ENDED = 4411
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{1,48}")
 TOPIC_PREFIX = "realtime:live_room_"
 DEFAULT_MAX_ROOM_PLAYERS = 20
@@ -32,7 +40,10 @@ CIRCLE_CAPABILITY = "circle_v1"
 CIRCLE_AUTH_CAPABILITY = "circle_v2"
 CIRCLE_CAPABILITIES = frozenset({CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY})
 CAPABILITIES = frozenset(
-    {"action_batch", "roster_delta", MEDIA_CAPABILITY, VOICE_CAPABILITY, CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY}
+    {
+        "action_batch", "roster_delta", MEDIA_CAPABILITY, DOUYU_CAPABILITY, VOICE_CAPABILITY,
+        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY,
+    }
 )
 CIRCLE_MAX = 19
 CIRCLE_ACK_LIMIT = 32
@@ -183,6 +194,7 @@ def _reply(
     max_players: int | None = None,
     capabilities: frozenset[str] = frozenset(),
     voice_ticket: str | None = None,
+    persistent: bool = False,
 ) -> bytes:
     if reason is not None:
         payload = {"status": "error", "response": {"reason": reason}}
@@ -194,6 +206,8 @@ def _reply(
             response["capabilities"] = sorted(capabilities)
         if voice_ticket is not None:
             response["voice_ticket"] = voice_ticket
+        if persistent:
+            response["persistent"] = True
         payload = {"status": "ok", "response": response}
     return _encode(topic, "phx_reply", payload, ref)
 
@@ -241,6 +255,7 @@ class _Peer:
     outgoing: deque[bytes | _Action | _ActionBatch] = field(default_factory=deque)
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     presence: dict | None = None
+    admin_session: str | None = None
 
     def abort(self) -> None:
         if self.transport is not None:
@@ -312,10 +327,13 @@ class _Room:
     peers: dict[str, _Peer] = field(default_factory=dict)
     media: RoomMedia = field(default_factory=RoomMedia)
     circle: _Circle = field(default_factory=_Circle)
+    chat_key: str = field(default_factory=lambda: uuid4().hex)
     seq: dict[str, int] = field(default_factory=dict)
     next_seq: int = 0
     last_action: float = -math.inf
     action_flush: asyncio.TimerHandle | None = None
+    fixed_name: str | None = None
+    closing: bool = False
 
     @property
     def player_count(self) -> int:
@@ -342,33 +360,158 @@ class _Room:
 
 class RoomRelay:
     def __init__(
-        self, max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS, *, song_files: frozenset[str] = frozenset()
+        self,
+        max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS,
+        *,
+        song_files: frozenset[str] = frozenset(),
+        fixed_rooms: Mapping[str, str] | None = None,
+        admin: AdminAccess | None = None,
+        chat_store: ChatStore | None = None,
     ) -> None:
         if not 1 <= max_room_players <= MAX_CONNECTIONS:
             raise ValueError(f"Room capacity must be between 1 and {MAX_CONNECTIONS}")
         self._max_room_players = max_room_players
         self._song_files = song_files
-        self._rooms: dict[str, _Room] = {}
+        self._chat_store = chat_store
+        fixed_chat_keys = chat_store.fixed_keys if chat_store is not None else {}
+        self._rooms = {
+            f"{TOPIC_PREFIX}{code}": _Room(fixed_name=name, chat_key=fixed_chat_keys.get(code) or uuid4().hex)
+            for code, name in (fixed_rooms or {}).items()
+        }
+        self._admin = admin
         self._pending_sockets: set[web.WebSocketResponse] = set()
         self._game_sockets: set[web.WebSocketResponse] = set()
         self._voice_sockets: set[web.WebSocketResponse] = set()
         self.voice = VoiceRelay()
 
-    def active_rooms(self) -> list[dict[str, str | int]]:
+    def active_rooms(self) -> list[dict[str, str | int | bool]]:
         rooms = []
         for topic, room in sorted(self._rooms.items()):
             players = room.player_count
-            if players:
+            if not room.closing and (players or room.fixed_name is not None):
                 rooms.append({
                     "code": topic.removeprefix(TOPIC_PREFIX),
                     "players": players,
                     "max_players": self._max_room_players,
                 })
+                if room.fixed_name is not None:
+                    rooms[-1].update(persistent=True, name=room.fixed_name)
         return rooms
+
+    def dashboard_snapshot(self) -> dict:
+        """Expose only the live room information needed by the private dashboard."""
+        rooms = []
+        for topic, room in sorted(self._rooms.items()):
+            if room.closing:
+                continue
+            host = self.voice.host_id(topic)
+            players = []
+            for pid, peer in room.peers.items():
+                if peer.presence is None or self.voice.is_kicked(topic, pid):
+                    continue
+                name = peer.presence.get("n")
+                players.append({
+                    "pid": pid,
+                    "name": name if isinstance(name, str) else "",
+                    "host": pid == host,
+                    **self.voice.player_restrictions(topic, pid),
+                })
+            circle = room.circle.round
+            rooms.append({
+                "code": topic.removeprefix(TOPIC_PREFIX),
+                "generation": room.chat_key,
+                "name": room.fixed_name or "",
+                "persistent": room.fixed_name is not None,
+                "max_players": self._max_room_players,
+                "players": players,
+                "circle": {
+                    "id": circle["id"],
+                    "name": circle["name"],
+                    "participants": len(circle["members"]),
+                } if circle and circle["id"] is not None else None,
+            })
+        return {
+            "rooms": rooms,
+            "connections": {
+                "game": len(self._game_sockets),
+                "voice": len(self._voice_sockets),
+                "pending": len(self._pending_sockets),
+                "max_game": MAX_CONNECTIONS,
+            },
+        }
+
+    def dashboard_generation(self, code: str) -> str | None:
+        room = self._rooms.get(f"{TOPIC_PREFIX}{code}")
+        return room.chat_key if room is not None and not room.closing else None
+
+    def room_exists(self, code: str) -> bool:
+        return f"{TOPIC_PREFIX}{code}" in self._rooms
+
+    def open_fixed_room(self, code: str, name: str) -> None:
+        self._rooms[f"{TOPIC_PREFIX}{code}"] = _Room(fixed_name=name)
+
+    async def close_room(self, code: str) -> bool:
+        topic = f"{TOPIC_PREFIX}{code}"
+        room = self._rooms.get(topic)
+        if room is None or room.closing:
+            return False
+        room.closing = True
+        await self._archive_chat(room)
+        if not room.peers:
+            if self._rooms.get(topic) is room:
+                del self._rooms[topic]
+        else:
+            await asyncio.gather(*(
+                peer.socket.close(code=ROOM_CLOSED, message=b"room_closed", drain=False)
+                for peer in room.peers.values()
+            ), return_exceptions=True)
+        return True
+
+    async def _archive_chat(self, room: _Room) -> None:
+        if self._chat_store is not None:
+            try:
+                await self._chat_store.archive(room.chat_key)
+            except sqlite3.Error as error:
+                LOGGER.error("Could not archive room chat (%s)", type(error).__name__)
+
+    def admin_moderate(self, code: str, payload: dict) -> str | None:
+        topic = f"{TOPIC_PREFIX}{code}"
+        room = self._rooms.get(topic)
+        if room is None or room.closing:
+            return "room_missing"
+        return self.voice.moderate_as_admin(topic, payload)
+
+    async def dashboard_chat(self, code: str, before: int | None = None) -> dict | None:
+        topic = f"{TOPIC_PREFIX}{code}"
+        room = self._rooms.get(topic)
+        if room is None or room.closing:
+            return None
+        if self._chat_store is None:
+            return {"messages": [], "before": None}
+        page = await self._chat_store.page(room.chat_key, before)
+        return page if self._rooms.get(topic) is room and not room.closing else None
+
+    def dashboard_stop_circle(self, code: str, circle_id: str) -> str | None:
+        topic = f"{TOPIC_PREFIX}{code}"
+        room = self._rooms.get(topic)
+        if room is None or room.closing:
+            return "room_missing"
+        circle = room.circle.round
+        if circle is None or circle["id"] != circle_id:
+            return "stale_circle"
+        self._circle_close(topic, room)
+        return None
+
+    async def revoke_admin(self, session: str) -> None:
+        await asyncio.gather(*(
+            peer.socket.close(code=ADMIN_SESSION_ENDED, message=b"admin_session_ended", drain=False)
+            for room in self._rooms.values() for peer in room.peers.values()
+            if peer.admin_session == session
+        ), return_exceptions=True)
 
     def room_video_state(self, code: str) -> dict | None:
         room = self._rooms.get(f"{TOPIC_PREFIX}{code}")
-        if room is None:
+        if room is None or room.closing:
             return None
         return {"video": room.media.video, "now": now_ms()}
 
@@ -419,19 +562,35 @@ class RoomRelay:
 
     def _publish_media(self, topic: str, room: _Room, *, new_peer: _Peer | None = None) -> None:
         peers = (new_peer,) if new_peer is not None else room.peers.values()
-        message = None
+        messages = {}
+        is_douyu = room.media.video is not None and room.media.video.get("provider") == "douyu"
         for peer in peers:
-            if peer.presence is not None and MEDIA_CAPABILITY in peer.capabilities:
-                if message is None:
-                    message = _encode(topic, "room_media_state", room.media.snapshot(self.voice.host_id(topic)))
-                peer.send(message)
+            if peer.presence is None or MEDIA_CAPABILITY not in peer.capabilities:
+                continue
+            show_video = not is_douyu or DOUYU_CAPABILITY in peer.capabilities
+            if show_video not in messages:
+                snapshot = room.media.snapshot(self.voice.host_id(topic))
+                if not show_video:
+                    # Prior clients route all live IDs to Bilibili.
+                    snapshot["video"] = None
+                messages[show_video] = _encode(topic, "room_media_state", snapshot)
+            peer.send(messages[show_video])
 
     def _set_media(self, topic: str, pid: str, peer: _Peer, payload: dict) -> str | None:
         if self.voice.host_id(topic) != pid:
             return "host_only"
         kind = payload.get("kind")
+        media = payload.get("media")
+        if (
+            kind == "video"
+            and isinstance(media, dict)
+            and media.get("type") == "live"
+            and media.get("provider") == "douyu"
+            and DOUYU_CAPABILITY not in peer.capabilities
+        ):
+            return "invalid_media"
         room = self._rooms[topic]
-        if "media" not in payload or not room.media.update(kind, payload["media"], self._song_files):
+        if "media" not in payload or not room.media.update(kind, media, self._song_files):
             return "invalid_media"
         self._publish_media(topic, room)
 
@@ -652,7 +811,7 @@ class RoomRelay:
                 return
             self._circle_close(topic, room, request)
 
-    def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
+    async def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
         ref = packet.get("ref")
         if packet.get("topic") == "phoenix" and packet.get("event") == "heartbeat":
             if isinstance(ref, str):
@@ -748,15 +907,35 @@ class RoomRelay:
                     if isinstance(ref, str) and len(ref) <= 32:
                         peer.send(_reply(topic, ref, "host_only"))
                     return True
-                if action == "msg" and self.voice.chat_muted(topic, pid):
-                    if isinstance(ref, str) and len(ref) <= 32:
-                        peer.send(_reply(topic, ref, "chat_muted"))
-                    return True
+                if action == "msg":
+                    if self.voice.chat_muted(topic, pid):
+                        if isinstance(ref, str) and len(ref) <= 32:
+                            peer.send(_reply(topic, ref, "chat_muted"))
+                        return True
+                    text = data.get("m")
+                    if not isinstance(text, str) or not text.strip():
+                        return True
+                    text = text.strip()[:100]
+                    name = str(peer.presence.get("n") or "")[:12]
+                    if self._chat_store is not None:
+                        try:
+                            await self._chat_store.append(
+                                room.chat_key, topic.removeprefix(TOPIC_PREFIX),
+                                room.fixed_name is not None, name, text, now_ms(),
+                            )
+                        except (sqlite3.Error, ValueError) as error:
+                            LOGGER.error("Could not save room chat (%s)", type(error).__name__)
+                            if isinstance(ref, str) and len(ref) <= 32:
+                                peer.send(_reply(topic, ref, "chat_storage_unavailable"))
+                            return True
+                    if room.closing:
+                        return True
+                    data = {**data, "m": text, "n": name}
                 message = _Action.encode(topic, {**data, "f": pid})
                 room.broadcast_action(peer, message)
         return True
 
-    def _leave(self, topic: str, pid: str) -> None:
+    async def _leave(self, topic: str, pid: str) -> None:
         room = self._rooms[topic]
         peer = room.peers.pop(pid)
         room.seq.pop(pid, None)
@@ -766,7 +945,11 @@ class RoomRelay:
         if not room.peers:
             if room.action_flush is not None:
                 room.action_flush.cancel()
-            del self._rooms[topic]
+            room.action_flush = None
+            if room.fixed_name is None or room.closing:
+                del self._rooms[topic]
+                if not room.closing:
+                    await self._archive_chat(room)
         elif peer.presence is not None:
             self._publish_presence(topic, room, remove=pid)
             if was_host:
@@ -831,7 +1014,9 @@ class RoomRelay:
                 return socket
 
             room = self._rooms.get(topic)
-            if payload.get("join_existing") is True and (room is None or room.player_count == 0):
+            persistent = room is not None and room.fixed_name is not None
+            empty_ephemeral = not persistent and (room is None or not room.player_count)
+            if (room is not None and room.closing) or (payload.get("join_existing") is True and empty_ephemeral):
                 await socket.send_frame(_reply(topic, ref, "room_closed"), WSMsgType.TEXT)
                 return socket
             if room is None:
@@ -854,19 +1039,25 @@ class RoomRelay:
             pool.remove(socket)
             pool = self._game_sockets
             pool.add(socket)
-            peer = _Peer(socket, request.transport, capabilities=capabilities, batch_prefix=batch_prefix)
+            admin_session = self._admin.session(request) if self._admin is not None else None
+            peer = _Peer(
+                socket, request.transport, capabilities=capabilities, batch_prefix=batch_prefix,
+                admin_session=admin_session,
+            )
             room.peers[pid] = peer
             voice_ticket = self.voice.register(
                 topic, pid,
                 notify=lambda event, data: peer.send(_encode(topic, event, data)),
                 close_game=lambda: socket.close(code=KICKED_CODE, message=b"kicked"),
                 voice_enabled=VOICE_CAPABILITY in capabilities,
+                fixed=persistent,
+                admin=admin_session is not None,
             )
             writer = asyncio.create_task(peer.write_messages())
             try:
                 peer.send(_reply(
                     topic, ref, max_players=self._max_room_players,
-                    capabilities=capabilities, voice_ticket=voice_ticket,
+                    capabilities=capabilities, voice_ticket=voice_ticket, persistent=persistent,
                 ))
                 loop = asyncio.get_running_loop()
                 track_deadline = loop.time() + JOIN_TIMEOUT
@@ -878,17 +1069,25 @@ class RoomRelay:
                         message = await socket.receive()
                     if message.type != WSMsgType.TEXT:
                         break
+                    if room.closing:
+                        await socket.close(code=ROOM_CLOSED, message=b"room_closed", drain=False)
+                        break
+                    if admin_session is not None and not self._admin.is_active(admin_session):
+                        await socket.close(code=ADMIN_SESSION_ENDED, message=b"admin_session_ended", drain=False)
+                        break
                     packet = _decode(message.data)
-                    if packet is not None and not self._dispatch(topic, pid, peer, packet):
+                    if packet is not None and not await self._dispatch(topic, pid, peer, packet):
                         break
                     batch_reads += 1
                     if batch_reads == READ_BURST:
                         batch_reads = 0
                         await asyncio.sleep(0)
             finally:
-                self._leave(topic, pid)
                 writer.cancel()
-                await asyncio.gather(writer, return_exceptions=True)
+                try:
+                    await self._leave(topic, pid)
+                finally:
+                    await asyncio.gather(writer, return_exceptions=True)
         except (OSError, TimeoutError):
             pass
         finally:

@@ -119,8 +119,36 @@ node scripts/check-circle-relay.mjs <页面地址>   # 双页联机开圈回归
 通过另一条 WebSocket 传输。单房间最多同时转发 8 人的发言。语音连接均支持 Opus 时使用 Opus，
 有旧语音客户端参加时使用 ADPCM。
 
-第一位完成进房的玩家是房主。房主可以在「管理」中踢出成员、限制其文字聊天，或强制关麦。
+临时房间内，第一位完成进房的玩家是房主。房主可以在「管理」中踢出成员、限制其文字聊天，或强制关麦。
 解除关麦限制后，成员可自行重新开麦。房主退出后，权限移交给最早加入的在线成员。
+
+### 固定房间
+
+同时配置 `MYGO_ADMIN_KEY` 和 `MYGO_FIXED_ROOMS_FILE` 后，联机面板会显示「管理员」。管理员登录后可以创建或关闭固定房间。固定房间在无人在线时仍列在房间大厅。管理员入房后使用现有房主管理工具，离房后访客仍可聊天、使用语音和加入房间。固定房间只由在线管理员担任房主。
+
+使用仓库提供的 `systemd` 单元时，固定房间的编号与名称保存在 `/var/lib/mygo-live/fixed-rooms.json`，随服务重启恢复。当前播放、在线成员和管理限制属于本次运行的状态。安装或更新该服务单元后，在 `/etc/mygo-live/admin.env` 设置 `MYGO_ADMIN_KEY`，将文件权限设为 `0600` 并由 root 持有。用 `openssl rand -hex 32` 生成随机密钥，在联机面板输入同一密钥。服务重启后管理员需要重新登录。
+
+其他自托管方式需要把 `MYGO_FIXED_ROOMS_FILE` 指向一个服务可写且跨版本保留的目录下的文件。管理员通过网页同源的 `/realtime` 接入，网页应使用 HTTPS。用于房间直连和回退的代理须继续指向同一个房间进程。
+
+### 服务器面板
+
+服务器面板通过独立端口读取当前进程中的在线房间和成员。它使用单独的管理员密码，显示负载、CPU、内存、磁盘、进程内存和连接数。Linux 提供全部指标。房间和联机连接数在登录时读取，定时轮询只更新服务器指标。仅配置游戏网站的固定房间密钥时，面板保持关闭。
+
+在 `/etc/mygo-live/dashboard.env` 中配置以下项目，文件由 root 持有，权限设为 `0600`。用 `openssl rand -hex 24` 生成面板密码，然后填入配置。密码长度为 32–128 个不含空格的可打印 ASCII 字符。
+
+```dotenv
+MYGO_DASHBOARD_IP=203.0.113.10
+MYGO_DASHBOARD_PORT=8444
+MYGO_DASHBOARD_PASSWORD=<生成的密码>
+MYGO_DASHBOARD_TLS_CERT=/path/to/ip-fullchain.pem
+MYGO_DASHBOARD_TLS_KEY=/path/to/ip-privkey.pem
+```
+
+把示例地址换为访客输入的服务器 IP，并使用包含该 IP 的 HTTPS 证书。证书与私钥必须能由运行服务的用户读取。续期后可原子替换证书文件，面板会在后续 TLS 连接中加载新证书。服务按地址族监听本机网卡，可用 `MYGO_DASHBOARD_BIND` 指定内网监听地址。现有 Lightsail 安装可在 `mygo-live.service` 的 systemd drop-in 中加入 `EnvironmentFile=/etc/mygo-live/dashboard.env`。开放所配置的端口并重启服务后，使用 `https://服务器IP:8444/` 登录。IPv6 地址使用方括号。
+
+本机开发或经 SSH 转发访问时，可设置 `MYGO_DASHBOARD_IP=127.0.0.1` 和面板密码，省略证书。HTTP 监听只在环回地址启用。
+
+后台按页读取房间文字聊天。配置持久化房间文件时，聊天数据库默认是同目录下的 `room-chat.sqlite3`。也可以用 `MYGO_CHAT_DB` 指定其他服务可写的持久路径。固定房间重启后继续使用原历史，已关闭的房间记录会保留在数据库中。
 
 ### 可选的 WebSocket 直连入口
 
@@ -147,6 +175,8 @@ sudo systemctl enable --now mygo-live-update.timer
 ```
 
 定时器约每 30 分钟读取上游 `Ames575/MygoLivePractice` 的 `main`，按提交 SHA 下载源码。新版本先以独立账号安装依赖、运行测试并在 `127.0.0.1:18744` 通过健康检查，再原子切换 `current` 并重启服务。正式端口的检查失败时自动恢复上一个版本，更新器保留当前与上一版。暂时缺少服务端入口的版本会留待下一次更新。
+
+可在更新服务的 systemd drop-in 中设置 `MYGO_LIVE_DEFER_ACTIVE_ROOMS=1`，有玩家在线时将已预检版本留到后续检查。用 `MYGO_LIVE_DASHBOARD_CHECK_URL` 配置生产 IP 后台的 HTTPS 地址，可在切换时同时检查面板和匿名访问拦截。使用 `MYGO_LIVE_DASHBOARD_CONNECT_TO` 可将该检查连接到本机监听端口，并继续校验面板证书。候选页面未填直连地址时，更新器会沿用上一版的直连地址。
 
 Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上可用 `curl -fsS http://127.0.0.1:18743/healthz` 检查服务，或用 `journalctl -u mygo-live-update.service -n 30` 查看最近发布结果。
 

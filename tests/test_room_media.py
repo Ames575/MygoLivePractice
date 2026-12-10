@@ -12,6 +12,7 @@ SONG_FILE = sorted(path.name for path in (SITE_ROOT / "music").glob("*.mp3"))[0]
 SONG = {"file": SONG_FILE, "position": 12.5, "playing": True, "loop": False}
 VOD = {"type": "vod", "bv": "BV1Q541167Qg", "p": 2, "sec": 20, "dm": False}
 LIVE = {"type": "live", "room_id": "22603245"}
+DOUYU = {"type": "live", "room_id": "288016", "provider": "douyu"}
 
 
 class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
@@ -31,15 +32,19 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
                 if message["event"] == event:
                     return message["payload"]
 
-    async def join(self, pid, *, modern=True, topic=ROOM):
+    async def join(self, pid, *, modern=True, douyu=False, topic=ROOM):
         socket = await self.client.ws_connect("/realtime", headers={"Origin": self.origin})
+        capabilities = ["room_media"] if modern else []
+        if douyu:
+            capabilities.append("douyu_live")
         await self.send(socket, "phx_join", {
             "config": {"presence": {"key": pid}},
-            "capabilities": ["room_media"] if modern else [],
+            "capabilities": capabilities,
         }, "join", topic)
         reply = await self.read(socket, "phx_reply")
         self.assertEqual(reply["status"], "ok")
         self.assertEqual("room_media" in reply["response"].get("capabilities", []), modern)
+        self.assertEqual("douyu_live" in reply["response"].get("capabilities", []), douyu)
         await self.send(socket, "presence", {"event": "track", "payload": {"n": pid}}, topic=topic)
         await self.read(socket, "presence_state")
         return socket
@@ -128,13 +133,18 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(isolated["song"])
 
     async def test_room_rejects_unrecognized_files_external_urls_and_invalid_timestamps(self):
-        host = await self.join("host")
+        host = await self.join("host", douyu=True)
         for kind, media in (
             ("song", {**SONG, "file": f"../{SONG_FILE}"}),
             ("song", {**SONG, "file": "unknown.mp3"}),
             ("song", {**SONG, "position": -1}),
             ("song", {**SONG, "playing": 1}),
             ("video", {**LIVE, "room_id": "https://example.org/video"}),
+            ("video", {**DOUYU, "room_id": "https://www.douyu.com/288016"}),
+            ("video", {**DOUYU, "room_id": "0288016"}),
+            ("video", {**DOUYU, "room_id": 288016}),
+            ("video", {**DOUYU, "provider": "example.org"}),
+            ("video", {**DOUYU, "provider": None}),
             ("video", {**VOD, "bv": "BV<script>"}),
             ("video", {**VOD, "p": 0}),
             ("video", {**VOD, "delay": 60_000}),
@@ -147,6 +157,42 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["revision"], 0)
         self.assertIsNone(state["song"])
         self.assertIsNone(state["video"])
+
+    async def test_douyu_syncs_with_current_and_late_guests(self):
+        host = await self.join("host", douyu=True)
+        guest = await self.join("guest", douyu=True)
+        await self.read(guest, "room_media_state")
+        old_guest = await self.join("old_guest")
+        await self.read(old_guest, "room_media_state")
+
+        await self.set_media(guest, "video", DOUYU, "host_only")
+        await self.set_media(host, "video", {**DOUYU, "url": "https://example.org/ignored"})
+        shared = await self.read(guest, "room_media_state")
+        self.assertEqual(shared["revision"], 1)
+        self.assertEqual(shared["video"], {**DOUYU, "at": shared["video"]["at"]})
+        old_state = await self.read(old_guest, "room_media_state")
+        self.assertIsNone(old_state["video"])
+        self.assertEqual(old_state["revision"], shared["revision"])
+        async with self.client.get("/rooms/media01/video") as response:
+            self.assertEqual((await response.json())["video"], shared["video"])
+
+        late = await self.join("late", douyu=True)
+        self.assertEqual((await self.read(late, "room_media_state"))["video"], shared["video"])
+        old_late = await self.join("old_late")
+        self.assertIsNone((await self.read(old_late, "room_media_state"))["video"])
+
+        await self.set_media(host, "video", {**LIVE, "provider": "bilibili"})
+        for viewer in (guest, old_guest, late, old_late):
+            state = await self.read(viewer, "room_media_state")
+            self.assertEqual(state["video"], {**LIVE, "at": state["video"]["at"]})
+
+    async def test_douyu_requires_clients_to_declare_decoding_support(self):
+        host = await self.join("old_host")
+        await self.set_media(host, "video", DOUYU, "invalid_media")
+        late = await self.join("late", douyu=True)
+        state = await self.read(late, "room_media_state")
+        self.assertIsNone(state["video"])
+        self.assertEqual(state["revision"], 0)
 
     async def test_legacy_host_video_is_bridged_and_guest_presence_cannot_change_it(self):
         old_host = await self.join("host", modern=False)

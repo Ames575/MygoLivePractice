@@ -163,12 +163,132 @@
 <link rel="stylesheet" href="./assets/room-voice.css">
 <link rel="stylesheet" href="./assets/room-song.css">
 <style>
+:root { --chat-column-width: clamp(280px, 25vw, 360px); }
+
+#chatBox {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--chat-column-width);
+  max-height: none;
+  background: #0b1321;
+  border: 0;
+  border-left: 1px solid #293e53;
+  border-radius: 0;
+  box-shadow: -8px 0 28px #0307124d;
+  font-size: 13px;
+}
+#chatBox .chHd {
+  flex: none;
+  min-height: 50px;
+  padding: 8px 12px 8px 14px;
+  background: #111d2d;
+}
+#chatBox .chHd b { font-size: 14px; }
+#chatMin {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 21px;
+}
+#chatMin:hover { background: #243447; }
+#chatLog {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 12px 14px;
+  gap: 12px;
+}
+#chatLog > :first-child { margin-top: auto; }
+#chatLog .cm {
+  display: grid;
+  grid-template-columns: 7px max-content 1fr;
+  align-items: center;
+  gap: 2px 6px;
+  flex: none;
+}
+#chatLog .cm :is(.cd, .cn, .ct) { margin-right: 0; }
+#chatLog .cm .cx { grid-column: 2 / -1; }
+#chatLog .cm.sys { display: block; }
+#chatQuick {
+  flex: none;
+  padding: 8px 12px;
+  background: #101b2b;
+}
+#chatQuick button { padding: 4px 8px; }
+#chatFoot {
+  flex: none;
+  padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  background: #101b2b;
+}
+#chatIn, #chatSend { min-height: 36px; }
+#chatIn { font-size: 13px; }
+
+.chatBub {
+  bottom: calc(100% + 12px);
+  width: max-content;
+  max-width: min(176px, 44vw);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px 8px 8px 3px;
+  background: #ffdce6;
+  color: #38202c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.chatBub::after {
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 5px);
+  border: 5px solid transparent;
+  border-top-color: #ffdce6;
+  content: "";
+}
+#myBub .chatBub { bottom: 12px; }
+
+@media (min-width: 900px) {
+  html.chat-open body:not(.hud2) :is(#view, #names, #pad, #bar) {
+    right: var(--chat-column-width);
+  }
+  html.chat-open body:not(.hud2) #topR {
+    right: calc(var(--chat-column-width) + 10px);
+  }
+  html.chat-open body:not(.hud2) #toast {
+    left: calc((100% - var(--chat-column-width)) / 2);
+  }
+}
+@media (max-width: 899px) {
+  #chatBox {
+    top: max(45px, env(safe-area-inset-top));
+    bottom: var(--chat-keyboard-inset, 0px);
+    width: min(304px, 74vw);
+    max-height: calc(100% - 45px);
+  }
+  #chatIn { font-size: 16px; }
+}
+
 #vidPanel [hidden] { display: none !important; }
-#biliExternal { text-decoration: none; }
+#biliExternal, #douyuWatch { text-decoration: none; }
+#douyuWatch[hidden] { display: none; }
 #roomVideoSeekRow output { font-variant-numeric: tabular-nums; }
 #vidBtn[hidden] { display: none; }
 #biliScreen { overflow: hidden; }
 #biliScreen[inert] { pointer-events: none; }
+/* Douyu's compact desktop layout can place the live video under a 60px bar.
+   Fill the stage from the area shared by both desktop room layouts. */
+#biliScreen iframe.douyu-compact {
+  position: absolute;
+  top: -108px;
+  left: -110px;
+  width: 640px;
+  height: 430px;
+  transform: scale(1.8);
+  transform-origin: top left;
+}
 /* Bilibili centers the video and places its prompts and toolbar at the frame edges. */
 #biliScreen iframe[data-room-video="vod"] {
   position: absolute;
@@ -185,9 +305,16 @@
 #roomDirectoryList { margin: 0; padding: 0; list-style: none; max-height: min(250px, 36vh); overflow: auto; }
 #roomDirectoryList li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
 #roomDirectoryList li + li { border-top: 1px solid var(--line); }
-#roomDirectoryList .room-code { flex: 1; font-weight: 700; }
+#roomDirectoryList .room-code { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+#roomDirectoryList .room-kind { display: block; color: var(--cy); font-size: 11px; font-weight: 600; }
 #roomDirectoryList .room-count { color: var(--mute); font-variant-numeric: tabular-nums; }
 #roomDirectoryList button:disabled { opacity: 0.55; cursor: default; }
+#roomAdmin { margin-top: 12px; }
+#roomAdmin form, #roomAdminManage { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+#roomAdmin [hidden] { display: none; }
+#roomAdmin form input { min-width: 0; flex: 1; }
+#roomAdminKey { background: #1b1530; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+#roomAdminStatus { margin-top: 8px; }
 </style>
 <link rel="stylesheet" href="./assets/wotagei.css?v=11">
 <link rel="preload" as="script" href="./assets/wotagei-public-poses.js" fetchpriority="low">
@@ -224,10 +351,11 @@
   <div class="grp">
     <button class="b" id="bgmBtn" type="button" aria-expanded="false" aria-controls="bgmPanel">🎵 BGM</button>
     <button class="b" id="vidBtn" type="button" aria-expanded="false" aria-controls="vidPanel">📺 背景動画</button>
+    <a class="b" id="douyuWatch" target="_blank" rel="noopener noreferrer" hidden>斗魚 ↗</a>
     <button class="b" id="cam" type="button">視点 <span id="camName">TPP 背後</span><kbd>C</kbd></button>
     <button class="b" id="setBtn" type="button" aria-expanded="false" aria-controls="panel">設定</button>
     <button class="b" id="roomBtn" type="button" aria-expanded="false" aria-controls="roomPanel">👥 ルーム</button>
-    <button class="b" id="chatBtn" type="button" hidden>💬 <span id="chatBtnLbl">チャット</span><i id="chatBadge" hidden>0</i></button>
+    <button class="b" id="chatBtn" type="button" aria-controls="chatBox" aria-expanded="false" hidden>💬 <span id="chatBtnLbl">チャット</span><i id="chatBadge" hidden>0</i></button>
     <button class="b" id="langBtn" type="button" aria-label="Switch language">日本語</button>
   </div>
   <div class="grp wotagei-tempo">
@@ -243,9 +371,9 @@
 </div>
 
 <div id="names" data-nosnippet><div id="myBub" style="display:none"><span class="chatBub" id="myBubTxt"></span></div></div>
-<div id="chatBox" data-nosnippet>
+<aside id="chatBox" aria-labelledby="chatTitle" data-nosnippet>
   <div class="chHd"><div><b id="chatTitle">💬 ルームチャット</b><span id="chatCnt"></span></div><button id="chatMin" type="button" aria-label="minimize">−</button></div>
-  <div id="chatLog"></div>
+  <div id="chatLog" role="log" aria-labelledby="chatTitle"></div>
   <div id="chatQuick">
     <button type="button" data-q="迷子でもいい！">迷子でもいい！</button>
     <button type="button" data-q="うおおお！">うおおお！</button>
@@ -255,7 +383,7 @@
     <button type="button" data-q="👏👏👏">👏👏👏</button>
   </div>
   <div id="chatFoot"><input id="chatIn" type="text" maxlength="100" placeholder="メッセージ… (Enter で送信)" autocomplete="off" enterkeyhint="send"><button id="chatSend" type="button">送信</button></div>
-</div>
+</aside>
 
 
 
@@ -269,7 +397,7 @@
 <div id="vidPanel" class="sheet" data-nosnippet>
   <div class="tabp on">
     <div class="row" style="gap:6px">
-      <input id="biliIn" type="text" aria-label="Bilibili" placeholder="BV番号・動画・ライブのURL" autocomplete="off" spellcheck="false">
+      <input id="biliIn" type="text" aria-label="Bilibili・斗魚" placeholder="Bilibili・斗魚のURL" autocomplete="off" spellcheck="false">
     </div>
     <div class="row" id="biliTimeRow" hidden>
       <label for="syncTimeIn" id="syncTimeLbl">開始位置</label>
@@ -397,6 +525,28 @@
         <ul id="roomDirectoryList"></ul>
         <p class="hint" id="roomDirectoryStatus" role="status" hidden></p>
       </section>
+      <details id="roomAdmin" hidden>
+        <summary id="roomAdminTitle">管理者</summary>
+        <form id="roomAdminLogin" method="post" autocomplete="off">
+          <div class="row">
+            <input id="roomAdminKey" type="password" maxlength="128" aria-label="管理キー" placeholder="管理キー" required>
+            <button id="roomAdminLoginBtn" class="ghostBtn" type="submit">ログイン</button>
+          </div>
+        </form>
+        <div id="roomAdminManage" hidden>
+          <form id="roomAdminCreate" method="post">
+            <div class="row">
+              <input id="fixedRoomCode" type="text" minlength="4" maxlength="12" pattern="[a-zA-Z0-9]{4,12}" aria-label="ルーム番号" placeholder="ルーム番号" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+              <input id="fixedRoomName" type="text" maxlength="32" aria-label="ルーム名（任意）" placeholder="ルーム名（任意）" autocomplete="off">
+            </div>
+            <div class="row">
+              <button id="fixedRoomCreateBtn" class="tutBtn" type="submit">固定ルームを作る</button>
+              <button id="roomAdminLogout" class="ghostBtn" type="button">ログアウト</button>
+            </div>
+          </form>
+        </div>
+        <p class="hint" id="roomAdminStatus" role="status" hidden></p>
+      </details>
     </div>
     <div class="btns" id="roomJoin" hidden>
       <button id="roomEnter" class="tutBtn" type="button">このルームに入る</button>
@@ -646,7 +796,7 @@
 </div>
 
 <script src="./assets/three.min.js"></script>
-<script src="./assets/room-voice.js?v=fa0f877397e3"></script>
+<script src="./assets/room-voice.js?v=01cab49d803f"></script>
 <script>
 /* One probe so the UI can tell "no relay here" (static Pages) from a real
    connection error. `null` means the probe has not finished yet. */
@@ -1284,7 +1434,7 @@ function updRoomStat(){
   el.textContent="#"+u.code+" · "+occupancy+__T("人");
 }
 function _sendAct(k,data){
-  if(!T||!Be()||!u.joined||u.order.length<=1)return;
+  if(!T||!Be()||!u.joined||(u.order.length<=1&&k!=="msg"))return;
   const payload=Object.assign({f:u.myPid,k},data||null);
   try{
     u.ws.send(JSON.stringify({topic:u.topic,event:"broadcast",payload:{type:"broadcast",event:"act",payload},ref:String(++u.refN)}));
@@ -1296,8 +1446,8 @@ window.__inRoom=()=>!!T;
 window.__toast=(message)=>tt(message);
 window.__myPid=u.myPid;
 window.__roomJoinAt=()=>u.joinedAt;
-const localRelayCapabilities=["action_batch","roster_delta","voice_v1","room_media","circle_v1","circle_v2"];
-const emptyRoomMedia={joined:false,ready:false,supported:false,host:false,host_id:null,song:null,video:null,revision:0};
+const localRelayCapabilities=["action_batch","roster_delta","voice_v1","room_media","douyu_live","circle_v1","circle_v2"];
+const emptyRoomMedia={joined:false,ready:false,supported:false,douyu:false,host:false,host_id:null,song:null,video:null,revision:0};
 let roomMediaState=emptyRoomMedia;
 let roomMediaClock=null;
 const roomMediaRefs=new Set();
@@ -1311,6 +1461,7 @@ window.RoomMedia={
   now(){return roomMediaClock?roomMediaClock.at+performance.now()-roomMediaClock.received:Date.now()},
   set(kind,media){
     if(!roomMediaState.ready||!roomMediaState.host||!u.joined||!Be())return false;
+    if(kind==="video"&&media?.provider==="douyu"&&!roomMediaState.douyu)return false;
     const ref=String(++u.refN);
     try{u.ws.send(JSON.stringify({topic:u.topic,event:"room_media",payload:{kind,media},ref}))}catch{return false}
     roomMediaRefs.add(ref);
@@ -1632,28 +1783,25 @@ function _chatBadgeUpd(){
   b.hidden=_chat.unread<=0;
   b.textContent=_chat.unread>99?"99+":String(_chat.unread);
 }
-function _chatScroll(force){
+function _appendChatLine(line,scrollToEnd=false){
   const log=r("chatLog");if(!log)return;
-  if(force||log.scrollHeight-log.scrollTop-log.clientHeight<48)log.scrollTop=log.scrollHeight;
+  const nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<48;
+  log.appendChild(line);
+  while(log.childNodes.length>80)log.firstChild.remove();
+  if(scrollToEnd||nearEnd)log.scrollTop=log.scrollHeight;
 }
 function _chatSys(txt){
-  const log=r("chatLog");if(!log)return;
   const div=document.createElement("div");div.className="cm sys";div.textContent=txt;
-  log.appendChild(div);
-  while(log.childNodes.length>80)log.firstChild.remove();
-  _chatScroll(!1);
+  _appendChatLine(div);
 }
 function _chatAdd(name,col,txt,isSelf){
-  const log=r("chatLog");if(!log)return;
   const div=document.createElement("div");div.className="cm";
   const dot=document.createElement("i");dot.className="cd";dot.style.background=/^#[0-9a-f]{6}$/i.test(col||"")?col:"#77bbdd";
   const nm=document.createElement("span");nm.className="cn";nm.textContent=String(name||__T("ゲスト")).slice(0,12);
   const tm=document.createElement("span");tm.className="ct";tm.textContent=_chatTime();
   const tx=document.createElement("span");tx.className="cx";tx.textContent=String(txt||"").slice(0,100);
   div.append(dot,nm,tm,tx);
-  log.appendChild(div);
-  while(log.childNodes.length>80)log.firstChild.remove();
-  _chatScroll(isSelf);
+  _appendChatLine(div,isSelf);
   const box=r("chatBox");
   if(!isSelf&&box&&!box.classList.contains("open")){_chat.unread++;_chatBadgeUpd()}
 }
@@ -1675,8 +1823,13 @@ function _chatOpen(on){
   const box=r("chatBox"),btn=r("chatBtn");
   if(!box||!btn)return;
   box.classList.toggle("open",!!on);
+  document.documentElement.classList.toggle("chat-open",!!on);
   btn.classList.toggle("on",!!on);
-  if(on){_chat.unread=0;_chatBadgeUpd();_chatScroll(!0)}
+  btn.setAttribute("aria-expanded",String(!!on));
+  if(on){
+    _chat.unread=0;_chatBadgeUpd();
+    const log=r("chatLog");if(log)log.scrollTop=log.scrollHeight;
+  }
 }
 function _chatReset(){
   const log=r("chatLog");if(log)log.textContent="";
@@ -1701,6 +1854,19 @@ function sendChat(raw){
 }
 (function(){
   const btn=r("chatBtn"),min=r("chatMin"),inp=r("chatIn"),snd=r("chatSend"),qk=r("chatQuick");
+  if(window.ResizeObserver)new ResizeObserver(Ia).observe($);
+  const viewport=window.visualViewport;
+  if(viewport&&inp){
+    const updateKeyboardInset=()=>{
+      const inset=document.activeElement===inp
+        ? Math.max(0,innerHeight-viewport.height-viewport.offsetTop)
+        : 0;
+      r("chatBox").style.setProperty("--chat-keyboard-inset",inset+"px");
+    };
+    viewport.addEventListener("resize",updateKeyboardInset);
+    viewport.addEventListener("scroll",updateKeyboardInset);
+    inp.addEventListener("blur",updateKeyboardInset);
+  }
   btn&&btn.addEventListener("click",()=>{const box=r("chatBox");_chatOpen(!(box&&box.classList.contains("open")))});
   min&&min.addEventListener("click",()=>_chatOpen(!1));
   const doSend=()=>{if(!inp)return;const v=inp.value;inp.value="";sendChat(v);inp.blur()};
@@ -1727,10 +1893,14 @@ function _onWsMsg(raw){
       const response=m.payload.response;
       const maxPlayers=response?.max_players;
       u.maxPlayers=Number.isSafeInteger(maxPlayers)&&maxPlayers>0?maxPlayers:null;
-      T=!0;u.joined=!0;u.tries=0;u.want="";u.joinExisting=false;
+      T=!0;u.joined=!0;u.tries=0;u.want="";u.joinExisting=response?.persistent===true;
       window.mygoWotagei?.useServerCircle?.(response?.capabilities);
       u.roomMediaLag=Math.min(1000,(performance.now()-u.roomJoinSentAt)/2);
-      publishRoomMedia({...roomMediaState,joined:true,ready:false,host:false,supported:response?.capabilities?.includes("room_media")===true});
+      publishRoomMedia({
+        ...roomMediaState,joined:true,ready:false,host:false,
+        supported:response?.capabilities?.includes("room_media")===true,
+        douyu:response?.capabilities?.includes("douyu_live")===true,
+      });
       _updRoomUrl(u.code);
       _trackPresence();
       const ws=u.ws;
@@ -1772,7 +1942,11 @@ function _onWsMsg(raw){
       r("roomPanel").classList.remove("open");
       r("roomBtn").setAttribute("aria-expanded","false");
     }
-    publishRoomMedia({joined:true,ready:true,supported:true,host:host_id===u.myPid,host_id,song,video,revision});
+    publishRoomMedia({...roomMediaState,ready:true,host:host_id===u.myPid,host_id,song,video,revision});
+    return;
+  }
+  if(m.event==="phx_reply"&&m.payload?.response?.reason==="chat_storage_unavailable"){
+    tt(roomDirectoryText("聊天暂时无法保存，消息未发送", "チャットを保存できず、送信できませんでした"));
     return;
   }
   if(m.event==="phx_reply"&&roomMediaRefs.delete(m.ref)){
@@ -1880,7 +2054,8 @@ function _retryRoomConnection(){
 function _openRoomSocket(directEndpoint=null){
   const sameOrigin=new URL("/realtime",location.origin);
   sameOrigin.protocol=location.protocol==="https:"?"wss:":"ws:";
-  const direct=directEndpoint&&directEndpoint.href!==sameOrigin.href;
+  const adminRoute=roomAdminSession.authenticated||roomAdminBusy;
+  const direct=!adminRoute&&directEndpoint&&directEndpoint.href!==sameOrigin.href;
   const endpoint=direct?directEndpoint:sameOrigin;
   let ws;
   try{ws=new WebSocket(endpoint)}catch{
@@ -1926,6 +2101,13 @@ function _openRoomSocket(directEndpoint=null){
   ws.onclose=ev=>{
     if(u.ws!==ws)return;
     if(ev.code===4003){Ke(window.RoomVoice?.kickMessage?.());return}
+    if(ev.code===4410){Ke(roomDirectoryText("这个房间已关闭", "このルームは終了しました"));return}
+    if(ev.code===4411){
+      roomAdminSession={...roomAdminSession,authenticated:false};
+      renderRoomAdmin();
+      Ke(roomDirectoryText("管理员会话已结束", "管理者セッションが終了しました"));
+      return;
+    }
     connectionLost();
   };
 }
@@ -2119,6 +2301,15 @@ const directoryLobby = r("roomOut");
 const directoryList = r("roomDirectoryList");
 const directoryStatus = r("roomDirectoryStatus");
 const roomDirectoryText = (zh,ja) => document.documentElement.lang==="ja" ? ja : zh;
+const adminPanel = r("roomAdmin");
+const adminLogin = r("roomAdminLogin");
+const adminCreate = r("roomAdminCreate");
+const adminKey = r("roomAdminKey");
+const fixedRoomCode = r("fixedRoomCode");
+const fixedRoomName = r("fixedRoomName");
+const ADMIN_SESSION_PATH = "/admin/session";
+let roomAdminSession = {enabled:false,authenticated:false};
+let roomAdminBusy = false;
 let directoryRooms = [];
 let directoryState = "loading";
 let directoryView = "";
@@ -2135,18 +2326,136 @@ const visibleRoomObserver=typeof IntersectionObserver==="function"?new Intersect
   }
 },{root:directoryList}):null;
 
+function renderRoomAdmin(){
+  adminPanel.hidden=!roomAdminSession.enabled;
+  adminLogin.hidden=roomAdminSession.authenticated;
+  r("roomAdminManage").hidden=!roomAdminSession.authenticated;
+  r("roomAdminTitle").textContent=roomDirectoryText("管理员", "管理者");
+  r("roomAdminLoginBtn").textContent=roomDirectoryText("登录", "ログイン");
+  r("roomAdminLogout").textContent=roomDirectoryText("退出管理", "ログアウト");
+  r("fixedRoomCreateBtn").textContent=roomDirectoryText("创建固定房间", "固定ルームを作る");
+  for(const [input, label, ja] of [
+    [adminKey,"管理员密钥","管理キー"],
+    [fixedRoomCode,"房间号（4–12 位）","ルーム番号（4–12文字）"],
+    [fixedRoomName,"房间名（可选）","ルーム名（任意）"],
+  ]){
+    input.placeholder=roomDirectoryText(label,ja);
+    input.setAttribute("aria-label",input.placeholder);
+  }
+  for(const button of adminPanel.querySelectorAll("button"))button.disabled=roomAdminBusy;
+  renderRoomDirectory();
+}
+
+function displayRoomAdminStatus(message){
+  const status=r("roomAdminStatus");
+  status.textContent=message;
+  status.hidden=!message;
+}
+
+async function requestRoomAdmin(path, method="GET", payload){
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),5000);
+  const options={method,mode:"same-origin",redirect:"error",cache:"no-store",signal:controller.signal};
+  if(payload){
+    options.headers={"Content-Type":"application/json"};
+    options.body=JSON.stringify(payload);
+  }
+  try{
+    const response=await fetch(path,options);
+    if(response.ok&&path===ADMIN_SESSION_PATH){
+      const data=await response.json();
+      roomAdminSession={enabled:data.enabled===true,authenticated:data.enabled===true&&data.authenticated===true};
+    }
+    return response;
+  }finally{
+    clearTimeout(timeout);
+  }
+}
+
+async function refreshRoomAdminSession(){
+  if(!window.isSecureContext||!/^https?:$/.test(location.protocol)||roomAdminBusy)return;
+  roomAdminBusy=true;
+  renderRoomAdmin();
+  try{await requestRoomAdmin(ADMIN_SESSION_PATH)}catch{}finally{
+    roomAdminBusy=false;
+    renderRoomAdmin();
+  }
+}
+
+async function changeRoomAdmin(path, method, payload){
+  if(roomAdminBusy||!roomAdminSession.enabled)return false;
+  roomAdminBusy=true;
+  displayRoomAdminStatus("");
+  renderRoomAdmin();
+  let error="";
+  try{
+    const response=await requestRoomAdmin(path,method,payload);
+    if(response.ok)return true;
+    if(response.status===401||response.status===403){
+      roomAdminSession={...roomAdminSession,authenticated:false};
+      error=path===ADMIN_SESSION_PATH
+        ?roomDirectoryText("管理员登录失败", "管理者ログインに失敗しました")
+        :roomDirectoryText("请重新登录管理员", "管理者として再ログインしてください");
+    }else if(response.status===429){
+      error=roomDirectoryText("尝试次数过多，请稍后再试", "しばらく待ってから再試行してください");
+    }else if(response.status===409){
+      error=roomDirectoryText("房间号已被占用", "そのルーム番号は使用中です");
+    }
+  }catch{}finally{
+    roomAdminBusy=false;
+    renderRoomAdmin();
+  }
+  error=error||roomDirectoryText("无法完成操作，请重试", "操作できませんでした。もう一度お試しください");
+  displayRoomAdminStatus(error);
+  if(!adminPanel.open)tt(error);
+  return false;
+}
+
+function refreshRoomDirectoryAfterChange(){
+  directoryRequest?.abort();
+  directoryRequest=null;
+  refreshRoomDirectory();
+}
+
+adminLogin.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(roomAdminBusy)return;
+  const key=adminKey.value;
+  adminKey.value="";
+  if(await changeRoomAdmin(ADMIN_SESSION_PATH,"POST",{key}))fixedRoomCode.focus();
+  else adminKey.focus();
+});
+r("roomAdminLogout").addEventListener("click",async()=>{
+  if(await changeRoomAdmin(ADMIN_SESSION_PATH,"DELETE"))adminKey.focus();
+});
+adminCreate.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const code=fixedRoomCode.value.trim().toLowerCase();
+  const name=fixedRoomName.value.trim();
+  if(!roomAdminSession.authenticated||!await changeRoomAdmin("/admin/rooms","POST",{code,name}))return;
+  adminCreate.reset();
+  displayRoomAdminStatus(roomDirectoryText("固定房间已创建", "固定ルームを作成しました"));
+  refreshRoomDirectoryAfterChange();
+});
+
 function renderRoomDirectory(){
-  const snapshot=JSON.stringify([document.documentElement.lang,directoryState,directoryRooms]);
+  const snapshot=JSON.stringify([document.documentElement.lang,directoryState,directoryRooms,roomAdminSession.authenticated,roomAdminBusy]);
   if(snapshot===directoryView)return;
   directoryView=snapshot;
-  const focusedCode=directoryList.contains(document.activeElement)?document.activeElement.dataset.roomCode:null;
+  const focused=directoryList.contains(document.activeElement)?document.activeElement.dataset:null;
   const fragment=document.createDocumentFragment();
   let restoreFocus=null;
   for(const room of directoryRooms){
     const item=document.createElement("li");
     const code=document.createElement("span");
     code.className="room-code";
-    code.textContent="#"+room.code;
+    code.textContent=room.persistent&&room.name?room.name:"#"+room.code;
+    if(room.persistent){
+      const kind=document.createElement("span");
+      kind.className="room-kind";
+      kind.textContent=roomDirectoryText("固定房间", "固定ルーム")+(room.name?" · #"+room.code:"");
+      code.append(kind);
+    }
     const count=document.createElement("span");
     count.className="room-count";
     count.textContent=room.players+"/"+room.max_players;
@@ -2157,8 +2466,19 @@ function renderRoomDirectory(){
     join.disabled=room.players>=room.max_players;
     join.textContent=join.disabled?roomDirectoryText("已满","満員"):roomDirectoryText("加入","参加");
     join.setAttribute("aria-label",join.textContent+" #"+room.code);
-    if(room.code===focusedCode&&!join.disabled)restoreFocus=join;
+    if(room.code===focused?.roomCode&&!join.disabled)restoreFocus=join;
     item.append(code,count,join);
+    if(roomAdminSession.authenticated){
+      const close=document.createElement("button");
+      close.type="button";
+      close.className="ghostBtn";
+      close.dataset.closeRoom=room.code;
+      close.disabled=roomAdminBusy;
+      close.textContent=roomDirectoryText("关闭", "閉じる");
+      close.setAttribute("aria-label",roomDirectoryText("关闭房间", "ルームを閉じる")+" #"+room.code);
+      if(room.code===focused?.closeRoom&&!close.disabled)restoreFocus=close;
+      item.append(close);
+    }
     fragment.append(item);
   }
   visibleRoomObserver?.disconnect();
@@ -2193,7 +2513,8 @@ async function refreshRoomDirectory(){
     const {rooms}=await response.json();
     if(directoryRequest!==controller)return;
     directoryRooms=rooms.filter(room=>room&&typeof room.code==="string"&&/^[a-z0-9]{4,12}$/.test(room.code)&&
-      Number.isSafeInteger(room.players)&&room.players>0&&Number.isSafeInteger(room.max_players)&&room.max_players>0);
+      Number.isSafeInteger(room.players)&&room.players>=(room.persistent===true?0:1)&&
+      Number.isSafeInteger(room.max_players)&&room.max_players>0);
     directoryState=directoryRooms.length?"ready":"empty";
     renderRoomDirectory();
     for(const code of visibleNativeRooms)window.RoomNativeVideo?.prepare(code);
@@ -2229,16 +2550,29 @@ const roomDirectoryObserver=new MutationObserver(updateRoomDirectoryPolling);
 roomDirectoryObserver.observe(directoryPanel,{attributes:true,attributeFilter:["class"]});
 roomDirectoryObserver.observe(directoryLobby,{attributes:true,attributeFilter:["hidden"]});
 document.addEventListener("visibilitychange",updateRoomDirectoryPolling);
-window.addEventListener("langchange",renderRoomDirectory);
-directoryList.addEventListener("click",event=>{
+window.addEventListener("langchange",renderRoomAdmin);
+directoryList.addEventListener("click",async event=>{
+  const close=event.target.closest("button[data-close-room]");
+  if(close&&!close.disabled&&roomAdminSession.authenticated){
+    const code=close.dataset.closeRoom;
+    if(!confirm(roomDirectoryText(`关闭房间 #${code}？房间内的玩家也会退出。`,
+      `ルーム #${code} を終了しますか？参加者は退出します。`)))return;
+    if(await changeRoomAdmin("/admin/rooms/"+code,"DELETE")){
+      displayRoomAdminStatus(roomDirectoryText("房间已关闭", "ルームを終了しました"));
+      refreshRoomDirectoryAfterChange();
+    }
+    return;
+  }
   const button=event.target.closest("button[data-room-code]");
   if(button&&!button.disabled&&!T&&!u.ws)wn(button.dataset.roomCode,true);
 });
+refreshRoomAdminSession();
 
 r("roomBtn").addEventListener("click",()=>{
   const open=r("roomPanel").classList.toggle("open");
   r("roomBtn").setAttribute("aria-expanded",open);
   if(open){
+    if(!T&&!u.ws)refreshRoomAdminSession();
     r("panel").classList.remove("open");r("setBtn").setAttribute("aria-expanded","false");
     r("bgmPanel")&&r("bgmPanel").classList.remove("open");r("bgmBtn")&&r("bgmBtn").setAttribute("aria-expanded","false");
     r("vidPanel")&&r("vidPanel").classList.remove("open");r("vidBtn")&&r("vidBtn").setAttribute("aria-expanded","false");
@@ -2259,7 +2593,7 @@ r("roomJoinCodeBtn")&&r("roomJoinCodeBtn").addEventListener("click",()=>{
 });
 r("roomCodeIn")&&r("roomCodeIn").addEventListener("keydown",ev=>{if(ev.key==="Enter"){ev.preventDefault();wn((r("roomCodeIn").value||"").trim())}});
 r("roomCodeIn")?.addEventListener("change",ev=>window.RoomNativeVideo?.prepare(ev.target.value.trim().toLowerCase()));
-r("roomEnter").addEventListener("click",()=>{u.want&&!u.ws&&wn(u.want)});
+r("roomEnter").addEventListener("click",()=>{u.want&&!u.ws&&wn(u.want,true)});
 r("roomCancel").addEventListener("click",()=>Ke(""));
 r("roomLeave").addEventListener("click",()=>Ke(__T("ルームを退出しました")));
 r("roomCopy").addEventListener("click",async()=>{
@@ -3273,7 +3607,7 @@ function Ui(t,e,a){
         seekTime = $("roomVideoSeekTime"), seekEnd = $("roomVideoSeekEnd"),
         syncCatchRow = $("syncCatchRow"),
         syncCatchBtn = $("syncCatchBtn"), captureControls = $("biliCaptureControls"),
-        external = $("biliExternal"), vidTip = $("vidTip"), liveStatus = $("biliLiveStatus"),
+        external = $("biliExternal"), douyuWatch = $("douyuWatch"), vidTip = $("vidTip"), liveStatus = $("biliLiveStatus"),
         actRow = $("biliActRow"), closeBtn = $("biliClose"),
         stageEl = $("biliStage"), camEl = $("biliCam"), scrEl = $("biliScreen");
 
@@ -3282,6 +3616,8 @@ function Ui(t,e,a){
   let mode = ""; // "bili" | "capture"
   const room = window.RoomMedia;
   const liveOrigin = "https://www.bilibili.com";
+  const douyuOrigin = "https://www.douyu.com";
+  const douyuHosts = new Set(["www.douyu.com", "m.douyu.com", "douyu.com"]);
   const words = (zh,ja) => document.documentElement.lang==="ja" ? ja : zh;
   const liveRoomId = value => /^[1-9]\d{0,11}$/.test(value || "");
   // Bilibili redirects these Singapore Major rooms to two aliases of the same page.
@@ -3343,7 +3679,7 @@ function Ui(t,e,a){
     } catch {}
   }
 
-  function parseBili(raw) {
+  function parseVideoSource(raw) {
     const s = (raw || "").trim();
     const bv = value => /^BV[0-9A-Za-z]{10}$/i.test(value||"") ? "BV"+value.slice(2) : null;
     const standalone = s.match(/^(BV[0-9A-Za-z]{10})(?:\?.*)?$/i);
@@ -3351,6 +3687,16 @@ function Ui(t,e,a){
     try { url = new URL(standalone ? "https://www.bilibili.com/video/"+s : /^https?:\/\//i.test(s) ? s : "https://"+s); }
     catch { return null; }
     if (!/^https?:$/.test(url.protocol)||url.username||url.password||url.port) return null;
+    if(douyuHosts.has(url.hostname)){
+      const direct=url.pathname.match(/^\/(?:room\/share\/)?([1-9]\d{0,11})\/?$/)?.[1];
+      if(direct)return {type:"live",provider:"douyu",room_id:direct};
+      const ids=url.searchParams.getAll("rid");
+      if(url.pathname.startsWith("/topic/")&&ids.length===1&&liveRoomId(ids[0])){
+        return {type:"live",provider:"douyu",room_id:ids[0]};
+      }
+      const alias=url.pathname.match(/^\/([A-Za-z][A-Za-z0-9_-]{0,39})\/?$/)?.[1];
+      return alias?{type:"live",provider:"douyu",publicId:alias}:null;
+    }
     if (url.hostname === "live.bilibili.com") {
       const id = url.pathname.match(/^\/(?:blanc\/)?([1-9]\d{0,11})\/?$/)?.[1];
       return id ? {type:"live",publicId:id} : null;
@@ -3370,17 +3716,19 @@ function Ui(t,e,a){
     return {type:"vod",bv:id,p,sec:parseSec(url.searchParams.get("t")),dm:false};
   }
 
-  async function resolveLiveRoom(publicId, controller) {
+  async function resolveLiveRoom({provider,publicId}, controller) {
     if (location.protocol !== "file:") {
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const response = await fetch("/bilibili/live/" + publicId, {signal:controller.signal});
+        const path=provider==="douyu"?"/douyu/live/":"/bilibili/live/";
+        const response = await fetch(path + encodeURIComponent(publicId), {signal:controller.signal});
         if (response.ok) {
           const {room_id} = await response.json();
           if (typeof room_id === "string" && liveRoomId(room_id)) return room_id;
         }
       } catch {} finally { clearTimeout(timeout); }
     }
+    if(provider==="douyu")return null;
     return eventLiveRooms[publicId] ?? publicId;
   }
 
@@ -3390,14 +3738,17 @@ function Ui(t,e,a){
   }
 
   function sourceUrl(media) {
-    if (media.type==="live") return "https://live.bilibili.com/"+media.room_id;
+    if (media.type==="live") {
+      const origin=media.provider==="douyu"?douyuOrigin:"https://live.bilibili.com";
+      return origin+"/"+media.room_id;
+    }
     return "https://www.bilibili.com/video/"+media.bv+(media.p>1?"?p="+media.p:"");
   }
 
   function updUI() {
     const state=room.state;
     const canSet=!state.joined||state.host;
-    const selected=parseBili(inp.value);
+    const selected=parseVideoSource(inp.value);
     const live=selected?.type==="live";
     const canReplay=state.joined&&state.host&&nativeStage?.key===nativeKey(selected)&&nativeStage.video.ended;
     if(!canSet)hideVideoPanel();
@@ -3407,7 +3758,7 @@ function Ui(t,e,a){
     vidBtn.textContent = openingPlayer ? words("📺 正在打开视频", "📺 動画を開いています") :
       active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
     vidBtn.classList.toggle("playing", active);
-    inp.placeholder=words("BV 号、B 站视频或直播链接","BV番号・動画・ライブのURL");
+    inp.placeholder=words("B 站视频、直播或斗鱼直播链接","Bilibili・斗魚のURL");
     inp.disabled=!canSet;
     timeRow.hidden=!state.joined||!canSet||live;
     $("syncTimeLbl").textContent=words("播放起点","開始位置");
@@ -3426,9 +3777,15 @@ function Ui(t,e,a){
       words("同步当前进度","現在位置に同期");
     external.hidden=!currentMedia;
     if(currentMedia)external.href=sourceUrl(currentMedia);
-    external.textContent=words("在 B 站打开","Bilibiliで開く");
+    const douyu=currentMedia?.provider==="douyu";
+    external.textContent=douyu?words("在斗鱼打开","斗魚で開く"):words("在 B 站打开","Bilibiliで開く");
+    douyuWatch.hidden=canSet||!douyu;
+    if(douyuWatch.hidden)douyuWatch.removeAttribute("href");
+    else douyuWatch.href=sourceUrl(currentMedia);
+    douyuWatch.textContent=words("斗鱼 ↗","斗魚 ↗");
+    douyuWatch.setAttribute("aria-label",words("在斗鱼打开直播","斗魚でライブを開く"));
     if(currentFrame?.dataset.roomVideo){
-      const canActivateLive=canSet&&currentMedia?.type==="live"&&(liveNotice==="muted"||liveNotice==="blocked");
+      const canActivateLive=canSet&&currentMedia?.type==="live"&&(douyu||liveNotice==="muted"||liveNotice==="blocked");
       currentFrame.style.pointerEvents=canActivateLive?"auto":"none";
     }
     liveStatus.hidden=liveNotice!=="offline";
@@ -3840,25 +4197,38 @@ function Ui(t,e,a){
     releaseNative(previousNative);
     stopCaptureOnly();
     const live=media.type==="live";
+    const douyu=live&&media.provider==="douyu";
     const sharedVod=shared&&!live;
     const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||
       (/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
     const legacyMobileVod=sharedVod&&appleMobile;
-    const mobileVod=legacyMobileVod||(sharedVod&&/Android/.test(navigator.userAgent));
+    const android=/Android/.test(navigator.userAgent);
+    const mobileVod=legacyMobileVod||(sharedVod&&android);
+    const mobileDouyu=douyu&&(appleMobile||android);
     let player="https://player.bilibili.com/player.html";
-    if(live)player=liveOrigin+"/blackboard/live/live-activity-player.html";
+    if(douyu){
+      player=mobileDouyu?"https://m.douyu.com/"+media.room_id:sourceUrl(media)+"#js-player-video-first";
+    }else if(live)player=liveOrigin+"/blackboard/live/live-activity-player.html";
     // Bilibili's redirected player can leave the screen blank in iOS WebKit.
     else if(legacyMobileVod)player=liveOrigin+"/blackboard/html5mobileplayer.html";
     const src=new URL(player);
-    const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:shared&&!room.state.host?0:1,danmaku:0,entrance:0,recommend:0} :
-      {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
-       danmaku:0,autoplay:mobileVod?"true":shared?1:0,muted:0};
-    // This player treats the presence of muted, including muted=0, as a mute request.
-    if(legacyMobileVod)delete params.muted;
-    src.search=new URLSearchParams(params);
+    if(!douyu){
+      const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:shared&&!room.state.host?0:1,danmaku:0,entrance:0,recommend:0} :
+        {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
+         danmaku:0,autoplay:mobileVod?"true":shared?1:0,muted:0};
+      // This player treats the presence of muted, including muted=0, as a mute request.
+      if(legacyMobileVod)delete params.muted;
+      src.search=new URLSearchParams(params);
+    }
     const ifr = document.createElement("iframe");
     ifr.src = src.href;
-    ifr.title=live?words("B 站直播","Bilibili ライブ"):words("B 站视频","Bilibili 動画");
+    ifr.title=douyu?words("斗鱼直播","斗魚ライブ"):
+      live?words("B 站直播","Bilibili ライブ"):words("B 站视频","Bilibili 動画");
+    if(douyu){
+      ifr.dataset.provider="douyu";
+      ifr.classList.toggle("douyu-compact",!mobileDouyu);
+      ifr.setAttribute("sandbox","allow-scripts allow-same-origin");
+    }
     ifr.setAttribute("scrolling", "no");
     ifr.setAttribute("frameborder", "no");
     // The Bilibili mobile player redirects from player.bilibili.com to www.bilibili.com.
@@ -3991,10 +4361,14 @@ function Ui(t,e,a){
   async function requestVideo() {
     const state=room.state;
     if((state.joined&&!state.host)||liveLookup)return;
-    let media=parseBili(inp.value);
+    let media=parseVideoSource(inp.value);
     if(!media){
-      showToast(words("请输入 BV 号、B 站视频或直播链接","BV番号、動画またはライブのURLを入力してください"));
+      showToast(words("请输入 B 站视频、直播或斗鱼直播链接","Bilibiliの動画・ライブ、または斗魚のライブURLを入力してください"));
       inp.focus();
+      return;
+    }
+    if(media.provider==="douyu"&&state.joined&&!state.douyu){
+      showToast(words("当前联机服务器还不支持斗鱼直播","現在のルームサーバーは斗魚に対応していません"));
       return;
     }
     if(media.publicId){
@@ -4002,11 +4376,16 @@ function Ui(t,e,a){
       const lookup={controller,joined:state.joined,hostId:state.host_id};
       liveLookup=lookup;
       updUI();
-      const roomId=await resolveLiveRoom(media.publicId,controller);
+      const roomId=await resolveLiveRoom(media,controller);
       if(liveLookup!==lookup)return;
       liveLookup=null;
       updUI();
-      media={type:"live",room_id:roomId};
+      if(!roomId){
+        showToast(words("未找到斗鱼房间，请试试带房间号的链接","斗魚ルームが見つかりません。ルーム番号付きのURLをお試しください"));
+        return;
+      }
+      const {publicId,...resolved}=media;
+      media={...resolved,room_id:roomId};
     }
     if(media.type==="vod"&&state.joined){
       const start=syncTimeIn.value.trim();
@@ -4086,6 +4465,7 @@ function Ui(t,e,a){
   window.addEventListener("roommediachange",event=>syncVideo(event.detail));
   window.addEventListener("message",event=>{
     if(event.origin!==liveOrigin||event.source!==currentFrame?.contentWindow||currentMedia?.type!=="live"||
+       currentMedia.provider==="douyu"||
        typeof event.data!=="string"||!event.data.startsWith("playerOperation-"))return;
     let message;
     try{message=JSON.parse(event.data.slice("playerOperation-".length))}catch{return}

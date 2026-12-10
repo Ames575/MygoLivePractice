@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>服务器管理 · MyGO!!!!! Live Practice</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <div class="console">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>MyGO!!!!!<small>Live Practice</small></span>
+      </div>
+      <div class="sidebar-menu" id="header-actions" hidden>
+        <nav aria-label="服务器管理">
+          <a href="#overview"><span class="nav-icon overview-icon" aria-hidden="true"></span>服务器总览</a>
+          <a href="#room-panel"><span class="nav-icon rooms-icon" aria-hidden="true"></span>房间管理</a>
+        </nav>
+        <button class="button logout" id="logout" type="button">退出登录</button>
+      </div>
+    </aside>
+
+    <main class="page">
+      <section class="panel login" id="login-panel" aria-labelledby="login-heading">
+        <h1 id="login-heading">服务器登录</h1>
+        <form id="login-form" method="post" action="/api/session">
+          <label for="password">管理员密码</label>
+          <input type="password" id="password" autocomplete="current-password" maxlength="128" required disabled>
+          <button class="button primary" id="login" type="submit" disabled>登录</button>
+        </form>
+        <button class="button retry" id="retry-logout" type="button" hidden>重试退出</button>
+        <p class="notice" id="login-notice" role="status" hidden></p>
+      </section>
+
+      <div id="dashboard" hidden>
+        <section class="overview" id="overview" aria-labelledby="overview-heading">
+          <header class="page-header">
+            <h1 id="overview-heading">服务器总览</h1>
+            <time id="last-updated"></time>
+          </header>
+          <p class="notice panel snapshot-notice" id="snapshot-notice" role="status" hidden></p>
+          <div class="metrics" aria-label="服务器负载">
+            <article class="panel metric cpu-metric">
+              <h2>CPU</h2>
+              <p class="metric-value" id="cpu">—</p>
+              <p class="metric-detail" id="load"></p>
+            </article>
+            <article class="panel metric memory-metric">
+              <h2>内存</h2>
+              <p class="metric-value" id="memory">—</p>
+              <progress id="memory-progress" aria-label="内存使用率" max="1" hidden></progress>
+              <p class="metric-detail" id="memory-detail"></p>
+            </article>
+            <article class="panel metric disk-metric">
+              <h2>磁盘</h2>
+              <p class="metric-value" id="disk">—</p>
+              <progress id="disk-progress" aria-label="磁盘使用率" max="1" hidden></progress>
+              <p class="metric-detail" id="disk-detail"></p>
+            </article>
+            <article class="panel metric uptime-metric">
+              <h2>服务运行时间</h2>
+              <p class="metric-value" id="uptime">—</p>
+              <p class="metric-detail" id="rss"></p>
+            </article>
+          </div>
+
+          <section class="panel connection-panel" aria-labelledby="connection-heading">
+            <header class="section-heading">
+              <h2 id="connection-heading">连接概况</h2>
+              <span class="readout-label">登录快照</span>
+            </header>
+            <dl class="connections">
+              <div><dt>联机连接</dt><dd id="game-connections">—</dd></div>
+              <div><dt>语音连接</dt><dd id="voice-connections">—</dd></div>
+              <div><dt>等待握手</dt><dd id="pending-connections">—</dd></div>
+            </dl>
+          </section>
+        </section>
+
+        <section class="panel room-panel" id="room-panel" aria-labelledby="room-heading">
+          <header class="section-heading room-heading">
+            <h2 id="room-heading" tabindex="-1">房间管理</h2>
+            <p id="room-summary"></p>
+          </header>
+          <p class="room-action-notice" id="room-action-notice" role="status" hidden></p>
+          <p class="empty" id="room-empty" role="status">正在读取房间…</p>
+          <table id="rooms" hidden>
+            <thead><tr><th scope="col">房间</th><th scope="col">人数</th><th scope="col">在线成员</th></tr></thead>
+            <tbody id="room-list"></tbody>
+          </table>
+        </section>
+      </div>
+    </main>
+    <dialog class="panel action-dialog" id="room-action-dialog" aria-labelledby="room-action-title">
+      <div class="action-heading">
+        <h2 id="room-action-title"></h2>
+        <button class="button compact" id="dismiss-member-action" type="button" aria-label="关闭">×</button>
+      </div>
+      <div id="room-close-controls" hidden>
+        <p class="close-warning" id="close-warning">关闭后，当前成员将被移出房间。</p>
+        <div class="dialog-buttons">
+          <button class="button" id="cancel-room-close" type="button" autofocus>取消</button>
+          <button class="button danger" id="confirm-close" type="button" data-action="close">确认关闭</button>
+        </div>
+      </div>
+      <div class="dialog-buttons member-actions" id="member-actions" hidden>
+        <button class="button" id="member-chat-action" type="button" data-action="mute">禁言</button>
+        <button class="button" id="member-mic-action" type="button" data-action="mic_off">强制关麦</button>
+        <button class="button danger" type="button" data-action="kick">踢出</button>
+      </div>
+      <div id="room-history" hidden>
+        <ol class="chat-history" id="history-messages" tabindex="0" aria-label="消息列表" hidden></ol>
+        <div class="dialog-buttons history-actions">
+          <button class="button compact" id="earlier-history" type="button" aria-disabled="true">更早</button>
+          <button class="button compact" id="refresh-history" type="button">刷新</button>
+        </div>
+      </div>
+      <p class="notice action-notice" id="action-notice" role="status" hidden></p>
+    </dialog>
+  </div>
+</body>
+</html>

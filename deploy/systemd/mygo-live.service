@@ -9,6 +9,11 @@ WorkingDirectory=/opt/mygo-live/current
 ExecStart=/opt/mygo-live/current/.venv/bin/python -m server.app --host 127.0.0.1 --port 18743
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONUNBUFFERED=1
+StateDirectory=mygo-live
+StateDirectoryMode=0700
+Environment=MYGO_FIXED_ROOMS_FILE=/var/lib/mygo-live/fixed-rooms.json
+EnvironmentFile=-/etc/mygo-live/admin.env
+EnvironmentFile=-/etc/mygo-live/dashboard.env
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=15s

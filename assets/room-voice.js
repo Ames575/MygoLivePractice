@@ -168,7 +168,7 @@
   let ignored = new Set();
 
   const label = key => COPY[document.documentElement.lang === "ja" ? "ja" : "zh"][key];
-  const isHost = () => !!session && session.hostId === session.pid;
+  const canManageRoom = () => !!session && (session.admin || session.hostId === session.pid);
   const restriction = pid => session?.restrictions?.[pid];
   const micLocked = () => !!session && restriction(session.pid)?.mic_locked === true;
   const textMuted = () => !!session && restriction(session.pid)?.muted === true;
@@ -259,9 +259,9 @@
     const ui = buildView();
     if (!ui) return;
     ui.strip.hidden = !session;
-    const voiceAllowed = !!session?.hostId;
+    const voiceAllowed = !!session?.restrictions;
     ui.mic.hidden = ui.sound.hidden = ui.people.hidden = !voiceAllowed;
-    ui.manage.hidden = !isHost();
+    ui.manage.hidden = !canManageRoom();
     renderToggle(ui.mic, "mic", !!session?.mic);
     renderToggle(ui.sound, "sound", !!session?.listening);
     ui.people.textContent = label("people");
@@ -279,11 +279,11 @@
     for (const control of document.querySelectorAll("#chatIn, #chatSend, #chatQuick button")) {
       control.disabled = textMuted();
     }
-    if (ui.dialog.open && (!session || (ui.mode === "manage" && !isHost()))) ui.dialog.close();
+    if (ui.dialog.open && (!session || (ui.mode === "manage" && !canManageRoom()))) ui.dialog.close();
   }
 
   function openDialog(mode, opener) {
-    if (!session || (mode === "manage" && !isHost())) return;
+    if (!session || (mode === "manage" && !canManageRoom())) return;
     view.mode = mode;
     view.opener = opener;
     view.confirmKick = null;
@@ -376,7 +376,7 @@
   }
 
   function moderate(pid, action) {
-    if (!isHost()) return;
+    if (!canManageRoom()) return;
     const ref = session.send("moderate", { pid, action });
     session.moderationFailed = ref == null;
     if (ref != null) session.moderationRefs.add(String(ref));
@@ -401,7 +401,7 @@
     previousRoom = topic;
     if (typeof ticket !== "string" || !ticket) return;
     session = {
-      topic, pid, url: socket.url, ticket, send, onKick, hostId: null, restrictions: null,
+      topic, pid, url: socket.url, ticket, send, onKick, hostId: null, admin: false, restrictions: null,
       players: [], moderationRefs: new Set(), playback: new Map(),
       socket: null, connection: null, ready: false, context: null, mixer: null,
       stream: null, source: null, worklet: null, moduleReady: null,
@@ -452,6 +452,7 @@
     }
     if (message.event === "room_moderation") {
       session.hostId = message.payload?.host_id;
+      session.admin = message.payload?.admin === true;
       session.restrictions = message.payload?.members;
       if (micLocked() && (session.mic || session.micPending)) {
         stopMic(session);
