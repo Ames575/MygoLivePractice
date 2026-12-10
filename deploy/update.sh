@@ -7,6 +7,8 @@ python=${MYGO_LIVE_PYTHON:-/usr/bin/python3}
 service=${MYGO_LIVE_SERVICE:-mygo-live.service}
 live_port=${MYGO_LIVE_PORT:-18743}
 stage_port=${MYGO_LIVE_STAGE_PORT:-18744}
+dashboard_url=${MYGO_LIVE_DASHBOARD_CHECK_URL:-}
+dashboard_connect_to=${MYGO_LIVE_DASHBOARD_CONNECT_TO:-}
 upstream=Ames575/MygoLivePractice
 
 die() {
@@ -23,6 +25,20 @@ root=$(realpath -m -- "$root")
 id "$account" >/dev/null || die 'The service account does not exist'
 (( $(id -u "$account") != 0 )) || die 'The service account must be unprivileged'
 group=$(id -gn "$account")
+
+if [[ -n "$dashboard_url" ]]; then
+    dashboard_url=${dashboard_url%/}
+    "$python" -I - "$dashboard_url" <<'PY' || die 'Invalid dashboard check URL: use an HTTPS origin'
+import sys
+from urllib.parse import urlsplit
+
+value = sys.argv[1]
+url = urlsplit(value)
+assert url.scheme == "https" and url.hostname and url.username is None and url.password is None
+assert not url.path and "?" not in value and "#" not in value and not any(c.isspace() for c in value)
+assert url.port is None or 0 < url.port <= 65535
+PY
+fi
 
 releases="$root/releases"
 current="$root/current"
@@ -46,6 +62,117 @@ candidate=
 incomplete=
 switch_tmp=
 rollback=0
+
+preserve_direct_wss() {
+    [[ -n "$previous" ]] || return 0
+    "$python" -I - "$previous/index.html" "$release/index.html" <<'PY'
+import os
+import re
+import sys
+import tempfile
+from html import escape
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+class DirectWssMeta(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.entries = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "meta":
+            return
+        names = [value for name, value in attrs if name == "name"]
+        if "mygo-direct-wss" not in names:
+            return
+        values = [value for name, value in attrs if name == "content"]
+        if len(names) != 1 or len(values) != 1 or values[0] is None:
+            raise SystemExit("mygo-live: invalid direct WSS meta tag")
+        self.entries.append((self.get_starttag_text(), values[0]))
+
+
+def read_meta(document):
+    parser = DirectWssMeta()
+    parser.feed(document)
+    parser.close()
+    if len(parser.entries) > 1:
+        raise SystemExit("mygo-live: duplicate direct WSS meta tags")
+    return parser.entries[0] if parser.entries else (None, "")
+
+
+def check_wss(value):
+    try:
+        url = urlsplit(value)
+        if (url.scheme == "wss" and url.hostname and url.username is None and url.password is None
+                and "#" not in value and "\\" not in value and not any(ord(c) < 33 for c in value)
+                and (url.port is None or 0 < url.port <= 65535)):
+            return
+    except ValueError:
+        pass
+    raise SystemExit("mygo-live: invalid direct WSS address")
+
+
+previous, candidate = map(Path, sys.argv[1:])
+if any(path.is_symlink() or not path.is_file() for path in (previous, candidate)):
+    raise SystemExit("mygo-live: expected regular release index files")
+_, deployed_url = read_meta(previous.read_text(encoding="utf-8"))
+if not deployed_url.strip():
+    sys.exit(0)
+check_wss(deployed_url)
+document = candidate.read_text(encoding="utf-8")
+tag, upstream_url = read_meta(document)
+if upstream_url.strip():
+    check_wss(upstream_url)
+    sys.exit(0)
+if tag is None or document.count(tag) != 1:
+    raise SystemExit("mygo-live: candidate cannot inherit configured direct WSS")
+
+# Match entire attributes so quoted content in another attribute is skipped.
+attributes = r"""\s+([^\s"'/=<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?"""
+for match in re.finditer(attributes, tag):
+    if match.group(1).lower() == "content":
+        start, end = match.span(2 if match.group(2) is not None else 3)
+        if start >= 0:
+            break
+else:
+    raise SystemExit("mygo-live: candidate direct WSS content must be quoted")
+replacement = tag[:start] + escape(deployed_url, quote=True) + tag[end:]
+index_info = candidate.stat()
+with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=candidate.parent, delete=False) as updated:
+    temp_path = Path(updated.name)
+    try:
+        updated.write(document.replace(tag, replacement, 1))
+        updated.flush()
+        os.fchown(updated.fileno(), index_info.st_uid, index_info.st_gid)
+        os.fchmod(updated.fileno(), index_info.st_mode & 0o777)
+        os.replace(temp_path, candidate)
+    finally:
+        temp_path.unlink(missing_ok=True)
+PY
+}
+
+check_dashboard() {
+    [[ -n "$dashboard_url" ]] || return 0
+    local endpoint code
+    local probe=(curl --disable --noproxy '*' --silent --show-error --max-time 3)
+    if [[ -n "$dashboard_connect_to" ]]; then
+        probe+=(--connect-to "$dashboard_connect_to")
+    fi
+    "${probe[@]}" --fail "$dashboard_url/api/session" |
+        "$python" -I -c '
+import json
+import sys
+
+status = json.load(sys.stdin)
+assert status.get("enabled") is True and status.get("authenticated") is False
+' || return 1
+    for endpoint in status metrics; do
+        code=$("${probe[@]}" --output /dev/null --write-out '%{http_code}' "$dashboard_url/api/$endpoint") || return 1
+        [[ "$code" == 401 ]] || return 1
+    done
+}
 
 wait_for_health() {
     local port=$1 pid=${2:-} reply attempt
@@ -153,12 +280,17 @@ if [[ ! -d "$release" || -L "$release" || ! -f "$release/.ready" || ! -O "$relea
     )
 fi
 
+preserve_direct_wss
+stage_app=("${as_app[@]}")
+if [[ -n "${MYGO_MAX_ROOM_PLAYERS:-}" ]]; then
+    stage_app+=("MYGO_MAX_ROOM_PLAYERS=$MYGO_MAX_ROOM_PLAYERS")
+fi
 if ( : <"/dev/tcp/127.0.0.1/$stage_port" ) 2>/dev/null; then
     die 'The staging port is already in use'
 fi
 (
     cd "$release"
-    exec "${as_app[@]}" .venv/bin/python -m server.app --host 127.0.0.1 --port "$stage_port"
+    exec "${stage_app[@]}" .venv/bin/python -m server.app --host 127.0.0.1 --port "$stage_port"
 ) &
 candidate=$!
 wait_for_health "$stage_port" "$candidate" || die 'The staged server failed its health check'
@@ -172,10 +304,31 @@ if [[ -n "$incomplete" ]]; then
     incomplete=
 fi
 
+if [[ "${MYGO_LIVE_DEFER_ACTIVE_ROOMS:-0}" == 1 ]]; then
+    players=$(
+        curl --disable --noproxy '*' --fail --silent --show-error --max-time 3 "http://127.0.0.1:$live_port/rooms" |
+            "$python" -I -c '
+import json
+import sys
+
+rooms = json.load(sys.stdin)["rooms"]
+assert isinstance(rooms, list)
+counts = [room["players"] for room in rooms]
+assert all(type(count) is int and count >= 0 for count in counts)
+print(sum(counts))
+'
+    ) || die 'Unable to verify active room occupancy'
+    if [[ "$players" != 0 ]]; then
+        printf 'mygo-live: deferring %s while %s players are online\n' "$revision" "$players"
+        exit 0
+    fi
+fi
+
 rollback=1
 switch_release "$release"
 systemctl restart "$service"
 wait_for_health "$live_port" && systemctl is-active --quiet "$service" || die 'The activated server failed its health check'
+check_dashboard || die 'The activated dashboard failed HTTPS or session endpoint validation'
 rollback=0
 if [[ "$(readlink -f -- "$current")" == "$release" ]]; then
     prune_old_releases
