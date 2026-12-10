@@ -170,6 +170,17 @@
 #vidBtn[hidden] { display: none; }
 #biliScreen { overflow: hidden; }
 #biliScreen[inert] { pointer-events: none; }
+/* Douyu's compact desktop layout can place the live video under a 60px bar.
+   Fill the stage from the area shared by both desktop room layouts. */
+#biliScreen iframe.douyu-compact {
+  position: absolute;
+  top: -108px;
+  left: -110px;
+  width: 640px;
+  height: 430px;
+  transform: scale(1.8);
+  transform-origin: top left;
+}
 /* Bilibili centers the video and places its prompts and toolbar at the frame edges. */
 #biliScreen iframe[data-room-video="vod"] {
   position: absolute;
@@ -4066,9 +4077,10 @@ function Ui(t,e,a){
     const legacyMobileVod=sharedVod&&appleMobile;
     const android=/Android/.test(navigator.userAgent);
     const mobileVod=legacyMobileVod||(sharedVod&&android);
+    const mobileDouyu=douyu&&(appleMobile||android);
     let player="https://player.bilibili.com/player.html";
     if(douyu){
-      player=(appleMobile||android)?"https://m.douyu.com/"+media.room_id:sourceUrl(media)+"#js-player-video-first";
+      player=mobileDouyu?"https://m.douyu.com/"+media.room_id:sourceUrl(media)+"#js-player-video-first";
     }else if(live)player=liveOrigin+"/blackboard/live/live-activity-player.html";
     // Bilibili's redirected player can leave the screen blank in iOS WebKit.
     else if(legacyMobileVod)player=liveOrigin+"/blackboard/html5mobileplayer.html";
@@ -4087,6 +4099,7 @@ function Ui(t,e,a){
       live?words("B 站直播","Bilibili ライブ"):words("B 站视频","Bilibili 動画");
     if(douyu){
       ifr.dataset.provider="douyu";
+      ifr.classList.toggle("douyu-compact",!mobileDouyu);
       ifr.setAttribute("sandbox","allow-scripts allow-same-origin");
     }
     ifr.setAttribute("scrolling", "no");
