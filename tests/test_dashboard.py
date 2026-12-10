@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -52,12 +52,36 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsInstance(snapshot["updated_at"], int)
             self.assertIn("server", snapshot)
             self.assertEqual(snapshot["rooms"], self.relay.dashboard_snapshot.return_value["rooms"])
+            self.assertEqual(snapshot["connections"], self.relay.dashboard_snapshot.return_value["connections"])
         self.relay.dashboard_snapshot.assert_called_once_with()
 
         async with self.client.delete("/api/session", headers=headers) as response:
             self.assertEqual(response.status, 200)
         async with self.client.get("/api/status", headers=headers) as response:
             self.assertEqual(response.status, 401)
+
+    async def test_metrics_require_session_and_do_not_sample_rooms(self):
+        server = {"cpu_count": 2, "load_average": [0.1, 0.2, 0.3]}
+        with patch("server.dashboard.ServerMetrics.snapshot", return_value=server) as snapshot:
+            async with self.client.get("/api/metrics") as response:
+                self.assertEqual(response.status, 401)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+            snapshot.assert_not_called()
+
+            headers = {"Origin": self.origin}
+            async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
+                self.assertEqual(response.status, 200)
+                headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
+
+            async with self.client.get("/api/metrics", headers=headers) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                payload = await response.json()
+                self.assertEqual(set(payload), {"updated_at", "server"})
+                self.assertIsInstance(payload["updated_at"], int)
+                self.assertEqual(payload["server"], server)
+            snapshot.assert_called_once_with()
+            self.relay.dashboard_snapshot.assert_not_called()
 
     async def test_rejects_ip_aliases_origin_mismatch_and_wrong_password(self):
         async with self.client.get("/api/session", headers={"Host": "other.test"}) as response:
@@ -143,6 +167,72 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.delete(circle_path, headers=headers) as response:
             self.assertEqual(response.status, 409)
         self.relay.dashboard_stop_circle.assert_called_once_with("room1", "round1")
+
+    async def test_room_actions_check_the_optional_generation_before_touching_a_reused_code(self):
+        headers = {"Origin": self.origin}
+        async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
+
+        selected = "a" * 32
+        current = "b" * 32
+        code_path = "/api/rooms/room1"
+        operations = (
+            ("DELETE", code_path, {}),
+            ("POST", code_path + "/moderation", {"json": {"pid": "guest", "action": "kick"}}),
+            ("GET", code_path + "/chat", {}),
+            ("DELETE", code_path + "/circle/round1", {}),
+        )
+        for generation, expected in ((current, 412), (None, 404)):
+            self.relay.dashboard_generation.return_value = generation
+            for method, path, options in operations:
+                with self.subTest(path=path, expected=expected):
+                    async with self.client.request(
+                        method, path, headers={**headers, "If-Match": f'"{selected}"'}, **options,
+                    ) as response:
+                        self.assertEqual(response.status, expected)
+        self.close_room.assert_not_awaited()
+        self.relay.admin_moderate.assert_not_called()
+        self.relay.dashboard_chat.assert_not_called()
+        self.relay.dashboard_stop_circle.assert_not_called()
+
+        async with self.client.get(code_path + "/chat", headers={**headers, "If-Match": current}) as response:
+            self.assertEqual(response.status, 400)
+
+        self.relay.dashboard_generation.return_value = current
+        self.relay.admin_moderate.return_value = None
+        self.relay.dashboard_chat.return_value = {"messages": [], "before": None}
+        self.relay.dashboard_stop_circle.return_value = None
+        for method, path, options in operations:
+            with self.subTest(path=path):
+                async with self.client.request(
+                    method, path, headers={**headers, "If-Match": f'"{current}"'}, **options,
+                ) as response:
+                    self.assertEqual(response.status, 200 if method == "GET" else 204)
+        self.close_room.assert_awaited_once_with("room1")
+        self.relay.admin_moderate.assert_called_once_with("room1", {"pid": "guest", "action": "kick"})
+        self.relay.dashboard_chat.assert_awaited_once_with("room1", None)
+        self.relay.dashboard_stop_circle.assert_called_once_with("room1", "round1")
+
+    async def test_history_rechecks_generation_after_waiting_for_database(self):
+        headers = {"Origin": self.origin}
+        async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
+
+        original = "a" * 32
+        self.relay.dashboard_generation.return_value = original
+
+        async def reassign_room(_code, _before):
+            self.relay.dashboard_generation.return_value = "b" * 32
+            return {"messages": [{"name": "Guest", "text": "Previous room", "at": 123}], "before": None}
+
+        self.relay.dashboard_chat.side_effect = reassign_room
+        async with self.client.get(
+            "/api/rooms/room1/chat", headers={**headers, "If-Match": f'"{original}"'},
+        ) as response:
+            self.assertEqual(response.status, 412)
+            self.assertNotIn("Previous room", await response.text())
 
     async def test_transport_is_tls_by_default_and_forwarded_proto_is_ignored(self):
         dashboard = create_dashboard_app(self.relay, PASSWORD, "127.0.0.1", close_room=self.close_room)

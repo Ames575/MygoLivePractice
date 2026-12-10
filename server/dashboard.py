@@ -16,6 +16,7 @@ from .metrics import ServerMetrics
 UI_ROOT = Path(__file__).resolve().with_name("dashboard_ui")
 DASHBOARD_COOKIE = "__Host-mygo-dashboard"
 _HISTORY_CURSOR = re.compile(r"[1-9][0-9]{0,18}")
+_ROOM_GENERATION = re.compile(r'"([a-f0-9]{32})"')
 _AUTHORITY = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[0-9.]+)(?::([0-9]{1,5}))?")
 _HEADERS = {
     "Cache-Control": "no-store",
@@ -104,17 +105,35 @@ def create_dashboard_app(
         if not admin.is_admin(request):
             raise web.HTTPUnauthorized()
 
+    def require_current_room(request, code):
+        values = request.headers.getall("If-Match", [])
+        if not values:
+            return
+        match = _ROOM_GENERATION.fullmatch(values[0]) if len(values) == 1 else None
+        if match is None:
+            raise web.HTTPBadRequest()
+        current = relay.dashboard_generation(code)
+        if current is None:
+            raise web.HTTPNotFound()
+        if current != match[1]:
+            raise web.HTTPPreconditionFailed()
+
+    def metrics_payload():
+        return {"updated_at": time.time_ns() // 1_000_000, "server": metrics.snapshot()}
+
     async def status(request):
         require_session(request)
-        return web.json_response({
-            **relay.dashboard_snapshot(),
-            "updated_at": time.time_ns() // 1_000_000,
-            "server": metrics.snapshot(),
-        })
+        return web.json_response({**relay.dashboard_snapshot(), **metrics_payload()})
+
+    async def server_metrics(request):
+        require_session(request)
+        return web.json_response(metrics_payload())
 
     async def delete_room(request):
         require_session(request)
-        await close_room(request.match_info["code"])
+        code = request.match_info["code"]
+        require_current_room(request, code)
+        await close_room(code)
         return web.Response(status=204)
 
     async def moderate_room(request):
@@ -131,6 +150,7 @@ def create_dashboard_app(
         if not isinstance(payload, dict):
             raise web.HTTPBadRequest()
         require_session(request)
+        require_current_room(request, code)
         reason = relay.admin_moderate(code, payload)
         if reason in ("room_missing", "player_missing"):
             raise web.HTTPNotFound()
@@ -142,6 +162,7 @@ def create_dashboard_app(
 
     async def room_chat(request):
         require_session(request)
+        code = request.match_info["code"]
         cursors = request.query.getall("before", [])
         before = None
         if cursors:
@@ -150,18 +171,22 @@ def create_dashboard_app(
             before = int(cursors[0])
             if before > 2**63 - 1:
                 raise web.HTTPBadRequest()
+        require_current_room(request, code)
         try:
-            page = await relay.dashboard_chat(request.match_info["code"], before)
+            page = await relay.dashboard_chat(code, before)
         except sqlite3.Error:
             raise web.HTTPServiceUnavailable() from None
         require_session(request)
+        require_current_room(request, code)
         if page is None:
             raise web.HTTPNotFound()
         return web.json_response(page)
 
     async def stop_circle(request):
         require_session(request)
-        reason = relay.dashboard_stop_circle(request.match_info["code"], request.match_info["circle_id"])
+        code = request.match_info["code"]
+        require_current_room(request, code)
+        reason = relay.dashboard_stop_circle(code, request.match_info["circle_id"])
         if reason == "room_missing":
             raise web.HTTPNotFound()
         if reason == "stale_circle":
@@ -177,6 +202,7 @@ def create_dashboard_app(
     app.router.add_post("/api/session", admin.login)
     app.router.add_delete("/api/session", admin.logout)
     app.router.add_get("/api/status", status, allow_head=False)
+    app.router.add_get("/api/metrics", server_metrics, allow_head=False)
     app.router.add_delete("/api/rooms/{code}", delete_room)
     app.router.add_post("/api/rooms/{code}/moderation", moderate_room)
     app.router.add_get("/api/rooms/{code}/chat", room_chat, allow_head=False)

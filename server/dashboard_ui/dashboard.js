@@ -32,7 +32,8 @@ const refreshDelay = 5000;
 
 let authenticated = false;
 let sessionBusy = false;
-let snapshotRequest = null;
+let initialSnapshotLoaded = false;
+let pollRequest = null;
 let refreshTimer = null;
 let rooms = [];
 let roomSignature = null;
@@ -56,6 +57,7 @@ const actionErrors = {
   403: "请求来源校验失败。",
   404: "房间或成员已不存在。",
   409: "当前无法管理该成员。",
+  412: "房间已重开，请重新打开面板。",
   503: "服务暂不可用，请稍后重试。",
 };
 
@@ -187,12 +189,15 @@ function renderRooms(nextRooms) {
   if (focusedKey) focusRoomControl(focusedKey);
 }
 
-function renderSnapshot({ updated_at, rooms, connections, server }) {
+function renderRoomSnapshot({ rooms, connections }) {
   renderRooms(rooms);
   renderActionDialog();
   element("game-connections").textContent = `${numeric(connections.game)} / ${numeric(connections.max_game)}`;
   element("voice-connections").textContent = numeric(connections.voice);
   element("pending-connections").textContent = numeric(connections.pending);
+}
+
+function renderMetrics({ updated_at, server }) {
   element("cpu").textContent = Number.isFinite(server.cpu_percent) ? `${numeric(server.cpu_percent)}%` : "—";
   const cores = Number.isFinite(server.cpu_count) ? `${numeric(server.cpu_count)} 核` : "";
   const load = Array.isArray(server.load_average)
@@ -229,17 +234,19 @@ function clearSnapshot() {
   notice(roomActionNotice, "");
 }
 
-function stopPolling() {
+function stopPolling(abortRequest = true) {
   if (refreshTimer !== null) window.clearTimeout(refreshTimer);
   refreshTimer = null;
-  const request = snapshotRequest;
-  snapshotRequest = null;
+  if (!abortRequest) return;
+  const request = pollRequest;
+  pollRequest = null;
   request?.abort();
 }
 
 function setAuthenticated(value) {
   stopPolling();
   authenticated = value;
+  initialSnapshotLoaded = false;
   actionRequest?.abort();
   actionRequest = null;
   actionTarget = null;
@@ -257,6 +264,10 @@ function setAuthenticated(value) {
 
 function request(path, options = {}) {
   return fetch(path, { mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error", ...options });
+}
+
+function roomRequestHeaders(generation) {
+  return generation ? { "If-Match": '"' + generation + '"' } : {};
 }
 
 function expireSession() {
@@ -291,7 +302,7 @@ function renderActionDialog() {
   dismissMemberAction.hidden = isConfirmation;
   dismissMemberAction.disabled = Boolean(actionRequest);
   if (isHistory) {
-    if (stale || !room) closeRoomHistory();
+    if (stale || !room) closeRoomHistory(stale || undefined);
     return;
   }
 
@@ -308,7 +319,7 @@ function renderActionDialog() {
     button.disabled = Boolean(unavailable);
     button.setAttribute("aria-disabled", String(Boolean(actionRequest)));
   }
-  if (unavailable && !actionRequest) showActionNotice(isCircle ? "圈已解散或发生变化。" : actionErrors[404]);
+  if (unavailable && !actionRequest) showActionNotice(stale || (isCircle ? "圈已解散或发生变化。" : actionErrors[404]));
 }
 
 function updateHistoryControls() {
@@ -329,10 +340,10 @@ function clearHistory() {
   updateHistoryControls();
 }
 
-function closeRoomHistory() {
-  actionTarget.stale = true;
+function closeRoomHistory(message = "房间已关闭。") {
+  actionTarget.stale = message;
   clearHistory();
-  showActionNotice("房间已关闭。");
+  showActionNotice(message);
 }
 
 function renderHistory(messages, changingPage) {
@@ -369,14 +380,17 @@ async function refreshHistory(before = null) {
   updateHistoryControls();
   showActionNotice("正在读取聊天记录…");
   try {
-    const response = await request(`/api/rooms/${code}/chat${query}`, { signal: controller.signal });
+    const response = await request(`/api/rooms/${code}/chat${query}`, {
+      headers: roomRequestHeaders(actionTarget.generation),
+      signal: controller.signal,
+    });
     if (historyRequest !== controller) return;
     if (response.status === 401) {
       expireSession();
       return;
     }
-    if (response.status === 404) {
-      closeRoomHistory();
+    if (response.status === 404 || response.status === 412) {
+      closeRoomHistory(response.status === 412 ? actionErrors[412] : undefined);
       return;
     }
     if (!response.ok) {
@@ -421,7 +435,7 @@ function applyRoomAction(action, room, player, circleId) {
 
 async function runRoomAction(action) {
   if (!authenticated || !actionTarget || actionRequest) return;
-  const { code, pid, key, circleId } = actionTarget;
+  const { code, pid, key, circleId, generation } = actionTarget;
   const roomPath = `/api/rooms/${encodeURIComponent(code)}`;
   const path = pid ? `${roomPath}/moderation` : circleId ? `${roomPath}/circle/${encodeURIComponent(circleId)}` : roomPath;
   const controller = new AbortController();
@@ -429,24 +443,29 @@ async function runRoomAction(action) {
   actionRequest = controller;
   renderActionDialog();
   showActionNotice("正在执行…");
-  let updateRooms = false;
   try {
-    const response = await request(path, pid ? {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pid, action }),
+    const options = {
+      method: pid ? "POST" : "DELETE",
+      headers: roomRequestHeaders(generation),
       signal: controller.signal,
-    } : { method: "DELETE", signal: controller.signal });
+    };
+    if (pid) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify({ pid, action });
+    }
+    const response = await request(path, options);
     if (actionRequest !== controller) return;
     if (response.status === 401) {
       expireSession();
       return;
     }
-    const stale = response.status === 404 || Boolean(circleId && response.status === 409);
-    updateRooms = response.status === 204 || stale;
     if (response.status !== 204) {
-      actionTarget.stale = stale;
-      showActionNotice(actionErrors[response.status] || "操作失败，请重试。");
+      if (response.status === 404 || response.status === 412) {
+        actionTarget.stale = actionErrors[response.status];
+      } else if (circleId && response.status === 409) {
+        actionTarget.stale = "圈已解散或发生变化。";
+      }
+      showActionNotice(actionTarget.stale || actionErrors[response.status] || "操作失败，请重试。");
       return;
     }
     if (action === "close" || action === "close_circle" || action === "kick") {
@@ -462,17 +481,12 @@ async function runRoomAction(action) {
   } catch {
     if (actionRequest === controller) {
       showActionNotice("操作结果未确认。");
-      updateRooms = true;
     }
   } finally {
     window.clearTimeout(timeout);
     if (actionRequest === controller) {
       actionRequest = null;
       renderActionDialog();
-      if (updateRooms) {
-        stopPolling();
-        refresh();
-      }
     }
   }
 }
@@ -485,7 +499,7 @@ roomList.addEventListener("click", event => {
   const player = pid ? room?.players.find(entry => entry.pid === pid) : null;
   if (!room || (pid && !player) || (circleId && room.circle?.id !== circleId)) return;
   const name = pid ? player.name || "访客" : room.circle?.name || "";
-  actionTarget = { code, pid, key, name, circleId, type };
+  actionTarget = { code, pid, key, name, circleId, type, generation: room.generation };
   notice(roomActionNotice, "");
   showActionNotice("");
   renderActionDialog();
@@ -515,31 +529,34 @@ historyEarlier.addEventListener("click", () => {
 historyRefresh.addEventListener("click", () => refreshHistory());
 
 async function refresh() {
-  if (!authenticated || document.hidden || snapshotRequest) return;
+  if (!authenticated || document.hidden || pollRequest) return;
   if (refreshTimer !== null) window.clearTimeout(refreshTimer);
   refreshTimer = null;
   const controller = new AbortController();
-  snapshotRequest = controller;
+  pollRequest = controller;
   const timeout = window.setTimeout(() => controller.abort(), 8000);
+  const initial = !initialSnapshotLoaded;
   try {
-    const response = await request("/api/status", { signal: controller.signal });
-    if (snapshotRequest !== controller) return;
+    const response = await request(initial ? "/api/status" : "/api/metrics", { signal: controller.signal });
+    if (pollRequest !== controller) return;
     if (response.status === 401 || response.status === 403) {
       expireSession();
       return;
     }
-    if (!response.ok) throw new Error("Snapshot unavailable");
+    if (!response.ok) throw new Error("Dashboard data unavailable");
     const data = await response.json();
-    if (snapshotRequest !== controller) return;
-    renderSnapshot(data);
+    if (pollRequest !== controller) return;
+    if (initial) renderRoomSnapshot(data);
+    renderMetrics(data);
+    initialSnapshotLoaded = true;
     notice(snapshotNotice, "");
   } catch {
-    if (snapshotRequest === controller) notice(snapshotNotice, "更新失败，将自动重试。");
+    if (pollRequest === controller) notice(snapshotNotice, "更新失败，将自动重试。");
   } finally {
     window.clearTimeout(timeout);
-    if (snapshotRequest === controller) {
-      snapshotRequest = null;
-      refreshTimer = window.setTimeout(refresh, refreshDelay);
+    if (pollRequest === controller) {
+      pollRequest = null;
+      if (!document.hidden) refreshTimer = window.setTimeout(refresh, refreshDelay);
     }
   }
 }
@@ -619,7 +636,7 @@ async function logout() {
 element("logout").addEventListener("click", logout);
 retryLogout.addEventListener("click", logout);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stopPolling();
+  if (document.hidden) stopPolling(initialSnapshotLoaded);
   else refresh();
 });
 

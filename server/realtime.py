@@ -419,6 +419,7 @@ class RoomRelay:
             circle = room.circle.round
             rooms.append({
                 "code": topic.removeprefix(TOPIC_PREFIX),
+                "generation": room.chat_key,
                 "name": room.fixed_name or "",
                 "persistent": room.fixed_name is not None,
                 "max_players": self._max_room_players,
@@ -438,6 +439,10 @@ class RoomRelay:
                 "max_game": MAX_CONNECTIONS,
             },
         }
+
+    def dashboard_generation(self, code: str) -> str | None:
+        room = self._rooms.get(f"{TOPIC_PREFIX}{code}")
+        return room.chat_key if room is not None and not room.closing else None
 
     def room_exists(self, code: str) -> bool:
         return f"{TOPIC_PREFIX}{code}" in self._rooms

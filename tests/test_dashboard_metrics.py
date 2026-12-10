@@ -79,7 +79,16 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
             await client.ws_connect("/realtime", headers={"Origin": origin})
             self.assertIsNone(relay.admin_moderate("game1", {"pid": "pid1", "action": "mic_off"}))
             self.assertIsNone(relay.admin_moderate("game1", {"pid": "pid2", "action": "mute"}))
-            self.assertEqual(relay.dashboard_snapshot(), {
+            snapshot = relay.dashboard_snapshot()
+            generations = {}
+            for room in snapshot["rooms"]:
+                code = room["code"]
+                generation = room.pop("generation")
+                self.assertRegex(generation, r"^[a-f0-9]{32}$")
+                self.assertEqual(generation, relay.dashboard_generation(code))
+                generations[code] = generation
+            self.assertEqual(len(set(generations.values())), len(generations))
+            self.assertEqual(snapshot, {
                 "rooms": [
                     {"code": "empty", "name": "Empty", "persistent": True, "max_players": 12,
                      "players": [], "circle": None},
@@ -95,6 +104,10 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
                 ],
                 "connections": {"game": 4, "voice": 0, "pending": 1, "max_game": MAX_CONNECTIONS},
             })
+            self.assertTrue(await relay.close_room("empty"))
+            self.assertIsNone(relay.dashboard_generation("empty"))
+            relay.open_fixed_room("empty", "Reopened")
+            self.assertNotEqual(relay.dashboard_generation("empty"), generations["empty"])
 
     async def test_chat_pages_retain_all_messages_and_stop_only_the_current_circle(self):
         store = ChatStore(None, ())
