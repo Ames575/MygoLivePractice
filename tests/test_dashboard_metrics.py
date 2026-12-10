@@ -149,6 +149,10 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
             history = oldest["messages"] + latest["messages"]
             self.assertEqual([line["text"] for line in history], [f"Message {n}" for n in range(106)])
             self.assertTrue(all(line["name"] == "Host" and isinstance(line["at"], int) for line in history))
+            global_page = await relay.dashboard_global_chat()
+            self.assertEqual(global_page["messages"], [
+                {**message, "room_code": "game1", "archived": False} for message in latest["messages"]
+            ])
             self.assertIsNone(await relay.dashboard_chat("game2"))
             self.assertEqual(relay.dashboard_snapshot()["rooms"][0]["circle"], {
                 "id": "round-one", "name": "Test circle", "participants": 1,
@@ -161,3 +165,8 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(relay.dashboard_snapshot()["rooms"][0]["circle"])
             self.assertTrue(await relay.close_room("game1"))
             self.assertIsNone(await relay.dashboard_chat("game1"))
+            archived_page = await relay.dashboard_global_chat(global_page["before"])
+            self.assertEqual(archived_page, {
+                "messages": [{**message, "room_code": "game1", "archived": True} for message in oldest["messages"]],
+                "before": None,
+            })

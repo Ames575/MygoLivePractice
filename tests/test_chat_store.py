@@ -42,6 +42,34 @@ class ChatStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(oldest["before"])
         self.assertEqual(await store.page("missing"), {"messages": [], "before": None})
 
+    async def test_global_pages_include_active_and_archived_history_across_reused_room_codes(self):
+        store = self.open_store()
+        expected = []
+        for index in range(205):
+            if index == 150:
+                await store.archive("old-generation")
+            if index % 2 == 0:
+                room_key = "old-generation" if index < 150 else "new-generation"
+                code = "reuse"
+            else:
+                room_key = "another-room"
+                code = "other"
+            text = f"消息 {index}"
+            await store.append(room_key, code, False, "甲", text, index)
+            expected.append({
+                "name": "甲", "text": text, "at": index, "room_code": code, "archived": room_key == "old-generation",
+            })
+
+        latest = await store.global_page()
+        self.assertEqual(latest["messages"], expected[105:])
+        self.assertIsInstance(latest["before"], int)
+        await store.append("new-generation", "reuse", False, "甲", "分页期间的新消息", 205)
+        older = await store.global_page(latest["before"])
+        self.assertEqual(older["messages"], expected[5:105])
+        oldest = await store.global_page(older["before"])
+        self.assertEqual(oldest, {"messages": expected[:5], "before": None})
+        self.assertEqual(await store.global_page(1), {"messages": [], "before": None})
+
     async def test_startup_archives_ended_generations_and_preserves_configured_fixed_room(self):
         self.path.touch(mode=0o644)
         store = self.open_store(self.path, fixed={"keep", "remove"})

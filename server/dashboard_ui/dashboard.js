@@ -10,6 +10,12 @@ const roomEmpty = element("room-empty");
 const roomList = element("room-list");
 const roomTable = element("rooms");
 const roomActionNotice = element("room-action-notice");
+const allChat = element("all-chat");
+const allChatFeed = element("all-chat-feed");
+const allChatList = element("all-chat-list");
+const allChatNotice = element("all-chat-notice");
+const allChatEarlier = element("all-chat-earlier");
+const allChatReload = element("all-chat-refresh");
 const actionDialog = element("room-action-dialog");
 const actionNotice = element("action-notice");
 const dismissMemberAction = element("dismiss-member-action");
@@ -28,6 +34,10 @@ const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-dig
 const messageClock = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
 });
+const archiveClock = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  second: "2-digit", hourCycle: "h23",
+});
 const refreshDelay = 5000;
 
 let authenticated = false;
@@ -42,6 +52,9 @@ let actionRequest = null;
 let historyRequest = null;
 let historyBefore = null;
 let historyOnLatest = true;
+let allChatRequest = null;
+let allChatBefore = null;
+let allChatOnLatest = true;
 
 const actionDone = {
   close: "房间已关闭。",
@@ -256,6 +269,7 @@ function setAuthenticated(value) {
   element("header-actions").hidden = !value;
   element("login-panel").hidden = value;
   clearSnapshot();
+  syncDashboardView();
   if (value) {
     notice(loginNotice, "");
     refresh();
@@ -415,6 +429,102 @@ async function refreshHistory(before = null) {
   }
 }
 
+function updateAllChatControls() {
+  allChatEarlier.disabled = Boolean(allChatRequest) || allChatBefore === null;
+  allChatReload.disabled = Boolean(allChatRequest);
+  allChatReload.textContent = allChatOnLatest ? "刷新" : "最新";
+}
+
+function clearAllChat() {
+  const request = allChatRequest;
+  allChatRequest = null;
+  request?.abort();
+  allChatList.replaceChildren();
+  allChatFeed.hidden = true;
+  allChatBefore = null;
+  allChatOnLatest = true;
+  notice(allChatNotice, "");
+  updateAllChatControls();
+}
+
+function renderAllChat(messages) {
+  const fragment = document.createDocumentFragment();
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const { name, text, at, room_code: roomCode, archived } = messages[index];
+    const row = document.createElement("tr");
+    row.setAttribute("role", "row");
+    const date = new Date(at);
+    const timeCell = makeText("td", "", "all-chat-date");
+    if (Number.isFinite(date.valueOf())) {
+      const time = makeText("time", archiveClock.format(date));
+      time.dateTime = date.toISOString();
+      timeCell.append(time);
+    }
+    const roomCell = document.createElement("td");
+    roomCell.append(makeText("span", "#" + roomCode, "all-chat-code"));
+    if (archived) roomCell.append(makeText("small", "已关闭", "all-chat-archived"));
+    row.append(timeCell, roomCell, makeText("td", name || "访客", "all-chat-author"),
+      makeText("td", text, "all-chat-text"));
+    for (const cell of row.cells) cell.setAttribute("role", "cell");
+    fragment.append(row);
+  }
+  allChatList.replaceChildren(fragment);
+  allChatFeed.hidden = messages.length === 0;
+  allChatFeed.scrollTop = 0;
+  notice(allChatNotice, messages.length ? "" : "暂无对话记录。");
+}
+
+async function refreshAllChat(before = null) {
+  if (!authenticated || allChat.hidden || allChatRequest) return;
+  const controller = new AbortController();
+  allChatRequest = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  const query = before === null ? "" : `?before=${before}`;
+  updateAllChatControls();
+  notice(allChatNotice, "正在读取对话记录…");
+  try {
+    const response = await request("/api/chat" + query, { signal: controller.signal });
+    if (allChatRequest !== controller) return;
+    if (response.status === 401 || response.status === 403) {
+      expireSession();
+      return;
+    }
+    if (!response.ok) throw new Error("Chat history unavailable");
+    const { messages, before: nextBefore } = await response.json();
+    if (allChatRequest !== controller) return;
+    if (!Array.isArray(messages)) throw new Error("Invalid chat history");
+    allChatBefore = Number.isSafeInteger(nextBefore) && nextBefore > 0 ? nextBefore : null;
+    allChatOnLatest = before === null;
+    renderAllChat(messages);
+  } catch {
+    if (allChatRequest === controller) notice(allChatNotice, "对话记录读取失败，请重试。");
+  } finally {
+    window.clearTimeout(timeout);
+    if (allChatRequest === controller) {
+      allChatRequest = null;
+      updateAllChatControls();
+    }
+  }
+}
+
+function syncDashboardView() {
+  const hashes = ["#room-panel", "#all-chat"];
+  const view = hashes.includes(location.hash) ? location.hash : "#overview";
+  for (const link of document.querySelectorAll("#header-actions nav a")) {
+    if (link.hash === view) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+  const show = authenticated && view === "#all-chat";
+  const wasHidden = allChat.hidden;
+  allChat.hidden = !show;
+  if (!show) {
+    clearAllChat();
+  } else if (wasHidden) {
+    allChat.scrollIntoView({ block: "start" });
+    refreshAllChat();
+  }
+}
+
 function applyRoomAction(action, room, player, circleId) {
   if (!room) return;
   if (action === "close") {
@@ -527,6 +637,11 @@ historyEarlier.addEventListener("click", () => {
   if (historyBefore !== null) refreshHistory(historyBefore);
 });
 historyRefresh.addEventListener("click", () => refreshHistory());
+allChatEarlier.addEventListener("click", () => {
+  if (allChatBefore !== null) refreshAllChat(allChatBefore);
+});
+allChatReload.addEventListener("click", () => refreshAllChat());
+window.addEventListener("hashchange", syncDashboardView);
 
 async function refresh() {
   if (!authenticated || document.hidden || pollRequest) return;

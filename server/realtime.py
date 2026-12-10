@@ -491,6 +491,11 @@ class RoomRelay:
         page = await self._chat_store.page(room.chat_key, before)
         return page if self._rooms.get(topic) is room and not room.closing else None
 
+    async def dashboard_global_chat(self, before: int | None = None) -> dict:
+        if self._chat_store is None:
+            return {"messages": [], "before": None}
+        return await self._chat_store.global_page(before)
+
     def dashboard_stop_circle(self, code: str, circle_id: str) -> str | None:
         topic = f"{TOPIC_PREFIX}{code}"
         room = self._rooms.get(topic)

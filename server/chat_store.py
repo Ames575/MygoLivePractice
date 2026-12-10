@@ -134,17 +134,37 @@ class ChatStore:
     async def page(self, room_key: str, before: int | None = None) -> dict:
         return await self._submit(self._page, room_key, before)
 
-    def _page(self, room_key: str, before: int | None) -> dict:
-        query = "SELECT id, name, text, at FROM chat_messages WHERE room_key = ?"
-        params = (room_key,)
+    async def global_page(self, before: int | None = None) -> dict:
+        return await self._submit(self._page, None, before)
+
+    def _page(self, room_key: str | None, before: int | None) -> dict:
+        if room_key is None:
+            query = """
+                SELECT m.id, m.name, m.text, m.at, r.code AS room_code, r.archived
+                FROM chat_messages AS m JOIN chat_rooms AS r ON r.room_key = m.room_key
+            """
+            cursor_filter = " WHERE m.id < ?"
+            params = ()
+        else:
+            query = "SELECT id, name, text, at FROM chat_messages WHERE room_key = ?"
+            cursor_filter = " AND id < ?"
+            params = (room_key,)
         if before is not None:
-            query += " AND id < ?"
+            query += cursor_filter
             params += (before,)
-        rows = self._connection.execute(query + " ORDER BY id DESC LIMIT ?", (*params, PAGE_SIZE + 1)).fetchall()
+        cursor = self._connection.cursor()
+        cursor.row_factory = sqlite3.Row
+        rows = cursor.execute(query + " ORDER BY id DESC LIMIT ?", (*params, PAGE_SIZE + 1)).fetchall()
         visible = rows[:PAGE_SIZE]
+        messages = []
+        for row in reversed(visible):
+            message = {"name": row["name"], "text": row["text"], "at": row["at"]}
+            if room_key is None:
+                message.update(room_code=row["room_code"], archived=bool(row["archived"]))
+            messages.append(message)
         return {
-            "messages": [{"name": name, "text": text, "at": at} for _, name, text, at in reversed(visible)],
-            "before": visible[-1][0] if len(rows) > PAGE_SIZE else None,
+            "messages": messages,
+            "before": visible[-1]["id"] if len(rows) > PAGE_SIZE else None,
         }
 
     async def archive(self, room_key: str) -> None:

@@ -160,17 +160,31 @@ def create_dashboard_app(
             raise web.HTTPBadRequest()
         return web.Response(status=204)
 
+    def history_cursor(request) -> int | None:
+        cursors = request.query.getall("before", [])
+        if not cursors:
+            return None
+        if len(cursors) != 1 or not _HISTORY_CURSOR.fullmatch(cursors[0]):
+            raise web.HTTPBadRequest()
+        before = int(cursors[0])
+        if before > 2**63 - 1:
+            raise web.HTTPBadRequest()
+        return before
+
+    async def global_chat(request):
+        require_session(request)
+        before = history_cursor(request)
+        try:
+            page = await relay.dashboard_global_chat(before)
+        except sqlite3.Error:
+            raise web.HTTPServiceUnavailable() from None
+        require_session(request)
+        return web.json_response(page)
+
     async def room_chat(request):
         require_session(request)
         code = request.match_info["code"]
-        cursors = request.query.getall("before", [])
-        before = None
-        if cursors:
-            if len(cursors) != 1 or not _HISTORY_CURSOR.fullmatch(cursors[0]):
-                raise web.HTTPBadRequest()
-            before = int(cursors[0])
-            if before > 2**63 - 1:
-                raise web.HTTPBadRequest()
+        before = history_cursor(request)
         require_current_room(request, code)
         try:
             page = await relay.dashboard_chat(code, before)
@@ -203,6 +217,7 @@ def create_dashboard_app(
     app.router.add_delete("/api/session", admin.logout)
     app.router.add_get("/api/status", status, allow_head=False)
     app.router.add_get("/api/metrics", server_metrics, allow_head=False)
+    app.router.add_get("/api/chat", global_chat, allow_head=False)
     app.router.add_delete("/api/rooms/{code}", delete_room)
     app.router.add_post("/api/rooms/{code}/moderation", moderate_room)
     app.router.add_get("/api/rooms/{code}/chat", room_chat, allow_head=False)

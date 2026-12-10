@@ -13,6 +13,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.relay = Mock()
         self.relay.dashboard_chat = AsyncMock()
+        self.relay.dashboard_global_chat = AsyncMock()
         self.close_room = AsyncMock()
         self.relay.dashboard_snapshot.return_value = {
             "rooms": [{"code": "room1", "players": [{"name": "Guest"}]}],
@@ -233,6 +234,54 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         ) as response:
             self.assertEqual(response.status, 412)
             self.assertNotIn("Previous room", await response.text())
+
+    async def test_global_chat_requires_session_and_validates_cursor(self):
+        async with self.client.get("/api/chat?before=0") as response:
+            self.assertEqual(response.status, 401)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.relay.dashboard_global_chat.assert_not_awaited()
+
+        headers = {"Origin": self.origin}
+        async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
+
+        latest = {
+            "messages": [{"name": "Guest", "text": "Hello", "at": 42, "room_code": "old", "archived": True}],
+            "before": 10,
+        }
+        older = {"messages": [], "before": None}
+        self.relay.dashboard_global_chat.side_effect = [latest, older]
+        for suffix, page in (("", latest), ("?before=10", older)):
+            with self.subTest(suffix=suffix):
+                async with self.client.get(f"/api/chat{suffix}", headers=headers) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertEqual(await response.json(), page)
+        self.relay.dashboard_global_chat.assert_any_await(None)
+        self.relay.dashboard_global_chat.assert_awaited_with(10)
+
+        for invalid in ("", "-1", "0", "9223372036854775808", "1&before=2", "1.0"):
+            with self.subTest(cursor=invalid):
+                async with self.client.get(f"/api/chat?before={invalid}", headers=headers) as response:
+                    self.assertEqual(response.status, 400)
+        self.assertEqual(self.relay.dashboard_global_chat.await_count, 2)
+
+    async def test_global_chat_rechecks_session_after_database_read(self):
+        headers = {"Origin": self.origin}
+        async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
+
+        async def logout_during_read(_before):
+            async with self.client.delete("/api/session", headers=headers) as response:
+                self.assertEqual(response.status, 200)
+            return {"messages": [{"text": "Private history"}], "before": None}
+
+        self.relay.dashboard_global_chat.side_effect = logout_during_read
+        async with self.client.get("/api/chat", headers=headers) as response:
+            self.assertEqual(response.status, 401)
+            self.assertNotIn("Private history", await response.text())
 
     async def test_transport_is_tls_by_default_and_forwarded_proto_is_ignored(self):
         dashboard = create_dashboard_app(self.relay, PASSWORD, "127.0.0.1", close_room=self.close_room)

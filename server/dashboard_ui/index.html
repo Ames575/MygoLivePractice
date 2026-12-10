@@ -18,6 +18,7 @@
         <nav aria-label="服务器管理">
           <a href="#overview"><span class="nav-icon overview-icon" aria-hidden="true"></span>服务器总览</a>
           <a href="#room-panel"><span class="nav-icon rooms-icon" aria-hidden="true"></span>房间管理</a>
+          <a href="#all-chat"><span class="nav-icon chat-icon" aria-hidden="true"></span>全部对话</a>
         </nav>
         <button class="button logout" id="logout" type="button">退出登录</button>
       </div>
@@ -91,6 +92,28 @@
             <thead><tr><th scope="col">房间</th><th scope="col">人数</th><th scope="col">在线成员</th></tr></thead>
             <tbody id="room-list"></tbody>
           </table>
+        </section>
+
+        <section class="all-chat-page" id="all-chat" aria-labelledby="all-chat-heading" hidden>
+          <header class="page-header">
+            <h1 id="all-chat-heading">全部对话</h1>
+            <div class="all-chat-actions">
+              <button class="button compact" id="all-chat-refresh" type="button">刷新</button>
+              <button class="button compact" id="all-chat-earlier" type="button" disabled>更早</button>
+            </div>
+          </header>
+          <p class="notice panel snapshot-notice" id="all-chat-notice" role="status" hidden></p>
+          <div class="panel all-chat-scroll" id="all-chat-feed" tabindex="0" aria-label="对话记录列表" hidden>
+            <table class="all-chat-table" role="table" aria-label="全部对话记录">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col" role="columnheader">时间</th>
+                <th scope="col" role="columnheader">房间</th>
+                <th scope="col" role="columnheader">昵称</th>
+                <th scope="col" role="columnheader">内容</th>
+              </tr></thead>
+              <tbody id="all-chat-list" role="rowgroup"></tbody>
+            </table>
+          </div>
         </section>
       </div>
     </main>
