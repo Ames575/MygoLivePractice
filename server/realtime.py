@@ -2,19 +2,24 @@
 
 import asyncio
 import json
+import logging
 import math
 import re
+import sqlite3
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
 from .admin import ROOM_CODE, AdminAccess
+from .chat_store import ChatStore
 from .media import DOUYU_CAPABILITY, MEDIA_CAPABILITY, RoomMedia, now_ms
 from .voice import KICKED_CODE, VOICE_CAPABILITY, VoiceRelay
 
+LOGGER = logging.getLogger(__name__)
 ROOM_CLOSED = 4410
 ADMIN_SESSION_ENDED = 4411
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{1,48}")
@@ -23,7 +28,6 @@ DEFAULT_MAX_ROOM_PLAYERS = 20
 MAX_CONNECTIONS = 256
 MAX_FRAME_BYTES = 8 * 1024
 MAX_PRESENCE_BYTES = 1024
-MAX_ROOM_CHAT_HISTORY = 100
 JOIN_TIMEOUT = 10
 MAX_OUTGOING_FRAMES = 32
 MAX_ACTIONS_PER_BATCH = 16
@@ -323,7 +327,7 @@ class _Room:
     peers: dict[str, _Peer] = field(default_factory=dict)
     media: RoomMedia = field(default_factory=RoomMedia)
     circle: _Circle = field(default_factory=_Circle)
-    chat_history: deque[dict] = field(default_factory=lambda: deque(maxlen=MAX_ROOM_CHAT_HISTORY))
+    chat_key: str = field(default_factory=lambda: uuid4().hex)
     seq: dict[str, int] = field(default_factory=dict)
     next_seq: int = 0
     last_action: float = -math.inf
@@ -362,12 +366,18 @@ class RoomRelay:
         song_files: frozenset[str] = frozenset(),
         fixed_rooms: Mapping[str, str] | None = None,
         admin: AdminAccess | None = None,
+        chat_store: ChatStore | None = None,
     ) -> None:
         if not 1 <= max_room_players <= MAX_CONNECTIONS:
             raise ValueError(f"Room capacity must be between 1 and {MAX_CONNECTIONS}")
         self._max_room_players = max_room_players
         self._song_files = song_files
-        self._rooms = {f"{TOPIC_PREFIX}{code}": _Room(fixed_name=name) for code, name in (fixed_rooms or {}).items()}
+        self._chat_store = chat_store
+        fixed_chat_keys = chat_store.fixed_keys if chat_store is not None else {}
+        self._rooms = {
+            f"{TOPIC_PREFIX}{code}": _Room(fixed_name=name, chat_key=fixed_chat_keys.get(code) or uuid4().hex)
+            for code, name in (fixed_rooms or {}).items()
+        }
         self._admin = admin
         self._pending_sockets: set[web.WebSocketResponse] = set()
         self._game_sockets: set[web.WebSocketResponse] = set()
@@ -441,14 +451,23 @@ class RoomRelay:
         if room is None or room.closing:
             return False
         room.closing = True
+        await self._archive_chat(room)
         if not room.peers:
-            del self._rooms[topic]
+            if self._rooms.get(topic) is room:
+                del self._rooms[topic]
         else:
             await asyncio.gather(*(
                 peer.socket.close(code=ROOM_CLOSED, message=b"room_closed", drain=False)
                 for peer in room.peers.values()
             ), return_exceptions=True)
         return True
+
+    async def _archive_chat(self, room: _Room) -> None:
+        if self._chat_store is not None:
+            try:
+                await self._chat_store.archive(room.chat_key)
+            except sqlite3.Error as error:
+                LOGGER.error("Could not archive room chat (%s)", type(error).__name__)
 
     def admin_moderate(self, code: str, payload: dict) -> str | None:
         topic = f"{TOPIC_PREFIX}{code}"
@@ -457,11 +476,15 @@ class RoomRelay:
             return "room_missing"
         return self.voice.moderate_as_admin(topic, payload)
 
-    def dashboard_chat(self, code: str) -> list[dict] | None:
-        room = self._rooms.get(f"{TOPIC_PREFIX}{code}")
+    async def dashboard_chat(self, code: str, before: int | None = None) -> dict | None:
+        topic = f"{TOPIC_PREFIX}{code}"
+        room = self._rooms.get(topic)
         if room is None or room.closing:
             return None
-        return list(room.chat_history)
+        if self._chat_store is None:
+            return {"messages": [], "before": None}
+        page = await self._chat_store.page(room.chat_key, before)
+        return page if self._rooms.get(topic) is room and not room.closing else None
 
     def dashboard_stop_circle(self, code: str, circle_id: str) -> str | None:
         topic = f"{TOPIC_PREFIX}{code}"
@@ -783,7 +806,7 @@ class RoomRelay:
                 return
             self._circle_close(topic, room, request)
 
-    def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
+    async def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
         ref = packet.get("ref")
         if packet.get("topic") == "phoenix" and packet.get("event") == "heartbeat":
             if isinstance(ref, str):
@@ -885,17 +908,29 @@ class RoomRelay:
                             peer.send(_reply(topic, ref, "chat_muted"))
                         return True
                     text = data.get("m")
-                    if isinstance(text, str) and text.strip():
-                        room.chat_history.append({
-                            "name": str(peer.presence.get("n") or "")[:12],
-                            "text": text.strip()[:100],
-                            "at": now_ms(),
-                        })
+                    if not isinstance(text, str) or not text.strip():
+                        return True
+                    text = text.strip()[:100]
+                    name = str(peer.presence.get("n") or "")[:12]
+                    if self._chat_store is not None:
+                        try:
+                            await self._chat_store.append(
+                                room.chat_key, topic.removeprefix(TOPIC_PREFIX),
+                                room.fixed_name is not None, name, text, now_ms(),
+                            )
+                        except (sqlite3.Error, ValueError) as error:
+                            LOGGER.error("Could not save room chat (%s)", type(error).__name__)
+                            if isinstance(ref, str) and len(ref) <= 32:
+                                peer.send(_reply(topic, ref, "chat_storage_unavailable"))
+                            return True
+                    if room.closing:
+                        return True
+                    data = {**data, "m": text, "n": name}
                 message = _Action.encode(topic, {**data, "f": pid})
                 room.broadcast_action(peer, message)
         return True
 
-    def _leave(self, topic: str, pid: str) -> None:
+    async def _leave(self, topic: str, pid: str) -> None:
         room = self._rooms[topic]
         peer = room.peers.pop(pid)
         room.seq.pop(pid, None)
@@ -908,6 +943,8 @@ class RoomRelay:
             room.action_flush = None
             if room.fixed_name is None or room.closing:
                 del self._rooms[topic]
+                if not room.closing:
+                    await self._archive_chat(room)
         elif peer.presence is not None:
             self._publish_presence(topic, room, remove=pid)
             if was_host:
@@ -1034,16 +1071,18 @@ class RoomRelay:
                         await socket.close(code=ADMIN_SESSION_ENDED, message=b"admin_session_ended", drain=False)
                         break
                     packet = _decode(message.data)
-                    if packet is not None and not self._dispatch(topic, pid, peer, packet):
+                    if packet is not None and not await self._dispatch(topic, pid, peer, packet):
                         break
                     batch_reads += 1
                     if batch_reads == READ_BURST:
                         batch_reads = 0
                         await asyncio.sleep(0)
             finally:
-                self._leave(topic, pid)
                 writer.cancel()
-                await asyncio.gather(writer, return_exceptions=True)
+                try:
+                    await self._leave(topic, pid)
+                finally:
+                    await asyncio.gather(writer, return_exceptions=True)
         except (OSError, TimeoutError):
             pass
         finally:

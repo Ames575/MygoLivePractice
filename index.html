@@ -1326,7 +1326,7 @@ function updRoomStat(){
   el.textContent="#"+u.code+" · "+occupancy+__T("人");
 }
 function _sendAct(k,data){
-  if(!T||!Be()||!u.joined||u.order.length<=1)return;
+  if(!T||!Be()||!u.joined||(u.order.length<=1&&k!=="msg"))return;
   const payload=Object.assign({f:u.myPid,k},data||null);
   try{
     u.ws.send(JSON.stringify({topic:u.topic,event:"broadcast",payload:{type:"broadcast",event:"act",payload},ref:String(++u.refN)}));
@@ -1820,6 +1820,10 @@ function _onWsMsg(raw){
       r("roomBtn").setAttribute("aria-expanded","false");
     }
     publishRoomMedia({...roomMediaState,ready:true,host:host_id===u.myPid,host_id,song,video,revision});
+    return;
+  }
+  if(m.event==="phx_reply"&&m.payload?.response?.reason==="chat_storage_unavailable"){
+    tt(roomDirectoryText("聊天暂时无法保存，消息未发送", "チャットを保存できず、送信できませんでした"));
     return;
   }
   if(m.event==="phx_reply"&&roomMediaRefs.delete(m.ref)){

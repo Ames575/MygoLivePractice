@@ -1,6 +1,7 @@
 import argparse
 import os
 import ssl
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from ipaddress import ip_address
@@ -10,6 +11,7 @@ from aiohttp import web
 
 from .admin import AdminAccess, FixedRooms
 from .bilibili import bilibili_session, resolve_bilibili_room, resolve_bilibili_vod, resolve_bilibili_vod_source
+from .chat_store import ChatStore
 from .dashboard import create_dashboard_app
 from .dashboard_tls import load_dashboard_tls
 from .douyu import add_douyu_routes
@@ -83,6 +85,7 @@ def create_app(
     *,
     admin_key: str | None = None,
     fixed_rooms_path: Path | str | None = None,
+    chat_db_path: Path | str | None = None,
     dashboard: DashboardListener | None = None,
 ):
     app = web.Application()
@@ -92,7 +95,19 @@ def create_app(
     )
     fixed_rooms = FixedRooms(fixed_rooms_path)
     admin = AdminAccess(admin_key if fixed_rooms.enabled else None)
-    relay = RoomRelay(max_room_players, song_files=song_files, fixed_rooms=fixed_rooms.rooms, admin=admin)
+    if chat_db_path is None and fixed_rooms_path:
+        chat_db_path = Path(fixed_rooms_path).with_name("room-chat.sqlite3")
+    chat_store = ChatStore(chat_db_path, fixed_rooms.rooms.keys())
+    relay = RoomRelay(
+        max_room_players, song_files=song_files, fixed_rooms=fixed_rooms.rooms,
+        admin=admin, chat_store=chat_store,
+    )
+
+    async def chat_database(_app):
+        try:
+            yield
+        finally:
+            await chat_store.close()
 
     async def room_directory(request):
         return web.json_response({"rooms": relay.active_rooms()}, headers={"Cache-Control": "no-store"})
@@ -183,6 +198,7 @@ def create_app(
             raise web.HTTPNotFound()
         return response
 
+    app.cleanup_ctx.append(chat_database)
     app.cleanup_ctx.append(bilibili_session)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(relay.shutdown)
@@ -239,9 +255,10 @@ def main():
             args.max_room_players,
             admin_key=os.environ.get("MYGO_ADMIN_KEY"),
             fixed_rooms_path=os.environ.get("MYGO_FIXED_ROOMS_FILE"),
+            chat_db_path=os.environ.get("MYGO_CHAT_DB"),
             dashboard=DashboardListener.from_env(os.environ, args.port),
         )
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))
     web.run_app(app, host=args.host, port=args.port, access_log=None)
 

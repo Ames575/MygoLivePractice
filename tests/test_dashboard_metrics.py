@@ -7,6 +7,7 @@ from unittest.mock import patch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from server.chat_store import ChatStore
 from server.metrics import ServerMetrics
 from server.realtime import MAX_CONNECTIONS, TOPIC_PREFIX, RoomRelay
 
@@ -95,8 +96,10 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
                 "connections": {"game": 4, "voice": 0, "pending": 1, "max_game": MAX_CONNECTIONS},
             })
 
-    async def test_chat_history_is_bounded_and_stopping_a_stale_circle_is_safe(self):
-        relay = RoomRelay()
+    async def test_chat_pages_retain_all_messages_and_stop_only_the_current_circle(self):
+        store = ChatStore(None, ())
+        self.addAsyncCleanup(store.close)
+        relay = RoomRelay(chat_store=store)
         app = web.Application()
         app.on_shutdown.append(relay.shutdown)
         app.router.add_get("/realtime", relay.handle)
@@ -126,11 +129,14 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
             message = await socket.receive_json(timeout=3)
             self.assertEqual(message["payload"]["payload"]["round"]["id"], "round-one")
 
-            history = relay.dashboard_chat("game1")
-            self.assertEqual(len(history), 100)
-            self.assertEqual([line["text"] for line in history], [f"Message {n}" for n in range(6, 106)])
+            latest = await relay.dashboard_chat("game1")
+            self.assertEqual(len(latest["messages"]), 100)
+            oldest = await relay.dashboard_chat("game1", latest["before"])
+            self.assertIsNone(oldest["before"])
+            history = oldest["messages"] + latest["messages"]
+            self.assertEqual([line["text"] for line in history], [f"Message {n}" for n in range(106)])
             self.assertTrue(all(line["name"] == "Host" and isinstance(line["at"], int) for line in history))
-            self.assertIsNone(relay.dashboard_chat("game2"))
+            self.assertIsNone(await relay.dashboard_chat("game2"))
             self.assertEqual(relay.dashboard_snapshot()["rooms"][0]["circle"], {
                 "id": "round-one", "name": "Test circle", "participants": 1,
             })
@@ -141,4 +147,4 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(message["payload"]["payload"]["round"]["id"])
             self.assertIsNone(relay.dashboard_snapshot()["rooms"][0]["circle"])
             self.assertTrue(await relay.close_room("game1"))
-            self.assertIsNone(relay.dashboard_chat("game1"))
+            self.assertIsNone(await relay.dashboard_chat("game1"))

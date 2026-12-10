@@ -170,7 +170,7 @@ button.player-pill:hover { border-color: var(--accent); background: #21394e; }
   .metrics { gap: 8px; }
   .metric { padding: 11px 12px; }
   .room-heading, .connections, .empty, .room-action-notice { padding-left: 11px; padding-right: 11px; }
-  .room-controls .button, .circle-status .button, .player-pill { min-height: 36px; }
+  .room-controls .button, .circle-status .button, .player-pill, .history-actions .button { min-height: 36px; }
   .action-dialog { padding: 14px; }
   th, td { padding: 9px 8px; }
   thead th:first-child { width: 30%; }

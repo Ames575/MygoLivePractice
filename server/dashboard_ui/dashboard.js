@@ -16,6 +16,7 @@ const dismissMemberAction = element("dismiss-member-action");
 const cancelRoomClose = element("cancel-room-close");
 const confirmClose = element("confirm-close");
 const historyMessages = element("history-messages");
+const historyEarlier = element("earlier-history");
 const historyRefresh = element("refresh-history");
 const memberChatAction = element("member-chat-action");
 const memberMicAction = element("member-mic-action");
@@ -38,6 +39,8 @@ let roomSignature = null;
 let actionTarget = null;
 let actionRequest = null;
 let historyRequest = null;
+let historyBefore = null;
+let historyOnLatest = true;
 
 const actionDone = {
   close: "房间已关闭。",
@@ -308,25 +311,33 @@ function renderActionDialog() {
   if (unavailable && !actionRequest) showActionNotice(isCircle ? "圈已解散或发生变化。" : actionErrors[404]);
 }
 
+function updateHistoryControls() {
+  const unavailable = Boolean(historyRequest || actionTarget?.stale);
+  historyEarlier.setAttribute("aria-disabled", String(unavailable || historyBefore === null));
+  historyRefresh.setAttribute("aria-disabled", String(unavailable));
+  historyRefresh.textContent = historyOnLatest ? "刷新" : "最新";
+}
+
 function clearHistory() {
   const request = historyRequest;
   historyRequest = null;
   request?.abort();
   historyMessages.replaceChildren();
   historyMessages.hidden = true;
-  historyRefresh.removeAttribute("aria-disabled");
+  historyBefore = null;
+  historyOnLatest = true;
+  updateHistoryControls();
 }
 
 function closeRoomHistory() {
   actionTarget.stale = true;
   clearHistory();
-  historyRefresh.setAttribute("aria-disabled", "true");
   showActionNotice("房间已关闭。");
 }
 
-function renderHistory(messages) {
+function renderHistory(messages, changingPage) {
   const scrollTop = historyMessages.scrollTop;
-  const atEnd = historyMessages.scrollHeight - historyMessages.clientHeight - scrollTop < 32;
+  const atEnd = changingPage || historyMessages.scrollHeight - historyMessages.clientHeight - scrollTop < 32;
   const fragment = document.createDocumentFragment();
   for (const message of messages) {
     const row = document.createElement("li");
@@ -345,19 +356,20 @@ function renderHistory(messages) {
   historyMessages.replaceChildren(fragment);
   historyMessages.hidden = messages.length === 0;
   historyMessages.scrollTop = atEnd ? historyMessages.scrollHeight : scrollTop;
-  showActionNotice(messages.length ? "" : "暂无聊天记录。");
+  showActionNotice(messages.length ? "" : (historyOnLatest ? "暂无聊天记录。" : "没有更早的记录。"));
 }
 
-async function refreshHistory() {
+async function refreshHistory(before = null) {
   if (!authenticated || actionTarget?.type !== "history" || actionTarget.stale || historyRequest) return;
   const controller = new AbortController();
   historyRequest = controller;
   const timeout = window.setTimeout(() => controller.abort(), 8000);
   const code = encodeURIComponent(actionTarget.code);
-  historyRefresh.setAttribute("aria-disabled", "true");
+  const query = before === null ? "" : `?before=${before}`;
+  updateHistoryControls();
   showActionNotice("正在读取聊天记录…");
   try {
-    const response = await request(`/api/rooms/${code}/chat`, { signal: controller.signal });
+    const response = await request(`/api/rooms/${code}/chat${query}`, { signal: controller.signal });
     if (historyRequest !== controller) return;
     if (response.status === 401) {
       expireSession();
@@ -371,15 +383,20 @@ async function refreshHistory() {
       showActionNotice("聊天记录读取失败，请重试。");
       return;
     }
-    const { messages } = await response.json();
-    if (historyRequest === controller) renderHistory(messages);
+    const { messages, before: nextBefore } = await response.json();
+    if (historyRequest !== controller) return;
+    if (!Array.isArray(messages)) throw new Error("Invalid chat history");
+    const changingPage = before !== null || !historyOnLatest;
+    historyBefore = Number.isSafeInteger(nextBefore) ? nextBefore : null;
+    historyOnLatest = before === null;
+    renderHistory(messages, changingPage);
   } catch {
     if (historyRequest === controller) showActionNotice("聊天记录读取失败，请重试。");
   } finally {
     window.clearTimeout(timeout);
     if (historyRequest === controller) {
       historyRequest = null;
-      historyRefresh.removeAttribute("aria-disabled");
+      updateHistoryControls();
     }
   }
 }
@@ -492,7 +509,10 @@ actionDialog.addEventListener("close", () => {
 });
 dismissMemberAction.addEventListener("click", () => actionDialog.close());
 cancelRoomClose.addEventListener("click", () => actionDialog.close());
-historyRefresh.addEventListener("click", refreshHistory);
+historyEarlier.addEventListener("click", () => {
+  if (historyBefore !== null) refreshHistory(historyBefore);
+});
+historyRefresh.addEventListener("click", () => refreshHistory());
 
 async function refresh() {
   if (!authenticated || document.hidden || snapshotRequest) return;

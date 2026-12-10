@@ -1,6 +1,7 @@
 """IP-only operations dashboard on its own listener."""
 
 import re
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from ipaddress import ip_address
@@ -14,6 +15,7 @@ from .metrics import ServerMetrics
 
 UI_ROOT = Path(__file__).resolve().with_name("dashboard_ui")
 DASHBOARD_COOKIE = "__Host-mygo-dashboard"
+_HISTORY_CURSOR = re.compile(r"[1-9][0-9]{0,18}")
 _AUTHORITY = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[0-9.]+)(?::([0-9]{1,5}))?")
 _HEADERS = {
     "Cache-Control": "no-store",
@@ -140,10 +142,22 @@ def create_dashboard_app(
 
     async def room_chat(request):
         require_session(request)
-        messages = relay.dashboard_chat(request.match_info["code"])
-        if messages is None:
+        cursors = request.query.getall("before", [])
+        before = None
+        if cursors:
+            if len(cursors) != 1 or not _HISTORY_CURSOR.fullmatch(cursors[0]):
+                raise web.HTTPBadRequest()
+            before = int(cursors[0])
+            if before > 2**63 - 1:
+                raise web.HTTPBadRequest()
+        try:
+            page = await relay.dashboard_chat(request.match_info["code"], before)
+        except sqlite3.Error:
+            raise web.HTTPServiceUnavailable() from None
+        require_session(request)
+        if page is None:
             raise web.HTTPNotFound()
-        return web.json_response({"messages": messages})
+        return web.json_response(page)
 
     async def stop_circle(request):
         require_session(request)

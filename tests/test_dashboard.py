@@ -12,6 +12,7 @@ PASSWORD = "server-dashboard-password-for-tests"
 class DashboardTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.relay = Mock()
+        self.relay.dashboard_chat = AsyncMock()
         self.close_room = AsyncMock()
         self.relay.dashboard_snapshot.return_value = {
             "rooms": [{"code": "room1", "players": [{"name": "Guest"}]}],
@@ -121,11 +122,20 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
             headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
 
-        self.relay.dashboard_chat.return_value = [{"name": "Guest", "text": "Hello", "at": 123}]
+        self.relay.dashboard_chat.return_value = {
+            "messages": [{"name": "Guest", "text": "Hello", "at": 123}], "before": 10,
+        }
         async with self.client.get(chat_path, headers=headers) as response:
             self.assertEqual(response.status, 200)
-            self.assertEqual(await response.json(), {"messages": self.relay.dashboard_chat.return_value})
+            self.assertEqual(await response.json(), self.relay.dashboard_chat.return_value)
             self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.relay.dashboard_chat.assert_awaited_once_with("room1", None)
+        async with self.client.get(f"{chat_path}?before=10", headers=headers) as response:
+            self.assertEqual(response.status, 200)
+        self.relay.dashboard_chat.assert_awaited_with("room1", 10)
+        for query in ("before=-1", "before=0", "before=9223372036854775808", "before=1&before=2"):
+            async with self.client.get(f"{chat_path}?{query}", headers=headers) as response:
+                self.assertEqual(response.status, 400)
         async with self.client.delete(circle_path, headers={**headers, "Origin": "https://other.test"}) as response:
             self.assertEqual(response.status, 403)
         self.relay.dashboard_stop_circle.assert_not_called()
