@@ -890,7 +890,7 @@ function drawNpcs(now) {
         idle.points[10][1] += Math.max(0, stride) * .35;
         idle.points[11][1] += Math.max(0, -stride) * .35;
         return idle;
-      }, initial);
+      }, initial, session.initiator);
   }
 }
 
@@ -945,6 +945,28 @@ let serverAuthority = false;
 let needServerSync = false;
 let roomOnline = new Set();
 const circleIntents = [];
+const circleCameraKey = 'masai.circle.cameraRound';
+function savedCameraRound() {
+  try { return sessionStorage.getItem(circleCameraKey); } catch { return null; }
+}
+let localCameraRound = savedCameraRound();
+function setLocalCameraRound(id) {
+  localCameraRound = id;
+  try {
+    if (id) sessionStorage.setItem(circleCameraKey, id);
+    else sessionStorage.removeItem(circleCameraKey);
+  } catch {}
+}
+function syncCircleCamera(round) {
+  // A broadcast or roster entry is not a local decision to switch cameras.
+  // Restore only this tab's previously joined round, or a confirmed local open/join.
+  if (circle.on && circleIntents.some(intent =>
+    (intent.op === 'open' || intent.op === 'join') && round.acks?.includes(intent.request))) {
+    setLocalCameraRound(round.id);
+  } else if (localCameraRound && (!circle.on || localCameraRound !== round.id)) {
+    setLocalCameraRound(null);
+  }
+}
 let intentTimer;
 
 function roomPresence() {
@@ -999,6 +1021,7 @@ function applyRound(round, options = {}) {
     session.members = new Set(round.members);
     session.npcCount = npcCount(round.count);
     circle.on = session.members.has(selfPid());
+    syncCircleCamera(round);
     if (circle.on) hideInvite();
     else if (round.id !== previousId) showInvite(round.name);
     syncNpcs(session.npcCount, round.spawns, round.arrivals);
@@ -1264,6 +1287,7 @@ function closeCircle() {
   session.members.clear();
   session.npcCount = 0;
   circle.on = false;
+  setLocalCameraRound(null);
   syncNpcs(0);
   hideInvite();
   circleLabel();
@@ -1365,11 +1389,14 @@ function crowdPlace(point, now) {
 }
 
 let circleCameraActive = false;
-function circleCameraOn() { return circleEnabled && circle.on; }
+function circleCameraOn() {
+  return circleEnabled && session.active && session.members.has(selfPid())
+    && (!window.__inRoom?.() || (roomRound?.id && localCameraRound === roomRound.id));
+}
 function beforeRender(camera, defaultFov, now) {
   if (!circleEnabled) return;
   drawNpcs(now);
-  const takeCamera = circle.on;
+  const takeCamera = Boolean(circleCameraOn());
   if (takeCamera) {
     const radius = circle.radius;
     camera.up.set(0, 1, 0);
