@@ -10,7 +10,14 @@ from pathlib import Path
 from aiohttp import web
 
 from .admin import AdminAccess, FixedRooms
-from .bilibili import bilibili_session, resolve_bilibili_room, resolve_bilibili_vod, resolve_bilibili_vod_source
+from .bilibili import (
+    bilibili_session,
+    resolve_bilibili_live_title,
+    resolve_bilibili_room,
+    resolve_bilibili_vod,
+    resolve_bilibili_vod_source,
+    resolve_bilibili_vod_title,
+)
 from .chat_store import ChatStore
 from .dashboard import create_dashboard_app
 from .dashboard_tls import load_dashboard_tls
@@ -218,6 +225,8 @@ def create_app(
     app.router.add_get("/bilibili/vod/{bvid}/{page}", resolve_bilibili_vod, allow_head=False)
     app.router.add_get("/bilibili/vod/{bvid}/{page}/source", room_video_source, allow_head=False)
     add_douyu_routes(app)
+    app.router.add_get("/bilibili/title/vod/{bvid}", resolve_bilibili_vod_title, allow_head=False)
+    app.router.add_get("/bilibili/title/live/{id}", resolve_bilibili_live_title, allow_head=False)
     app.router.add_static("/assets/", SITE_ROOT / "assets")
     app.router.add_static("/music/", music)
     if dashboard is not None:
