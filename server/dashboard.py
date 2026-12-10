@@ -1,13 +1,14 @@
-"""IP-only, read-only operations dashboard on its own listener."""
+"""IP-only operations dashboard on its own listener."""
 
 import re
 import time
+from collections.abc import Awaitable, Callable
 from ipaddress import ip_address
 from pathlib import Path
 
 from aiohttp import web
 
-from .admin import AdminAccess
+from .admin import ROOM_CODE, AdminAccess
 from .metrics import ServerMetrics
 
 
@@ -54,7 +55,14 @@ async def _prepare_response(_request: web.Request, response: web.StreamResponse)
     response.headers.update(_HEADERS)
 
 
-def create_dashboard_app(relay, password: str, public_ip: str, *, allow_loopback_http: bool = False) -> web.Application:
+def create_dashboard_app(
+    relay,
+    password: str,
+    public_ip: str,
+    *,
+    close_room: Callable[[str], Awaitable[None]],
+    allow_loopback_http: bool = False,
+) -> web.Application:
     if not isinstance(password, str) or not password:
         raise ValueError("MYGO_DASHBOARD_PASSWORD is required")
     try:
@@ -90,14 +98,45 @@ def create_dashboard_app(relay, password: str, public_ip: str, *, allow_loopback
     async def script(_request):
         return web.FileResponse(UI_ROOT / "dashboard.js")
 
-    async def status(request):
+    def require_session(request):
         if not admin.is_admin(request):
             raise web.HTTPUnauthorized()
+
+    async def status(request):
+        require_session(request)
         return web.json_response({
             **relay.dashboard_snapshot(),
             "updated_at": time.time_ns() // 1_000_000,
             "server": metrics.snapshot(),
         })
+
+    async def delete_room(request):
+        require_session(request)
+        await close_room(request.match_info["code"])
+        return web.Response(status=204)
+
+    async def moderate_room(request):
+        require_session(request)
+        code = request.match_info["code"]
+        if not ROOM_CODE.fullmatch(code):
+            raise web.HTTPNotFound()
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            payload = await request.json()
+        except (ValueError, RecursionError):
+            raise web.HTTPBadRequest() from None
+        if not isinstance(payload, dict):
+            raise web.HTTPBadRequest()
+        require_session(request)
+        reason = relay.admin_moderate(code, payload)
+        if reason in ("room_missing", "player_missing"):
+            raise web.HTTPNotFound()
+        if reason == "moderation_limit":
+            raise web.HTTPConflict()
+        if reason is not None:
+            raise web.HTTPBadRequest()
+        return web.Response(status=204)
 
     app = web.Application(middlewares=[dashboard_origin], client_max_size=1024)
     app.on_response_prepare.append(_prepare_response)
@@ -108,4 +147,6 @@ def create_dashboard_app(relay, password: str, public_ip: str, *, allow_loopback
     app.router.add_post("/api/session", admin.login)
     app.router.add_delete("/api/session", admin.logout)
     app.router.add_get("/api/status", status, allow_head=False)
+    app.router.add_delete("/api/rooms/{code}", delete_room)
+    app.router.add_post("/api/rooms/{code}/moderation", moderate_room)
     return app

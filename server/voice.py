@@ -33,6 +33,8 @@ class _Restriction:
     muted: bool = False
     mic_locked: bool = False
     kicked: bool = False
+    admin_muted: bool = False
+    admin_mic_locked: bool = False
 
 
 @dataclass(slots=True)
@@ -192,12 +194,12 @@ class VoiceRelay:
         member = room.members[pid]
         room.players[pid] = member
         if room.host_id == pid:
-            room.restrictions.pop(pid, None)
+            self._release_host_restrictions(room, pid)
             self._publish(room)
         elif pid in room.restrictions:
             self._publish(room)
         elif member.ticket is not None:
-            member.notify("room_moderation", self._state(room))
+            member.notify("room_moderation", self._state_for_member(self._state(room), member))
 
     def player_left(self, topic: str, pid: str) -> None:
         room = self._rooms[topic]
@@ -211,7 +213,7 @@ class VoiceRelay:
             del self._rooms[topic]
         elif was_host:
             if room.host_id is not None:
-                room.restrictions.pop(room.host_id, None)
+                self._release_host_restrictions(room, room.host_id)
             self._publish(room)
         elif tracked and pid in room.restrictions:
             self._publish(room)
@@ -229,22 +231,54 @@ class VoiceRelay:
         restriction = self._rooms[topic].restrictions.get(pid)
         return restriction is not None and restriction.muted
 
+    def player_restrictions(self, topic: str, pid: str) -> dict[str, bool]:
+        room = self._rooms.get(topic)
+        restriction = room.restrictions.get(pid) if room else None
+        return {
+            "muted": bool(restriction and restriction.muted),
+            "mic_locked": bool(restriction and restriction.mic_locked),
+        }
+
+    @staticmethod
+    def _release_host_restrictions(room: _Room, pid: str) -> None:
+        restriction = room.restrictions.get(pid)
+        if restriction is not None:
+            restriction.muted = restriction.admin_muted
+            restriction.mic_locked = restriction.admin_mic_locked
+            if not (restriction.muted or restriction.mic_locked or restriction.kicked):
+                del room.restrictions[pid]
+
     def moderate(self, topic: str, actor: str, payload: dict) -> str | None:
         room = self._rooms[topic]
-        if room.host_id != actor:
+        moderator = room.players.get(actor)
+        if moderator is None or (not moderator.admin and room.host_id != actor):
             return "host_only"
+        if payload.get("pid") == actor:
+            return "invalid_moderation"
+        return self._apply_moderation(room, payload, admin=moderator.admin)
+
+    def moderate_as_admin(self, topic: str, payload: dict) -> str | None:
+        room = self._rooms.get(topic)
+        if room is None:
+            return "room_missing"
+        return self._apply_moderation(room, payload, admin=True)
+
+    def _apply_moderation(self, room: _Room, payload: dict, *, admin: bool) -> str | None:
         pid = payload.get("pid")
         action = payload.get("action")
-        if (
-            not isinstance(pid, str)
-            or pid == actor
-            or pid not in room.players
-            or action not in ("kick", "mute", "unmute", "mic_off", "mic_allow")
-            or self.is_kicked(topic, pid)
+        if not isinstance(pid, str) or action not in ("kick", "mute", "unmute", "mic_off", "mic_allow"):
+            return "invalid_moderation"
+        member = room.players.get(pid)
+        restriction = room.restrictions.get(pid)
+        if member is None or (restriction and restriction.kicked):
+            return "player_missing" if admin else "invalid_moderation"
+        if not admin and (
+            member.admin
+            or (restriction and action == "unmute" and restriction.admin_muted)
+            or (restriction and action == "mic_allow" and restriction.admin_mic_locked)
         ):
             return "invalid_moderation"
 
-        restriction = room.restrictions.get(pid)
         if restriction is None:
             if action in ("unmute", "mic_allow"):
                 return None
@@ -252,7 +286,6 @@ class VoiceRelay:
                 return "moderation_limit"
             restriction = room.restrictions[pid] = _Restriction()
 
-        member = room.players[pid]
         if action == "kick":
             restriction.kicked = True
             self._disconnect_voice(member)
@@ -261,8 +294,12 @@ class VoiceRelay:
             self._schedule_close(member.close_game())
         elif action in ("mute", "unmute"):
             restriction.muted = action == "mute"
+            if admin:
+                restriction.admin_muted = restriction.muted
         else:
             restriction.mic_locked = action == "mic_off"
+            if admin:
+                restriction.admin_mic_locked = restriction.mic_locked
             if restriction.mic_locked and member.voice is not None:
                 self._stop_mic(member.voice)
 
@@ -283,12 +320,16 @@ class VoiceRelay:
         }
         return {"host_id": room.host_id, "members": restrictions}
 
+    @staticmethod
+    def _state_for_member(state: dict, member: _Member) -> dict:
+        return {**state, "admin": True} if member.admin else state
+
     def _publish(self, room: _Room) -> None:
         state = self._state(room)
         for pid, member in room.players.items():
             restriction = room.restrictions.get(pid)
             if member.ticket is not None and not (restriction and restriction.kicked):
-                member.notify("room_moderation", state)
+                member.notify("room_moderation", self._state_for_member(state, member))
 
     def _schedule_close(self, close: Awaitable[bool]) -> None:
         async def close_safely() -> None:

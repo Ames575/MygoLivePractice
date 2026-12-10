@@ -136,18 +136,22 @@ def create_app(
         relay.open_fixed_room(code, name)
         return web.json_response({"code": code, "name": name}, status=201, headers=headers)
 
-    async def close_fixed_room(request):
-        admin.require_admin(request)
+    async def close_room(code: str) -> None:
         headers = {"Cache-Control": "no-store"}
-        code = request.match_info["code"]
-        try:
-            fixed_rooms.remove(code)
-        except KeyError:
-            raise web.HTTPNotFound(headers=headers) from None
-        except OSError:
-            raise web.HTTPServiceUnavailable(headers=headers) from None
-        await relay.close_fixed_room(code)
-        return web.Response(status=204, headers=headers)
+        if not ROOM_CODE.fullmatch(code):
+            raise web.HTTPNotFound(headers=headers)
+        if code in fixed_rooms.rooms:
+            try:
+                fixed_rooms.remove(code)
+            except OSError:
+                raise web.HTTPServiceUnavailable(headers=headers) from None
+        if not await relay.close_room(code):
+            raise web.HTTPNotFound(headers=headers)
+
+    async def admin_close_room(request):
+        admin.require_admin(request)
+        await close_room(request.match_info["code"])
+        return web.Response(status=204, headers={"Cache-Control": "no-store"})
 
     async def room_video(request):
         code = request.match_info["code"].lower()
@@ -191,7 +195,7 @@ def create_app(
     app.router.add_post("/admin/session", admin_login)
     app.router.add_delete("/admin/session", admin_logout)
     app.router.add_post("/admin/rooms", open_fixed_room)
-    app.router.add_delete("/admin/rooms/{code}", close_fixed_room)
+    app.router.add_delete("/admin/rooms/{code}", admin_close_room)
     app.router.add_get("/r/{code}", room_link)
     app.router.add_get("/realtime", relay.handle, allow_head=False)
     app.router.add_get("/bilibili/live/{id}", resolve_bilibili_room, allow_head=False)
@@ -202,7 +206,8 @@ def create_app(
     app.router.add_static("/music/", music)
     if dashboard is not None:
         panel = create_dashboard_app(
-            relay, dashboard.password, dashboard.public_ip, allow_loopback_http=dashboard.tls is None,
+            relay, dashboard.password, dashboard.public_ip, close_room=close_room,
+            allow_loopback_http=dashboard.tls is None,
         )
 
         async def serve_dashboard(_app):

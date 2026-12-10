@@ -12,12 +12,17 @@ from server.app import create_app
 ADMIN_KEY = "test-fixed-room-only-secret-a2dfeaca9c2178edf776b4fe"
 FIXED = {"code": "onstage", "name": "夜场排练"}
 TOPIC = f"realtime:live_room_{FIXED['code']}"
+ORDINARY_CODE = "ordinary"
+ORDINARY_TOPIC = f"realtime:live_room_{ORDINARY_CODE}"
 VIDEO = {"type": "live", "room_id": "22603245"}
+OK = {"status": "ok", "response": {}}
 HOST_ONLY = {"status": "error", "response": {"reason": "host_only"}}
+INVALID_MODERATION = {"status": "error", "response": {"reason": "invalid_moderation"}}
 
 
 class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.topic = TOPIC
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.storage = Path(directory.name) / "rooms.json"
@@ -69,7 +74,7 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.015)
 
     async def send(self, ws, event, payload, ref=None):
-        await ws.send_json({"topic": TOPIC, "event": event, "payload": payload, "ref": ref})
+        await ws.send_json({"topic": self.topic, "event": event, "payload": payload, "ref": ref})
 
     async def event(self, ws, event):
         return (await self.events(ws, event))[event]
@@ -82,15 +87,15 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
                 message = await ws.receive_json()
                 event = message["event"]
                 if event in pending:
-                    self.assertEqual(message["topic"], TOPIC)
+                    self.assertEqual(message["topic"], self.topic)
                     received[event] = message["payload"]
                     pending.remove(event)
         return received
 
-    async def join(self, pid, cookie="", *, refused=False):
+    async def join(self, pid, cookie="", *, existing=True, refused=False):
         ws = await self.client.ws_connect("/realtime", headers=self.headers(cookie))
         await self.send(ws, "phx_join", {
-            "join_existing": True,
+            "join_existing": existing,
             "config": {"presence": {"key": pid}},
             "capabilities": ["room_media", "voice_v1"],
             "admin": True,
@@ -109,6 +114,10 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
 
     async def set_video(self, ws, expected):
         await self.send(ws, "room_media", {"kind": "video", "media": VIDEO}, "video")
+        self.assertEqual(await self.event(ws, "phx_reply"), expected)
+
+    async def moderate(self, ws, action, pid, expected):
+        await self.send(ws, "moderate", {"action": action, "pid": pid}, action)
         self.assertEqual(await self.event(ws, "phx_reply"), expected)
 
     async def wait_closed(self, ws, code):
@@ -228,3 +237,84 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         await self.start_server()
         self.assertEqual(await self.directory(), [])
+
+    async def test_admin_can_moderate_ordinary_room_without_taking_playback(self):
+        self.topic = ORDINARY_TOPIC
+        host = await self.join("host", existing=False)
+        self.assertEqual((await self.event(host, "room_media_state"))["host_id"], "host")
+        guest = await self.join("guest")
+        self.assertFalse((await self.event(guest, "room_moderation")).get("admin", False))
+        await self.moderate(guest, "mute", "host", HOST_ONLY)
+
+        admin = await self.join("admin", await self.login())
+        state = await self.events(admin, "room_media_state", "room_moderation")
+        self.assertEqual(state["room_media_state"]["host_id"], "host")
+        self.assertTrue(state["room_moderation"]["admin"])
+        await self.set_video(admin, HOST_ONLY)
+        await self.set_video(host, OK)
+        shared = await self.event(admin, "room_media_state")
+        self.assertEqual(shared["host_id"], "host")
+        self.assertEqual({key: shared["video"][key] for key in VIDEO}, VIDEO)
+
+        await self.moderate(host, "mute", "guest", OK)
+        self.assertTrue((await self.event(guest, "room_moderation"))["members"]["guest"]["muted"])
+        await self.moderate(host, "unmute", "guest", OK)
+        self.assertNotIn("guest", (await self.event(guest, "room_moderation"))["members"])
+        await self.moderate(admin, "mute", "guest", OK)
+        self.assertTrue((await self.event(guest, "room_moderation"))["members"]["guest"]["muted"])
+        await self.moderate(host, "unmute", "guest", INVALID_MODERATION)
+        await self.moderate(admin, "unmute", "guest", OK)
+        self.assertNotIn("guest", (await self.event(guest, "room_moderation"))["members"])
+        await self.moderate(admin, "mic_off", "guest", OK)
+        self.assertTrue((await self.event(guest, "room_moderation"))["members"]["guest"]["mic_locked"])
+        await self.moderate(admin, "kick", "guest", OK)
+        await self.wait_closed(guest, 4003)
+        await self.set_video(host, OK)
+
+    async def test_ordinary_room_admin_logout_preserves_host_and_playback(self):
+        self.topic = ORDINARY_TOPIC
+        host = await self.join("host", existing=False)
+        await self.event(host, "room_media_state")
+        await self.set_video(host, OK)
+        cookie = await self.login()
+        admin = await self.join("admin", cookie)
+        shared = await self.event(admin, "room_media_state")
+
+        async def logout():
+            async with self.client.delete("/admin/session", headers=self.headers(cookie)) as response:
+                self.assertEqual(response.status, 200)
+                self.assertFalse((await response.json())["authenticated"])
+
+        await asyncio.gather(logout(), self.wait_closed(admin, 4411))
+        self.assertFalse((await self.session(cookie))["authenticated"])
+        stale = await self.join("revoked", cookie)
+        after = await self.event(stale, "room_media_state")
+        for key in ("host_id", "video", "revision"):
+            self.assertEqual(after[key], shared[key])
+        self.assertEqual(shared["host_id"], "host")
+        self.assertEqual({key: shared["video"][key] for key in VIDEO}, VIDEO)
+        await self.moderate(stale, "mic_off", "host", HOST_ONLY)
+        await self.set_video(host, OK)
+
+    async def test_admin_can_close_ordinary_room_from_the_lobby(self):
+        self.topic = ORDINARY_TOPIC
+        host = await self.join("host", existing=False)
+        await self.event(host, "room_media_state")
+        guest = await self.join("guest")
+        await self.event(guest, "room_media_state")
+        self.assertEqual(await self.directory(), [
+            {"code": ORDINARY_CODE, "players": 2, "max_players": 20},
+        ])
+        path = f"/admin/rooms/{ORDINARY_CODE}"
+        async with self.client.delete(path, headers=self.headers()) as response:
+            self.assertIn(response.status, (401, 403))
+        await self.set_video(host, OK)
+        cookie = await self.login()
+
+        async def close_room():
+            async with self.client.delete(path, headers=self.headers(cookie)) as response:
+                self.assertEqual(response.status, 204)
+
+        await asyncio.gather(close_room(), self.wait_closed(host, 4410), self.wait_closed(guest, 4410))
+        self.assertEqual(await self.directory(), [])
+        await self.join("late", refused=True)

@@ -677,7 +677,7 @@
 </div>
 
 <script src="./assets/three.min.js"></script>
-<script src="./assets/room-voice.js?v=fa0f877397e3"></script>
+<script src="./assets/room-voice.js?v=01cab49d803f"></script>
 <script>
 /* One probe so the UI can tell "no relay here" (static Pages) from a real
    connection error. `null` means the probe has not finished yet. */
@@ -2330,14 +2330,14 @@ function renderRoomDirectory(){
     join.setAttribute("aria-label",join.textContent+" #"+room.code);
     if(room.code===focused?.roomCode&&!join.disabled)restoreFocus=join;
     item.append(code,count,join);
-    if(room.persistent&&roomAdminSession.authenticated){
+    if(roomAdminSession.authenticated){
       const close=document.createElement("button");
       close.type="button";
       close.className="ghostBtn";
       close.dataset.closeRoom=room.code;
       close.disabled=roomAdminBusy;
       close.textContent=roomDirectoryText("关闭", "閉じる");
-      close.setAttribute("aria-label",roomDirectoryText("关闭固定房间", "固定ルームを閉じる")+" #"+room.code);
+      close.setAttribute("aria-label",roomDirectoryText("关闭房间", "ルームを閉じる")+" #"+room.code);
       if(room.code===focused?.closeRoom&&!close.disabled)restoreFocus=close;
       item.append(close);
     }
@@ -2417,10 +2417,10 @@ directoryList.addEventListener("click",async event=>{
   const close=event.target.closest("button[data-close-room]");
   if(close&&!close.disabled&&roomAdminSession.authenticated){
     const code=close.dataset.closeRoom;
-    if(!confirm(roomDirectoryText(`关闭固定房间 #${code}？房间内的玩家也会退出。`,
-      `固定ルーム #${code} を終了しますか？参加者は退出します。`)))return;
+    if(!confirm(roomDirectoryText(`关闭房间 #${code}？房间内的玩家也会退出。`,
+      `ルーム #${code} を終了しますか？参加者は退出します。`)))return;
     if(await changeRoomAdmin("/admin/rooms/"+code,"DELETE")){
-      displayRoomAdminStatus(roomDirectoryText("固定房间已关闭", "固定ルームを終了しました"));
+      displayRoomAdminStatus(roomDirectoryText("房间已关闭", "ルームを終了しました"));
       refreshRoomDirectoryAfterChange();
     }
     return;

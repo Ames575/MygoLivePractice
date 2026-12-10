@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -12,11 +12,14 @@ PASSWORD = "server-dashboard-password-for-tests"
 class DashboardTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.relay = Mock()
+        self.close_room = AsyncMock()
         self.relay.dashboard_snapshot.return_value = {
             "rooms": [{"code": "room1", "players": [{"name": "Guest"}]}],
             "connections": {"game": 1},
         }
-        dashboard = create_dashboard_app(self.relay, PASSWORD, "127.0.0.1", allow_loopback_http=True)
+        dashboard = create_dashboard_app(
+            self.relay, PASSWORD, "127.0.0.1", close_room=self.close_room, allow_loopback_http=True,
+        )
         self.client = await self.enterAsyncContext(TestClient(TestServer(dashboard)))
         self.origin = str(self.client.make_url("/").origin())
 
@@ -70,18 +73,54 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 401)
         self.relay.dashboard_snapshot.assert_not_called()
 
+    async def test_room_actions_require_dashboard_session_and_matching_origin(self):
+        moderation = {"pid": "guest", "action": "mic_off"}
+        async with self.client.post(
+            "/api/rooms/room1/moderation", headers={"Origin": self.origin}, json=moderation,
+        ) as response:
+            self.assertEqual(response.status, 401)
+        async with self.client.delete("/api/rooms/room1", headers={"Origin": self.origin}) as response:
+            self.assertEqual(response.status, 401)
+        self.relay.admin_moderate.assert_not_called()
+        self.close_room.assert_not_awaited()
+
+        headers = {"Origin": self.origin}
+        async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
+            headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
+
+        async with self.client.post(
+            "/api/rooms/room1/moderation", headers={**headers, "Origin": "https://other.test"}, json=moderation,
+        ) as response:
+            self.assertEqual(response.status, 403)
+        async with self.client.delete(
+            "/api/rooms/room1", headers={**headers, "Origin": "https://other.test"},
+        ) as response:
+            self.assertEqual(response.status, 403)
+        self.relay.admin_moderate.assert_not_called()
+        self.close_room.assert_not_awaited()
+
+        self.relay.admin_moderate.return_value = None
+        async with self.client.post("/api/rooms/room1/moderation", headers=headers, json=moderation) as response:
+            self.assertEqual(response.status, 204)
+        self.relay.admin_moderate.assert_called_once_with("room1", moderation)
+        async with self.client.delete("/api/rooms/room1", headers=headers) as response:
+            self.assertEqual(response.status, 204)
+        self.close_room.assert_awaited_once_with("room1")
+
     async def test_transport_is_tls_by_default_and_forwarded_proto_is_ignored(self):
-        dashboard = create_dashboard_app(self.relay, PASSWORD, "127.0.0.1")
+        dashboard = create_dashboard_app(self.relay, PASSWORD, "127.0.0.1", close_room=self.close_room)
         client = await self.enterAsyncContext(TestClient(TestServer(dashboard)))
         async with client.get(
             "/api/session", headers={"X-Forwarded-Proto": "https", "Forwarded": "proto=https"},
         ) as response:
             self.assertEqual(response.status, 403)
         with self.assertRaisesRegex(ValueError, "requires dashboard IP"):
-            create_dashboard_app(self.relay, PASSWORD, "192.0.2.23", allow_loopback_http=True)
+            create_dashboard_app(
+                self.relay, PASSWORD, "192.0.2.23", close_room=self.close_room, allow_loopback_http=True,
+            )
 
     def test_password_and_literal_address_are_required(self):
         with self.assertRaisesRegex(ValueError, "MYGO_DASHBOARD_PASSWORD"):
-            create_dashboard_app(self.relay, "", "127.0.0.1")
+            create_dashboard_app(self.relay, "", "127.0.0.1", close_room=self.close_room)
         with self.assertRaisesRegex(ValueError, "MYGO_DASHBOARD_IP"):
-            create_dashboard_app(self.relay, PASSWORD, "example.test")
+            create_dashboard_app(self.relay, PASSWORD, "example.test", close_room=self.close_room)

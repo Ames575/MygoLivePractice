@@ -76,13 +76,18 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
             relay.open_fixed_room("empty", "Empty")
             await client.ws_connect("/realtime", headers={"Origin": origin})
+            self.assertIsNone(relay.admin_moderate("game1", {"pid": "pid1", "action": "mic_off"}))
+            self.assertIsNone(relay.admin_moderate("game1", {"pid": "pid2", "action": "mute"}))
             self.assertEqual(relay.dashboard_snapshot(), {
                 "rooms": [
                     {"code": "empty", "name": "Empty", "persistent": True, "max_players": 12, "players": []},
                     {"code": "fixed", "name": "Permanent", "persistent": True, "max_players": 12,
-                     "players": [{"name": "Unmoderated", "host": False}]},
+                     "players": [{"pid": "pid3", "name": "Unmoderated", "host": False, "muted": False, "mic_locked": False}]},
                     {"code": "game1", "name": "", "persistent": False, "max_players": 12,
-                     "players": [{"name": "First", "host": True}, {"name": "Second", "host": False}]},
+                     "players": [
+                         {"pid": "pid1", "name": "First", "host": True, "muted": False, "mic_locked": True},
+                         {"pid": "pid2", "name": "Second", "host": False, "muted": True, "mic_locked": False},
+                     ]},
                     {"code": "pending", "name": "", "persistent": False, "max_players": 12, "players": []},
                 ],
                 "connections": {"game": 4, "voice": 0, "pending": 1, "max_game": MAX_CONNECTIONS},

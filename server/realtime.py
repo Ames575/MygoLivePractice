@@ -15,7 +15,7 @@ from .admin import ROOM_CODE, AdminAccess
 from .media import DOUYU_CAPABILITY, MEDIA_CAPABILITY, RoomMedia, now_ms
 from .voice import KICKED_CODE, VOICE_CAPABILITY, VoiceRelay
 
-FIXED_ROOM_CLOSED = 4410
+ROOM_CLOSED = 4410
 ADMIN_SESSION_ENDED = 4411
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{1,48}")
 TOPIC_PREFIX = "realtime:live_room_"
@@ -395,10 +395,15 @@ class RoomRelay:
             host = self.voice.host_id(topic)
             players = []
             for pid, peer in room.peers.items():
-                if peer.presence is None:
+                if peer.presence is None or self.voice.is_kicked(topic, pid):
                     continue
                 name = peer.presence.get("n")
-                players.append({"name": name if isinstance(name, str) else "", "host": pid == host})
+                players.append({
+                    "pid": pid,
+                    "name": name if isinstance(name, str) else "",
+                    "host": pid == host,
+                    **self.voice.player_restrictions(topic, pid),
+                })
             rooms.append({
                 "code": topic.removeprefix(TOPIC_PREFIX),
                 "name": room.fixed_name or "",
@@ -422,17 +427,27 @@ class RoomRelay:
     def open_fixed_room(self, code: str, name: str) -> None:
         self._rooms[f"{TOPIC_PREFIX}{code}"] = _Room(fixed_name=name)
 
-    async def close_fixed_room(self, code: str) -> None:
+    async def close_room(self, code: str) -> bool:
         topic = f"{TOPIC_PREFIX}{code}"
-        room = self._rooms[topic]
+        room = self._rooms.get(topic)
+        if room is None or room.closing:
+            return False
         room.closing = True
         if not room.peers:
             del self._rooms[topic]
-            return
-        await asyncio.gather(*(
-            peer.socket.close(code=FIXED_ROOM_CLOSED, message=b"room_closed", drain=False)
-            for peer in room.peers.values()
-        ), return_exceptions=True)
+        else:
+            await asyncio.gather(*(
+                peer.socket.close(code=ROOM_CLOSED, message=b"room_closed", drain=False)
+                for peer in room.peers.values()
+            ), return_exceptions=True)
+        return True
+
+    def admin_moderate(self, code: str, payload: dict) -> str | None:
+        topic = f"{TOPIC_PREFIX}{code}"
+        room = self._rooms.get(topic)
+        if room is None or room.closing:
+            return "room_missing"
+        return self.voice.moderate_as_admin(topic, payload)
 
     async def revoke_admin(self, session: str) -> None:
         await asyncio.gather(*(
@@ -949,7 +964,7 @@ class RoomRelay:
             pool.remove(socket)
             pool = self._game_sockets
             pool.add(socket)
-            admin_session = self._admin.session(request) if persistent and self._admin is not None else None
+            admin_session = self._admin.session(request) if self._admin is not None else None
             peer = _Peer(
                 socket, request.transport, capabilities=capabilities, batch_prefix=batch_prefix,
                 admin_session=admin_session,
@@ -980,7 +995,7 @@ class RoomRelay:
                     if message.type != WSMsgType.TEXT:
                         break
                     if room.closing:
-                        await socket.close(code=FIXED_ROOM_CLOSED, message=b"room_closed", drain=False)
+                        await socket.close(code=ROOM_CLOSED, message=b"room_closed", drain=False)
                         break
                     if admin_session is not None and not self._admin.is_active(admin_session):
                         await socket.close(code=ADMIN_SESSION_ENDED, message=b"admin_session_ended", drain=False)

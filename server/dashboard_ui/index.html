@@ -58,7 +58,7 @@
 
       <section class="panel room-panel" aria-labelledby="room-heading">
         <div class="room-heading">
-          <h2 id="room-heading">房间</h2>
+          <h2 id="room-heading" tabindex="-1">房间</h2>
           <p id="room-summary"></p>
         </div>
         <dl class="connections" aria-label="连接数">
@@ -66,6 +66,7 @@
           <div><dt>语音连接</dt><dd id="voice-connections">—</dd></div>
           <div><dt>等待握手</dt><dd id="pending-connections">—</dd></div>
         </dl>
+        <p class="room-action-notice" id="room-action-notice" role="status" hidden></p>
         <p class="empty" id="room-empty" role="status">正在读取房间…</p>
         <table id="rooms" hidden>
           <thead><tr><th scope="col">房间</th><th scope="col">人数</th><th scope="col">在线成员</th></tr></thead>
@@ -73,6 +74,25 @@
         </table>
       </section>
     </div>
+    <dialog class="panel action-dialog" id="room-action-dialog" aria-labelledby="room-action-title">
+      <div class="action-heading">
+        <h2 id="room-action-title"></h2>
+        <button class="button compact" id="dismiss-member-action" type="button" aria-label="关闭">×</button>
+      </div>
+      <div id="room-close-controls" hidden>
+        <p class="close-warning">关闭后，当前成员将被移出房间。</p>
+        <div class="dialog-buttons">
+          <button class="button" id="cancel-room-close" type="button" autofocus>取消</button>
+          <button class="button danger" type="button" data-action="close">确认关闭</button>
+        </div>
+      </div>
+      <div class="dialog-buttons member-actions" id="member-actions" hidden>
+        <button class="button" id="member-chat-action" type="button" data-action="mute">禁言</button>
+        <button class="button" id="member-mic-action" type="button" data-action="mic_off">强制关麦</button>
+        <button class="button danger" type="button" data-action="kick">踢出</button>
+      </div>
+      <p class="notice action-notice" id="action-notice" role="status" hidden></p>
+    </dialog>
   </main>
 </body>
 </html>
