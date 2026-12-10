@@ -259,7 +259,7 @@
     const ui = buildView();
     if (!ui) return;
     ui.strip.hidden = !session;
-    const voiceAllowed = !!session?.hostId;
+    const voiceAllowed = !!session?.restrictions;
     ui.mic.hidden = ui.sound.hidden = ui.people.hidden = !voiceAllowed;
     ui.manage.hidden = !isHost();
     renderToggle(ui.mic, "mic", !!session?.mic);

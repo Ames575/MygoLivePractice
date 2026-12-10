@@ -185,9 +185,16 @@
 #roomDirectoryList { margin: 0; padding: 0; list-style: none; max-height: min(250px, 36vh); overflow: auto; }
 #roomDirectoryList li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
 #roomDirectoryList li + li { border-top: 1px solid var(--line); }
-#roomDirectoryList .room-code { flex: 1; font-weight: 700; }
+#roomDirectoryList .room-code { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+#roomDirectoryList .room-kind { display: block; color: var(--cy); font-size: 11px; font-weight: 600; }
 #roomDirectoryList .room-count { color: var(--mute); font-variant-numeric: tabular-nums; }
 #roomDirectoryList button:disabled { opacity: 0.55; cursor: default; }
+#roomAdmin { margin-top: 12px; }
+#roomAdmin form, #roomAdminManage { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+#roomAdmin [hidden] { display: none; }
+#roomAdmin form input { min-width: 0; flex: 1; }
+#roomAdminKey { background: #1b1530; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+#roomAdminStatus { margin-top: 8px; }
 </style>
 <link rel="stylesheet" href="./assets/wotagei.css?v=11">
 <link rel="preload" as="script" href="./assets/wotagei-public-poses.js" fetchpriority="low">
@@ -397,6 +404,28 @@
         <ul id="roomDirectoryList"></ul>
         <p class="hint" id="roomDirectoryStatus" role="status" hidden></p>
       </section>
+      <details id="roomAdmin" hidden>
+        <summary id="roomAdminTitle">管理者</summary>
+        <form id="roomAdminLogin" method="post" autocomplete="off">
+          <div class="row">
+            <input id="roomAdminKey" type="password" maxlength="128" aria-label="管理キー" placeholder="管理キー" required>
+            <button id="roomAdminLoginBtn" class="ghostBtn" type="submit">ログイン</button>
+          </div>
+        </form>
+        <div id="roomAdminManage" hidden>
+          <form id="roomAdminCreate" method="post">
+            <div class="row">
+              <input id="fixedRoomCode" type="text" minlength="4" maxlength="12" pattern="[a-zA-Z0-9]{4,12}" aria-label="ルーム番号" placeholder="ルーム番号" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+              <input id="fixedRoomName" type="text" maxlength="32" aria-label="ルーム名（任意）" placeholder="ルーム名（任意）" autocomplete="off">
+            </div>
+            <div class="row">
+              <button id="fixedRoomCreateBtn" class="tutBtn" type="submit">固定ルームを作る</button>
+              <button id="roomAdminLogout" class="ghostBtn" type="button">ログアウト</button>
+            </div>
+          </form>
+        </div>
+        <p class="hint" id="roomAdminStatus" role="status" hidden></p>
+      </details>
     </div>
     <div class="btns" id="roomJoin" hidden>
       <button id="roomEnter" class="tutBtn" type="button">このルームに入る</button>
@@ -1727,7 +1756,7 @@ function _onWsMsg(raw){
       const response=m.payload.response;
       const maxPlayers=response?.max_players;
       u.maxPlayers=Number.isSafeInteger(maxPlayers)&&maxPlayers>0?maxPlayers:null;
-      T=!0;u.joined=!0;u.tries=0;u.want="";u.joinExisting=false;
+      T=!0;u.joined=!0;u.tries=0;u.want="";u.joinExisting=response?.persistent===true;
       window.mygoWotagei?.useServerCircle?.(response?.capabilities);
       u.roomMediaLag=Math.min(1000,(performance.now()-u.roomJoinSentAt)/2);
       publishRoomMedia({...roomMediaState,joined:true,ready:false,host:false,supported:response?.capabilities?.includes("room_media")===true});
@@ -1880,7 +1909,8 @@ function _retryRoomConnection(){
 function _openRoomSocket(directEndpoint=null){
   const sameOrigin=new URL("/realtime",location.origin);
   sameOrigin.protocol=location.protocol==="https:"?"wss:":"ws:";
-  const direct=directEndpoint&&directEndpoint.href!==sameOrigin.href;
+  const adminRoute=roomAdminSession.authenticated||roomAdminBusy;
+  const direct=!adminRoute&&directEndpoint&&directEndpoint.href!==sameOrigin.href;
   const endpoint=direct?directEndpoint:sameOrigin;
   let ws;
   try{ws=new WebSocket(endpoint)}catch{
@@ -1926,6 +1956,13 @@ function _openRoomSocket(directEndpoint=null){
   ws.onclose=ev=>{
     if(u.ws!==ws)return;
     if(ev.code===4003){Ke(window.RoomVoice?.kickMessage?.());return}
+    if(ev.code===4410){Ke(roomDirectoryText("这个房间已关闭", "このルームは終了しました"));return}
+    if(ev.code===4411){
+      roomAdminSession={...roomAdminSession,authenticated:false};
+      renderRoomAdmin();
+      Ke(roomDirectoryText("管理员会话已结束", "管理者セッションが終了しました"));
+      return;
+    }
     connectionLost();
   };
 }
@@ -2119,6 +2156,15 @@ const directoryLobby = r("roomOut");
 const directoryList = r("roomDirectoryList");
 const directoryStatus = r("roomDirectoryStatus");
 const roomDirectoryText = (zh,ja) => document.documentElement.lang==="ja" ? ja : zh;
+const adminPanel = r("roomAdmin");
+const adminLogin = r("roomAdminLogin");
+const adminCreate = r("roomAdminCreate");
+const adminKey = r("roomAdminKey");
+const fixedRoomCode = r("fixedRoomCode");
+const fixedRoomName = r("fixedRoomName");
+const ADMIN_SESSION_PATH = "/admin/session";
+let roomAdminSession = {enabled:false,authenticated:false};
+let roomAdminBusy = false;
 let directoryRooms = [];
 let directoryState = "loading";
 let directoryView = "";
@@ -2135,18 +2181,136 @@ const visibleRoomObserver=typeof IntersectionObserver==="function"?new Intersect
   }
 },{root:directoryList}):null;
 
+function renderRoomAdmin(){
+  adminPanel.hidden=!roomAdminSession.enabled;
+  adminLogin.hidden=roomAdminSession.authenticated;
+  r("roomAdminManage").hidden=!roomAdminSession.authenticated;
+  r("roomAdminTitle").textContent=roomDirectoryText("管理员", "管理者");
+  r("roomAdminLoginBtn").textContent=roomDirectoryText("登录", "ログイン");
+  r("roomAdminLogout").textContent=roomDirectoryText("退出管理", "ログアウト");
+  r("fixedRoomCreateBtn").textContent=roomDirectoryText("创建固定房间", "固定ルームを作る");
+  for(const [input, label, ja] of [
+    [adminKey,"管理员密钥","管理キー"],
+    [fixedRoomCode,"房间号（4–12 位）","ルーム番号（4–12文字）"],
+    [fixedRoomName,"房间名（可选）","ルーム名（任意）"],
+  ]){
+    input.placeholder=roomDirectoryText(label,ja);
+    input.setAttribute("aria-label",input.placeholder);
+  }
+  for(const button of adminPanel.querySelectorAll("button"))button.disabled=roomAdminBusy;
+  renderRoomDirectory();
+}
+
+function displayRoomAdminStatus(message){
+  const status=r("roomAdminStatus");
+  status.textContent=message;
+  status.hidden=!message;
+}
+
+async function requestRoomAdmin(path, method="GET", payload){
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),5000);
+  const options={method,mode:"same-origin",redirect:"error",cache:"no-store",signal:controller.signal};
+  if(payload){
+    options.headers={"Content-Type":"application/json"};
+    options.body=JSON.stringify(payload);
+  }
+  try{
+    const response=await fetch(path,options);
+    if(response.ok&&path===ADMIN_SESSION_PATH){
+      const data=await response.json();
+      roomAdminSession={enabled:data.enabled===true,authenticated:data.enabled===true&&data.authenticated===true};
+    }
+    return response;
+  }finally{
+    clearTimeout(timeout);
+  }
+}
+
+async function refreshRoomAdminSession(){
+  if(!window.isSecureContext||!/^https?:$/.test(location.protocol)||roomAdminBusy)return;
+  roomAdminBusy=true;
+  renderRoomAdmin();
+  try{await requestRoomAdmin(ADMIN_SESSION_PATH)}catch{}finally{
+    roomAdminBusy=false;
+    renderRoomAdmin();
+  }
+}
+
+async function changeRoomAdmin(path, method, payload){
+  if(roomAdminBusy||!roomAdminSession.enabled)return false;
+  roomAdminBusy=true;
+  displayRoomAdminStatus("");
+  renderRoomAdmin();
+  let error="";
+  try{
+    const response=await requestRoomAdmin(path,method,payload);
+    if(response.ok)return true;
+    if(response.status===401||response.status===403){
+      roomAdminSession={...roomAdminSession,authenticated:false};
+      error=path===ADMIN_SESSION_PATH
+        ?roomDirectoryText("管理员登录失败", "管理者ログインに失敗しました")
+        :roomDirectoryText("请重新登录管理员", "管理者として再ログインしてください");
+    }else if(response.status===429){
+      error=roomDirectoryText("尝试次数过多，请稍后再试", "しばらく待ってから再試行してください");
+    }else if(response.status===409){
+      error=roomDirectoryText("房间号已被占用", "そのルーム番号は使用中です");
+    }
+  }catch{}finally{
+    roomAdminBusy=false;
+    renderRoomAdmin();
+  }
+  error=error||roomDirectoryText("无法完成操作，请重试", "操作できませんでした。もう一度お試しください");
+  displayRoomAdminStatus(error);
+  if(!adminPanel.open)tt(error);
+  return false;
+}
+
+function refreshRoomDirectoryAfterChange(){
+  directoryRequest?.abort();
+  directoryRequest=null;
+  refreshRoomDirectory();
+}
+
+adminLogin.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(roomAdminBusy)return;
+  const key=adminKey.value;
+  adminKey.value="";
+  if(await changeRoomAdmin(ADMIN_SESSION_PATH,"POST",{key}))fixedRoomCode.focus();
+  else adminKey.focus();
+});
+r("roomAdminLogout").addEventListener("click",async()=>{
+  if(await changeRoomAdmin(ADMIN_SESSION_PATH,"DELETE"))adminKey.focus();
+});
+adminCreate.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const code=fixedRoomCode.value.trim().toLowerCase();
+  const name=fixedRoomName.value.trim();
+  if(!roomAdminSession.authenticated||!await changeRoomAdmin("/admin/rooms","POST",{code,name}))return;
+  adminCreate.reset();
+  displayRoomAdminStatus(roomDirectoryText("固定房间已创建", "固定ルームを作成しました"));
+  refreshRoomDirectoryAfterChange();
+});
+
 function renderRoomDirectory(){
-  const snapshot=JSON.stringify([document.documentElement.lang,directoryState,directoryRooms]);
+  const snapshot=JSON.stringify([document.documentElement.lang,directoryState,directoryRooms,roomAdminSession.authenticated,roomAdminBusy]);
   if(snapshot===directoryView)return;
   directoryView=snapshot;
-  const focusedCode=directoryList.contains(document.activeElement)?document.activeElement.dataset.roomCode:null;
+  const focused=directoryList.contains(document.activeElement)?document.activeElement.dataset:null;
   const fragment=document.createDocumentFragment();
   let restoreFocus=null;
   for(const room of directoryRooms){
     const item=document.createElement("li");
     const code=document.createElement("span");
     code.className="room-code";
-    code.textContent="#"+room.code;
+    code.textContent=room.persistent&&room.name?room.name:"#"+room.code;
+    if(room.persistent){
+      const kind=document.createElement("span");
+      kind.className="room-kind";
+      kind.textContent=roomDirectoryText("固定房间", "固定ルーム")+(room.name?" · #"+room.code:"");
+      code.append(kind);
+    }
     const count=document.createElement("span");
     count.className="room-count";
     count.textContent=room.players+"/"+room.max_players;
@@ -2157,8 +2321,19 @@ function renderRoomDirectory(){
     join.disabled=room.players>=room.max_players;
     join.textContent=join.disabled?roomDirectoryText("已满","満員"):roomDirectoryText("加入","参加");
     join.setAttribute("aria-label",join.textContent+" #"+room.code);
-    if(room.code===focusedCode&&!join.disabled)restoreFocus=join;
+    if(room.code===focused?.roomCode&&!join.disabled)restoreFocus=join;
     item.append(code,count,join);
+    if(room.persistent&&roomAdminSession.authenticated){
+      const close=document.createElement("button");
+      close.type="button";
+      close.className="ghostBtn";
+      close.dataset.closeRoom=room.code;
+      close.disabled=roomAdminBusy;
+      close.textContent=roomDirectoryText("关闭", "閉じる");
+      close.setAttribute("aria-label",roomDirectoryText("关闭固定房间", "固定ルームを閉じる")+" #"+room.code);
+      if(room.code===focused?.closeRoom&&!close.disabled)restoreFocus=close;
+      item.append(close);
+    }
     fragment.append(item);
   }
   visibleRoomObserver?.disconnect();
@@ -2193,7 +2368,8 @@ async function refreshRoomDirectory(){
     const {rooms}=await response.json();
     if(directoryRequest!==controller)return;
     directoryRooms=rooms.filter(room=>room&&typeof room.code==="string"&&/^[a-z0-9]{4,12}$/.test(room.code)&&
-      Number.isSafeInteger(room.players)&&room.players>0&&Number.isSafeInteger(room.max_players)&&room.max_players>0);
+      Number.isSafeInteger(room.players)&&room.players>=(room.persistent===true?0:1)&&
+      Number.isSafeInteger(room.max_players)&&room.max_players>0);
     directoryState=directoryRooms.length?"ready":"empty";
     renderRoomDirectory();
     for(const code of visibleNativeRooms)window.RoomNativeVideo?.prepare(code);
@@ -2229,16 +2405,29 @@ const roomDirectoryObserver=new MutationObserver(updateRoomDirectoryPolling);
 roomDirectoryObserver.observe(directoryPanel,{attributes:true,attributeFilter:["class"]});
 roomDirectoryObserver.observe(directoryLobby,{attributes:true,attributeFilter:["hidden"]});
 document.addEventListener("visibilitychange",updateRoomDirectoryPolling);
-window.addEventListener("langchange",renderRoomDirectory);
-directoryList.addEventListener("click",event=>{
+window.addEventListener("langchange",renderRoomAdmin);
+directoryList.addEventListener("click",async event=>{
+  const close=event.target.closest("button[data-close-room]");
+  if(close&&!close.disabled&&roomAdminSession.authenticated){
+    const code=close.dataset.closeRoom;
+    if(!confirm(roomDirectoryText(`关闭固定房间 #${code}？房间内的玩家也会退出。`,
+      `固定ルーム #${code} を終了しますか？参加者は退出します。`)))return;
+    if(await changeRoomAdmin("/admin/rooms/"+code,"DELETE")){
+      displayRoomAdminStatus(roomDirectoryText("固定房间已关闭", "固定ルームを終了しました"));
+      refreshRoomDirectoryAfterChange();
+    }
+    return;
+  }
   const button=event.target.closest("button[data-room-code]");
   if(button&&!button.disabled&&!T&&!u.ws)wn(button.dataset.roomCode,true);
 });
+refreshRoomAdminSession();
 
 r("roomBtn").addEventListener("click",()=>{
   const open=r("roomPanel").classList.toggle("open");
   r("roomBtn").setAttribute("aria-expanded",open);
   if(open){
+    if(!T&&!u.ws)refreshRoomAdminSession();
     r("panel").classList.remove("open");r("setBtn").setAttribute("aria-expanded","false");
     r("bgmPanel")&&r("bgmPanel").classList.remove("open");r("bgmBtn")&&r("bgmBtn").setAttribute("aria-expanded","false");
     r("vidPanel")&&r("vidPanel").classList.remove("open");r("vidBtn")&&r("vidBtn").setAttribute("aria-expanded","false");
@@ -2259,7 +2448,7 @@ r("roomJoinCodeBtn")&&r("roomJoinCodeBtn").addEventListener("click",()=>{
 });
 r("roomCodeIn")&&r("roomCodeIn").addEventListener("keydown",ev=>{if(ev.key==="Enter"){ev.preventDefault();wn((r("roomCodeIn").value||"").trim())}});
 r("roomCodeIn")?.addEventListener("change",ev=>window.RoomNativeVideo?.prepare(ev.target.value.trim().toLowerCase()));
-r("roomEnter").addEventListener("click",()=>{u.want&&!u.ws&&wn(u.want)});
+r("roomEnter").addEventListener("click",()=>{u.want&&!u.ws&&wn(u.want,true)});
 r("roomCancel").addEventListener("click",()=>Ke(""));
 r("roomLeave").addEventListener("click",()=>Ke(__T("ルームを退出しました")));
 r("roomCopy").addEventListener("click",async()=>{

@@ -47,9 +47,12 @@ class _Room:
     audio_timer: asyncio.TimerHandle | None = None
     mic_epoch: int = 0
     codec: str = ADPCM_CODEC
+    fixed: bool = False
 
     @property
     def host_id(self) -> str | None:
+        if self.fixed:
+            return next((pid for pid, player in self.players.items() if player.admin), None)
         return next(iter(self.players), None)
 
 
@@ -62,6 +65,7 @@ class _Member:
     close_game: Callable[[], Awaitable[bool]]
     ticket: str | None = None
     voice: "_VoiceConnection | None" = None
+    admin: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,10 +175,12 @@ class VoiceRelay:
         notify: Callable[[str, dict], None],
         close_game: Callable[[], Awaitable[bool]],
         voice_enabled: bool,
+        fixed: bool = False,
+        admin: bool = False,
     ) -> str | None:
-        room = self._rooms.setdefault(topic, _Room())
+        room = self._rooms.setdefault(topic, _Room(fixed=fixed))
         encoded_id = pid.encode("ascii")
-        member = _Member(room, pid, bytes([len(encoded_id)]) + encoded_id, notify, close_game)
+        member = _Member(room, pid, bytes([len(encoded_id)]) + encoded_id, notify, close_game, admin=admin)
         room.members[pid] = member
         if voice_enabled:
             member.ticket = secrets.token_hex(24)
