@@ -51,10 +51,11 @@ def _admin_origin(request: web.Request) -> bool:
 
 
 class AdminAccess:
-    def __init__(self, key: str | None):
+    def __init__(self, key: str | None, *, cookie_name: str = _COOKIE, key_name: str = "MYGO_ADMIN_KEY"):
         if key and not re.fullmatch(r"[!-~]{32,128}", key):
-            raise ValueError("MYGO_ADMIN_KEY must contain 32–128 printable ASCII characters without spaces")
+            raise ValueError(f"{key_name} must contain 32–128 printable ASCII characters without spaces")
         self._key_digest = hashlib.sha256(key.encode("ascii")).digest() if key else None
+        self._cookie_name = cookie_name
         self._sessions: dict[str, float] = {}
         self._login_attempts: deque[float] = deque()
 
@@ -66,7 +67,7 @@ class AdminAccess:
         return session is not None and self._sessions.get(session, 0) > time.monotonic()
 
     def session(self, request: web.Request) -> str | None:
-        session = request.cookies.get(_COOKIE)
+        session = request.cookies.get(self._cookie_name)
         return session if self.is_active(session) else None
 
     def is_admin(self, request: web.Request) -> bool:
@@ -121,7 +122,7 @@ class AdminAccess:
             raise web.HTTPUnauthorized(headers=_NO_STORE)
 
         now = time.monotonic()
-        previous_session = request.cookies.get(_COOKIE)
+        previous_session = request.cookies.get(self._cookie_name)
         self._sessions = {
             session: expiry for session, expiry in self._sessions.items()
             if session != previous_session and expiry > now
@@ -131,15 +132,17 @@ class AdminAccess:
         session = secrets.token_urlsafe(32)
         self._sessions[session] = now + _SESSION_AGE
         response = self._status(True)
-        response.set_cookie(_COOKIE, session, max_age=_SESSION_AGE, path="/", secure=True, httponly=True, samesite="Strict")
+        response.set_cookie(
+            self._cookie_name, session, max_age=_SESSION_AGE, path="/", secure=True, httponly=True, samesite="Strict",
+        )
         return response
 
     async def logout(self, request: web.Request) -> web.Response:
         if not _admin_origin(request):
             raise web.HTTPForbidden(headers=_NO_STORE)
-        self._sessions.pop(request.cookies.get(_COOKIE), None)
+        self._sessions.pop(request.cookies.get(self._cookie_name), None)
         response = self._status(False)
-        response.set_cookie(_COOKIE, "", max_age=0, path="/", secure=True, httponly=True, samesite="Strict")
+        response.set_cookie(self._cookie_name, "", max_age=0, path="/", secure=True, httponly=True, samesite="Strict")
         return response
 
 

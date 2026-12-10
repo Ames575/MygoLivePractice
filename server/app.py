@@ -1,16 +1,61 @@
 import argparse
 import os
+import ssl
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from ipaddress import ip_address
 from pathlib import Path
 
 from aiohttp import web
 
 from .admin import AdminAccess, FixedRooms
 from .bilibili import bilibili_session, resolve_bilibili_room, resolve_bilibili_vod, resolve_bilibili_vod_source
+from .dashboard import create_dashboard_app
+from .dashboard_tls import load_dashboard_tls
 from .douyu import add_douyu_routes
 from .realtime import DEFAULT_MAX_ROOM_PLAYERS, ROOM_CODE, RoomRelay
 
 
 SITE_ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True, slots=True)
+class DashboardListener:
+    public_ip: str
+    bind: str
+    port: int
+    password: str = field(repr=False)
+    tls: ssl.SSLContext | None
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str], game_port: int) -> "DashboardListener | None":
+        public_ip = env.get("MYGO_DASHBOARD_IP")
+        password = env.get("MYGO_DASHBOARD_PASSWORD")
+        if not public_ip and not password:
+            return None
+        if not public_ip or not password:
+            raise ValueError("Set both MYGO_DASHBOARD_IP and MYGO_DASHBOARD_PASSWORD")
+
+        address = ip_address(public_ip)
+        if address.is_unspecified or address.is_multicast or "%" in public_ip:
+            raise ValueError("MYGO_DASHBOARD_IP must be a usable IPv4 or IPv6 address")
+        default_bind = str(address) if address.is_loopback else ("0.0.0.0" if address.version == 4 else "::")
+        bind = ip_address(env.get("MYGO_DASHBOARD_BIND", default_bind))
+        if bind.version != address.version or bind.is_multicast:
+            raise ValueError("MYGO_DASHBOARD_BIND must use the same address family as MYGO_DASHBOARD_IP")
+        port = int(env.get("MYGO_DASHBOARD_PORT", "8444"))
+        if not 1 <= port <= 65535 or port == game_port:
+            raise ValueError("Set MYGO_DASHBOARD_PORT to a separate valid TCP port")
+
+        cert = env.get("MYGO_DASHBOARD_TLS_CERT")
+        key = env.get("MYGO_DASHBOARD_TLS_KEY")
+        if cert and key:
+            tls = load_dashboard_tls(cert, key)
+        elif not cert and not key and str(address) in {"127.0.0.1", "::1"} and bind.is_loopback:
+            tls = None
+        else:
+            raise ValueError("Configure MYGO_DASHBOARD_TLS_CERT and MYGO_DASHBOARD_TLS_KEY for HTTPS")
+        return cls(str(address), str(bind), port, password, tls)
 
 
 async def index(request):
@@ -38,6 +83,7 @@ def create_app(
     *,
     admin_key: str | None = None,
     fixed_rooms_path: Path | str | None = None,
+    dashboard: DashboardListener | None = None,
 ):
     app = web.Application()
     music = SITE_ROOT / "music"
@@ -154,6 +200,22 @@ def create_app(
     add_douyu_routes(app)
     app.router.add_static("/assets/", SITE_ROOT / "assets")
     app.router.add_static("/music/", music)
+    if dashboard is not None:
+        panel = create_dashboard_app(
+            relay, dashboard.password, dashboard.public_ip, allow_loopback_http=dashboard.tls is None,
+        )
+
+        async def serve_dashboard(_app):
+            runner = web.AppRunner(panel, access_log=None)
+            await runner.setup()
+            try:
+                site = web.TCPSite(runner, dashboard.bind, dashboard.port, ssl_context=dashboard.tls)
+                await site.start()
+                yield
+            finally:
+                await runner.cleanup()
+
+        app.cleanup_ctx.append(serve_dashboard)
     return app
 
 
@@ -172,6 +234,7 @@ def main():
             args.max_room_players,
             admin_key=os.environ.get("MYGO_ADMIN_KEY"),
             fixed_rooms_path=os.environ.get("MYGO_FIXED_ROOMS_FILE"),
+            dashboard=DashboardListener.from_env(os.environ, args.port),
         )
     except (OSError, ValueError) as error:
         parser.error(str(error))

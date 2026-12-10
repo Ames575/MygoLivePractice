@@ -386,6 +386,36 @@ class RoomRelay:
                     rooms[-1].update(persistent=True, name=room.fixed_name)
         return rooms
 
+    def dashboard_snapshot(self) -> dict:
+        """Expose only the live room information needed by the private dashboard."""
+        rooms = []
+        for topic, room in sorted(self._rooms.items()):
+            if room.closing:
+                continue
+            host = self.voice.host_id(topic)
+            players = []
+            for pid, peer in room.peers.items():
+                if peer.presence is None:
+                    continue
+                name = peer.presence.get("n")
+                players.append({"name": name if isinstance(name, str) else "", "host": pid == host})
+            rooms.append({
+                "code": topic.removeprefix(TOPIC_PREFIX),
+                "name": room.fixed_name or "",
+                "persistent": room.fixed_name is not None,
+                "max_players": self._max_room_players,
+                "players": players,
+            })
+        return {
+            "rooms": rooms,
+            "connections": {
+                "game": len(self._game_sockets),
+                "voice": len(self._voice_sockets),
+                "pending": len(self._pending_sockets),
+                "max_game": MAX_CONNECTIONS,
+            },
+        }
+
     def room_exists(self, code: str) -> bool:
         return f"{TOPIC_PREFIX}{code}" in self._rooms
 

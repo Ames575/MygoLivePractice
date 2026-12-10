@@ -1,0 +1,293 @@
+"use strict";
+
+const element = id => document.getElementById(id);
+const password = element("password");
+const login = element("login");
+const loginNotice = element("login-notice");
+const snapshotNotice = element("snapshot-notice");
+const updated = element("last-updated");
+const roomEmpty = element("room-empty");
+const roomList = element("room-list");
+const roomTable = element("rooms");
+const retryLogout = element("retry-logout");
+const numbers = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
+const loadNumbers = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const refreshDelay = 5000;
+
+let authenticated = false;
+let sessionBusy = false;
+let snapshotRequest = null;
+let refreshTimer = null;
+
+function notice(node, text) {
+  node.textContent = text;
+  node.hidden = !text;
+}
+
+function numeric(value) {
+  return Number.isFinite(value) ? numbers.format(value) : "—";
+}
+
+function bytes(value) {
+  if (!Number.isFinite(value) || value < 0) return "—";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${numbers.format(value)} ${units[index]}`;
+}
+
+function uptime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "—";
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds % 86400 / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  if (days) return `${days} 天 ${hours} 小时`;
+  if (hours) return `${hours} 小时 ${minutes} 分`;
+  if (minutes) return `${minutes} 分 ${Math.floor(seconds % 60)} 秒`;
+  return `${Math.floor(seconds)} 秒`;
+}
+
+function usage(id, value) {
+  const progress = element(`${id}-progress`);
+  const measured = Number.isFinite(value?.used_bytes) && Number.isFinite(value?.total_bytes) && value.total_bytes > 0;
+  element(id).textContent = measured ? bytes(value.used_bytes) : "—";
+  element(`${id}-detail`).textContent = measured ? `总计 ${bytes(value.total_bytes)}` : "";
+  progress.hidden = !measured;
+  if (measured) progress.value = Math.max(0, Math.min(1, value.used_bytes / value.total_bytes));
+  else progress.removeAttribute("value");
+}
+
+function makeText(tag, content, className) {
+  const node = document.createElement(tag);
+  node.textContent = content;
+  if (className) node.className = className;
+  return node;
+}
+
+function renderRooms(rooms) {
+  let playerCount = 0;
+  const fragment = document.createDocumentFragment();
+  for (const room of rooms) {
+    const row = document.createElement("tr");
+    const roomCode = `#${room.code}`;
+    const heading = makeText("th", room.name || roomCode);
+    heading.scope = "row";
+    if (room.persistent) heading.append(makeText("span", "固定", "room-type"));
+    if (room.name) heading.append(makeText("span", roomCode, "room-code"));
+
+    const roster = document.createElement("td");
+    if (room.players.length) {
+      const list = document.createElement("ul");
+      list.className = "players";
+      for (const player of room.players) {
+        const member = makeText("li", player.name || "访客", player.host ? "host" : "");
+        if (player.host) member.append(makeText("span", "房主", "host-label"));
+        list.append(member);
+      }
+      roster.append(list);
+    } else {
+      roster.append(makeText("span", "暂无成员", "no-players"));
+    }
+    row.append(heading, makeText("td", `${room.players.length} / ${room.max_players}`, "room-count"), roster);
+    fragment.append(row);
+    playerCount += room.players.length;
+  }
+  roomList.replaceChildren(fragment);
+  roomTable.hidden = rooms.length === 0;
+  roomEmpty.hidden = rooms.length > 0;
+  roomEmpty.textContent = "暂无房间";
+  element("room-summary").textContent = `${rooms.length} 间 · ${playerCount} 人在线`;
+}
+
+function renderSnapshot({ updated_at, rooms, connections, server }) {
+  renderRooms(rooms);
+  element("game-connections").textContent = `${numeric(connections.game)} / ${numeric(connections.max_game)}`;
+  element("voice-connections").textContent = numeric(connections.voice);
+  element("pending-connections").textContent = numeric(connections.pending);
+  element("cpu").textContent = Number.isFinite(server.cpu_percent) ? `${numeric(server.cpu_percent)}%` : "—";
+  const cores = Number.isFinite(server.cpu_count) ? `${numeric(server.cpu_count)} 核` : "";
+  const load = Array.isArray(server.load_average)
+    ? `1/5/15 分钟负载 ${server.load_average.map(value => loadNumbers.format(value)).join(" / ")}`
+    : "";
+  element("load").textContent = [cores, load].filter(Boolean).join(" · ");
+  usage("memory", server.memory);
+  usage("disk", server.disk);
+  element("uptime").textContent = uptime(server.uptime_seconds);
+  element("rss").textContent = Number.isFinite(server.rss_bytes) ? `进程内存 ${bytes(server.rss_bytes)}` : "";
+  const date = new Date(updated_at);
+  if (Number.isFinite(date.valueOf())) {
+    updated.dateTime = date.toISOString();
+    updated.textContent = `更新于 ${clock.format(date)}`;
+  }
+}
+
+function clearSnapshot() {
+  for (const id of ["game-connections", "voice-connections", "pending-connections", "cpu", "uptime"]) {
+    element(id).textContent = "—";
+  }
+  for (const id of ["load", "rss", "room-summary"]) element(id).textContent = "";
+  usage("memory", null);
+  usage("disk", null);
+  updated.textContent = "";
+  updated.removeAttribute("datetime");
+  roomList.replaceChildren();
+  roomTable.hidden = true;
+  roomEmpty.textContent = "正在读取房间…";
+  roomEmpty.hidden = false;
+  notice(snapshotNotice, "");
+}
+
+function stopPolling() {
+  if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+  refreshTimer = null;
+  const request = snapshotRequest;
+  snapshotRequest = null;
+  request?.abort();
+}
+
+function setAuthenticated(value) {
+  stopPolling();
+  authenticated = value;
+  element("dashboard").hidden = !value;
+  element("header-actions").hidden = !value;
+  element("login-panel").hidden = value;
+  clearSnapshot();
+  if (value) {
+    notice(loginNotice, "");
+    refresh();
+  }
+}
+
+function request(path, options = {}) {
+  return fetch(path, { mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error", ...options });
+}
+
+async function refresh() {
+  if (!authenticated || document.hidden || snapshotRequest) return;
+  if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+  refreshTimer = null;
+  const controller = new AbortController();
+  snapshotRequest = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await request("/api/status", { signal: controller.signal });
+    if (snapshotRequest !== controller) return;
+    if (response.status === 401 || response.status === 403) {
+      setAuthenticated(false);
+      notice(loginNotice, "登录已过期，请重新登录。");
+      password.focus();
+      return;
+    }
+    if (!response.ok) throw new Error("Snapshot unavailable");
+    const data = await response.json();
+    if (snapshotRequest !== controller) return;
+    renderSnapshot(data);
+    notice(snapshotNotice, "");
+  } catch {
+    if (snapshotRequest === controller) notice(snapshotNotice, "更新失败，将自动重试。");
+  } finally {
+    window.clearTimeout(timeout);
+    if (snapshotRequest === controller) {
+      snapshotRequest = null;
+      refreshTimer = window.setTimeout(refresh, refreshDelay);
+    }
+  }
+}
+
+function setBusy(busy) {
+  sessionBusy = busy;
+  password.disabled = busy;
+  login.disabled = busy;
+  retryLogout.disabled = busy;
+  element("logout").disabled = busy;
+}
+
+async function session(method = "GET", key) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const options = { method, signal: controller.signal };
+    if (method === "POST") {
+      options.headers = { "Content-Type": "application/json" };
+      options.body = JSON.stringify({ key });
+    }
+    const response = await request("/api/session", options);
+    if (!response.ok) return { status: response.status, authenticated: false };
+    const data = await response.json();
+    return { status: response.status, authenticated: data.authenticated === true };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+element("login-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (sessionBusy) return;
+  const key = password.value;
+  password.value = "";
+  setBusy(true);
+  notice(loginNotice, "");
+  try {
+    const result = await session("POST", key);
+    if (result.authenticated) {
+      retryLogout.hidden = true;
+      setAuthenticated(true);
+    } else if (result.status === 429) {
+      notice(loginNotice, "尝试次数过多，请稍后重试。");
+    } else if (result.status === 401 || result.status === 403) {
+      notice(loginNotice, "管理员密码错误。");
+    } else {
+      notice(loginNotice, "登录失败，请重试。");
+    }
+  } catch {
+    notice(loginNotice, "无法连接服务器，请重试。");
+  } finally {
+    setBusy(false);
+    if (!authenticated) password.focus();
+  }
+});
+
+async function logout() {
+  if (sessionBusy) return;
+  setBusy(true);
+  password.value = "";
+  retryLogout.hidden = true;
+  setAuthenticated(false);
+  notice(loginNotice, "");
+  try {
+    const result = await session("DELETE");
+    if (result.status < 200 || result.status >= 300 || result.authenticated) throw new Error("Logout failed");
+  } catch {
+    retryLogout.hidden = false;
+    notice(loginNotice, "服务器未确认退出，请重试。");
+  } finally {
+    setBusy(false);
+    (retryLogout.hidden ? password : retryLogout).focus();
+  }
+}
+
+element("logout").addEventListener("click", logout);
+retryLogout.addEventListener("click", logout);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopPolling();
+  else refresh();
+});
+
+async function start() {
+  setBusy(true);
+  try {
+    const result = await session();
+    if (result.authenticated) setAuthenticated(true);
+    else if (result.status >= 400) notice(loginNotice, "无法检查登录状态，请重试。");
+  } catch {
+    notice(loginNotice, "无法连接服务器，请重试。");
+  } finally {
+    setBusy(false);
+  }
+}
+
+start();

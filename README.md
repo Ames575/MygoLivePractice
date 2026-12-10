@@ -130,6 +130,24 @@ node scripts/check-circle-relay.mjs <页面地址>   # 双页联机开圈回归
 
 其他自托管方式需要把 `MYGO_FIXED_ROOMS_FILE` 指向一个服务可写且跨版本保留的目录下的文件。管理员通过网页同源的 `/realtime` 接入，网页应使用 HTTPS。用于房间直连和回退的代理须继续指向同一个房间进程。
 
+### 服务器面板
+
+服务器面板通过独立端口读取当前进程中的在线房间和成员。它使用单独的管理员密码，显示负载、CPU、内存、磁盘、进程内存和连接数。Linux 提供全部指标。仅配置游戏网站的固定房间密钥时，面板保持关闭。
+
+在 `/etc/mygo-live/dashboard.env` 中配置以下项目，文件由 root 持有，权限设为 `0600`。用 `openssl rand -hex 24` 生成面板密码，然后填入配置。密码长度为 32–128 个不含空格的可打印 ASCII 字符。
+
+```dotenv
+MYGO_DASHBOARD_IP=203.0.113.10
+MYGO_DASHBOARD_PORT=8444
+MYGO_DASHBOARD_PASSWORD=<生成的密码>
+MYGO_DASHBOARD_TLS_CERT=/path/to/ip-fullchain.pem
+MYGO_DASHBOARD_TLS_KEY=/path/to/ip-privkey.pem
+```
+
+把示例地址换为访客输入的服务器 IP，并使用包含该 IP 的 HTTPS 证书。证书与私钥必须能由运行服务的用户读取。续期后可原子替换证书文件，面板会在后续 TLS 连接中加载新证书。服务按地址族监听本机网卡，可用 `MYGO_DASHBOARD_BIND` 指定内网监听地址。现有 Lightsail 安装可在 `mygo-live.service` 的 systemd drop-in 中加入 `EnvironmentFile=/etc/mygo-live/dashboard.env`。开放所配置的端口并重启服务后，使用 `https://服务器IP:8444/` 登录。IPv6 地址使用方括号。
+
+本机开发或经 SSH 转发访问时，可设置 `MYGO_DASHBOARD_IP=127.0.0.1` 和面板密码，省略证书。HTTP 监听只在环回地址启用。
+
 ### 可选的 WebSocket 直连入口
 
 如果同一个房间服务同时提供同源和直连 WebSocket，可以把 `index.html` 中

@@ -1,0 +1,111 @@
+"""IP-only, read-only operations dashboard on its own listener."""
+
+import re
+import time
+from ipaddress import ip_address
+from pathlib import Path
+
+from aiohttp import web
+
+from .admin import AdminAccess
+from .metrics import ServerMetrics
+
+
+UI_ROOT = Path(__file__).resolve().with_name("dashboard_ui")
+DASHBOARD_COOKIE = "__Host-mygo-dashboard"
+_AUTHORITY = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[0-9.]+)(?::([0-9]{1,5}))?")
+_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+
+
+def _request_ip(request: web.Request):
+    hosts = request.headers.getall("Host", [])
+    if len(hosts) != 1:
+        return None
+    authority = _AUTHORITY.fullmatch(hosts[0])
+    if not authority:
+        return None
+    host, port = authority.groups()
+    if port is not None and not 1 <= int(port) <= 65535:
+        return None
+    try:
+        address = ip_address(host.strip("[]"))
+    except ValueError:
+        return None
+    return address if (address.version == 6) == host.startswith("[") else None
+
+
+def _loopback_peer(request: web.Request) -> bool:
+    try:
+        return ip_address(request.remote or "").is_loopback
+    except ValueError:
+        return False
+
+
+async def _prepare_response(_request: web.Request, response: web.StreamResponse) -> None:
+    response.headers.update(_HEADERS)
+
+
+def create_dashboard_app(relay, password: str, public_ip: str, *, allow_loopback_http: bool = False) -> web.Application:
+    if not isinstance(password, str) or not password:
+        raise ValueError("MYGO_DASHBOARD_PASSWORD is required")
+    try:
+        address = ip_address(public_ip)
+    except ValueError:
+        raise ValueError("MYGO_DASHBOARD_IP must be an IP address") from None
+    if not isinstance(public_ip, str) or "%" in public_ip or address.is_unspecified or address.is_multicast:
+        raise ValueError("MYGO_DASHBOARD_IP must be an IP address clients can use")
+    if allow_loopback_http and str(address) not in {"127.0.0.1", "::1"}:
+        raise ValueError("Plain HTTP requires dashboard IP 127.0.0.1 or ::1")
+
+    admin = AdminAccess(password, cookie_name=DASHBOARD_COOKIE, key_name="MYGO_DASHBOARD_PASSWORD")
+    metrics = ServerMetrics()
+
+    @web.middleware
+    async def dashboard_origin(request, handler):
+        if _request_ip(request) != address:
+            raise web.HTTPForbidden()
+        if not request.secure and not (allow_loopback_http and _loopback_peer(request)):
+            raise web.HTTPForbidden()
+        if request.method in {"POST", "DELETE"}:
+            expected = f"{request.scheme}://{request.host}"
+            if request.headers.getall("Origin", []) != [expected]:
+                raise web.HTTPForbidden()
+        return await handler(request)
+
+    async def index(_request):
+        return web.FileResponse(UI_ROOT / "index.html")
+
+    async def stylesheet(_request):
+        return web.FileResponse(UI_ROOT / "dashboard.css")
+
+    async def script(_request):
+        return web.FileResponse(UI_ROOT / "dashboard.js")
+
+    async def status(request):
+        if not admin.is_admin(request):
+            raise web.HTTPUnauthorized()
+        return web.json_response({
+            **relay.dashboard_snapshot(),
+            "updated_at": time.time_ns() // 1_000_000,
+            "server": metrics.snapshot(),
+        })
+
+    app = web.Application(middlewares=[dashboard_origin], client_max_size=1024)
+    app.on_response_prepare.append(_prepare_response)
+    app.router.add_get("/", index)
+    app.router.add_get("/dashboard.css", stylesheet)
+    app.router.add_get("/dashboard.js", script)
+    app.router.add_get("/api/session", admin.status, allow_head=False)
+    app.router.add_post("/api/session", admin.login)
+    app.router.add_delete("/api/session", admin.logout)
+    app.router.add_get("/api/status", status, allow_head=False)
+    return app

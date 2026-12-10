@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>服务器管理 · MyGO!!!!! Live Practice</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>服务器管理</h1>
+      <div class="header-actions" id="header-actions" hidden>
+        <time id="last-updated"></time>
+        <button class="button" id="logout" type="button">退出</button>
+      </div>
+    </header>
+
+    <section class="panel login" id="login-panel" aria-label="管理员登录">
+      <form id="login-form" method="post" action="/api/session">
+        <label for="password">管理员密码</label>
+        <div class="login-fields">
+          <input type="password" id="password" autocomplete="current-password" maxlength="128" required disabled>
+          <button class="button primary" id="login" type="submit" disabled>登录</button>
+        </div>
+      </form>
+      <button class="button retry" id="retry-logout" type="button" hidden>重试退出</button>
+      <p class="notice" id="login-notice" role="status" hidden></p>
+    </section>
+
+    <div id="dashboard" hidden>
+      <p class="notice panel snapshot-notice" id="snapshot-notice" role="status" hidden></p>
+      <section class="metrics" aria-label="服务器负载">
+        <article class="panel metric">
+          <h2>CPU</h2>
+          <p class="metric-value" id="cpu">—</p>
+          <p class="metric-detail" id="load"></p>
+        </article>
+        <article class="panel metric">
+          <h2>内存</h2>
+          <p class="metric-value" id="memory">—</p>
+          <progress id="memory-progress" aria-label="内存使用率" max="1" hidden></progress>
+          <p class="metric-detail" id="memory-detail"></p>
+        </article>
+        <article class="panel metric">
+          <h2>磁盘</h2>
+          <p class="metric-value" id="disk">—</p>
+          <progress id="disk-progress" aria-label="磁盘使用率" max="1" hidden></progress>
+          <p class="metric-detail" id="disk-detail"></p>
+        </article>
+        <article class="panel metric">
+          <h2>服务运行时间</h2>
+          <p class="metric-value" id="uptime">—</p>
+          <p class="metric-detail" id="rss"></p>
+        </article>
+      </section>
+
+      <section class="panel room-panel" aria-labelledby="room-heading">
+        <div class="room-heading">
+          <h2 id="room-heading">房间</h2>
+          <p id="room-summary"></p>
+        </div>
+        <dl class="connections" aria-label="连接数">
+          <div><dt>联机连接</dt><dd id="game-connections">—</dd></div>
+          <div><dt>语音连接</dt><dd id="voice-connections">—</dd></div>
+          <div><dt>等待握手</dt><dd id="pending-connections">—</dd></div>
+        </dl>
+        <p class="empty" id="room-empty" role="status">正在读取房间…</p>
+        <table id="rooms" hidden>
+          <thead><tr><th scope="col">房间</th><th scope="col">人数</th><th scope="col">在线成员</th></tr></thead>
+          <tbody id="room-list"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

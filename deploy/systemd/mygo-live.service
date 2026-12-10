@@ -13,6 +13,7 @@ StateDirectory=mygo-live
 StateDirectoryMode=0700
 Environment=MYGO_FIXED_ROOMS_FILE=/var/lib/mygo-live/fixed-rooms.json
 EnvironmentFile=-/etc/mygo-live/admin.env
+EnvironmentFile=-/etc/mygo-live/dashboard.env
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=15s
