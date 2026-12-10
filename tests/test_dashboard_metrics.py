@@ -80,15 +80,65 @@ class DashboardSnapshotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(relay.admin_moderate("game1", {"pid": "pid2", "action": "mute"}))
             self.assertEqual(relay.dashboard_snapshot(), {
                 "rooms": [
-                    {"code": "empty", "name": "Empty", "persistent": True, "max_players": 12, "players": []},
-                    {"code": "fixed", "name": "Permanent", "persistent": True, "max_players": 12,
+                    {"code": "empty", "name": "Empty", "persistent": True, "max_players": 12,
+                     "players": [], "circle": None},
+                    {"code": "fixed", "name": "Permanent", "persistent": True, "max_players": 12, "circle": None,
                      "players": [{"pid": "pid3", "name": "Unmoderated", "host": False, "muted": False, "mic_locked": False}]},
-                    {"code": "game1", "name": "", "persistent": False, "max_players": 12,
+                    {"code": "game1", "name": "", "persistent": False, "max_players": 12, "circle": None,
                      "players": [
                          {"pid": "pid1", "name": "First", "host": True, "muted": False, "mic_locked": True},
                          {"pid": "pid2", "name": "Second", "host": False, "muted": True, "mic_locked": False},
                      ]},
-                    {"code": "pending", "name": "", "persistent": False, "max_players": 12, "players": []},
+                    {"code": "pending", "name": "", "persistent": False, "max_players": 12,
+                     "players": [], "circle": None},
                 ],
                 "connections": {"game": 4, "voice": 0, "pending": 1, "max_game": MAX_CONNECTIONS},
             })
+
+    async def test_chat_history_is_bounded_and_stopping_a_stale_circle_is_safe(self):
+        relay = RoomRelay()
+        app = web.Application()
+        app.on_shutdown.append(relay.shutdown)
+        app.router.add_get("/realtime", relay.handle)
+        topic = TOPIC_PREFIX + "game1"
+        async with TestClient(TestServer(app)) as client:
+            origin = str(client.make_url("/").origin())
+            socket = await client.ws_connect("/realtime", headers={"Origin": origin})
+            await socket.send_json({
+                "topic": topic, "event": "phx_join", "ref": "join",
+                "payload": {"config": {"presence": {"key": "host"}}, "capabilities": ["circle_v2"]},
+            })
+            self.assertEqual((await socket.receive_json(timeout=3))["payload"]["status"], "ok")
+            await socket.send_json({
+                "topic": topic, "event": "presence",
+                "payload": {"event": "track", "payload": {"n": "Host"}},
+            })
+            self.assertEqual((await socket.receive_json(timeout=3))["event"], "presence_state")
+
+            async def action(payload):
+                await socket.send_json({
+                    "topic": topic, "event": "broadcast", "payload": {"event": "act", "payload": payload},
+                })
+
+            for index in range(106):
+                await action({"k": "msg", "m": f"Message {index}", "n": "Forged name"})
+            await action({"k": "cintent", "op": "open", "name": "Test circle", "request": "round-one"})
+            message = await socket.receive_json(timeout=3)
+            self.assertEqual(message["payload"]["payload"]["round"]["id"], "round-one")
+
+            history = relay.dashboard_chat("game1")
+            self.assertEqual(len(history), 100)
+            self.assertEqual([line["text"] for line in history], [f"Message {n}" for n in range(6, 106)])
+            self.assertTrue(all(line["name"] == "Host" and isinstance(line["at"], int) for line in history))
+            self.assertIsNone(relay.dashboard_chat("game2"))
+            self.assertEqual(relay.dashboard_snapshot()["rooms"][0]["circle"], {
+                "id": "round-one", "name": "Test circle", "participants": 1,
+            })
+
+            self.assertEqual(relay.dashboard_stop_circle("game1", "old-round"), "stale_circle")
+            self.assertIsNone(relay.dashboard_stop_circle("game1", "round-one"))
+            message = await socket.receive_json(timeout=3)
+            self.assertIsNone(message["payload"]["payload"]["round"]["id"])
+            self.assertIsNone(relay.dashboard_snapshot()["rooms"][0]["circle"])
+            self.assertTrue(await relay.close_room("game1"))
+            self.assertIsNone(relay.dashboard_chat("game1"))

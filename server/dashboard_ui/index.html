@@ -80,16 +80,22 @@
         <button class="button compact" id="dismiss-member-action" type="button" aria-label="关闭">×</button>
       </div>
       <div id="room-close-controls" hidden>
-        <p class="close-warning">关闭后，当前成员将被移出房间。</p>
+        <p class="close-warning" id="close-warning">关闭后，当前成员将被移出房间。</p>
         <div class="dialog-buttons">
           <button class="button" id="cancel-room-close" type="button" autofocus>取消</button>
-          <button class="button danger" type="button" data-action="close">确认关闭</button>
+          <button class="button danger" id="confirm-close" type="button" data-action="close">确认关闭</button>
         </div>
       </div>
       <div class="dialog-buttons member-actions" id="member-actions" hidden>
         <button class="button" id="member-chat-action" type="button" data-action="mute">禁言</button>
         <button class="button" id="member-mic-action" type="button" data-action="mic_off">强制关麦</button>
         <button class="button danger" type="button" data-action="kick">踢出</button>
+      </div>
+      <div id="room-history" hidden>
+        <ol class="chat-history" id="history-messages" tabindex="0" aria-label="消息列表" hidden></ol>
+        <div class="dialog-buttons history-actions">
+          <button class="button compact" id="refresh-history" type="button">刷新</button>
+        </div>
       </div>
       <p class="notice action-notice" id="action-notice" role="status" hidden></p>
     </dialog>

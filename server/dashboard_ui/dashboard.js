@@ -14,6 +14,9 @@ const actionDialog = element("room-action-dialog");
 const actionNotice = element("action-notice");
 const dismissMemberAction = element("dismiss-member-action");
 const cancelRoomClose = element("cancel-room-close");
+const confirmClose = element("confirm-close");
+const historyMessages = element("history-messages");
+const historyRefresh = element("refresh-history");
 const memberChatAction = element("member-chat-action");
 const memberMicAction = element("member-mic-action");
 const actionButtons = actionDialog.querySelectorAll("button[data-action]");
@@ -21,6 +24,9 @@ const retryLogout = element("retry-logout");
 const numbers = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 const loadNumbers = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const messageClock = new Intl.DateTimeFormat("zh-CN", {
+  month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+});
 const refreshDelay = 5000;
 
 let authenticated = false;
@@ -31,9 +37,11 @@ let rooms = [];
 let roomSignature = null;
 let actionTarget = null;
 let actionRequest = null;
+let historyRequest = null;
 
 const actionDone = {
   close: "房间已关闭。",
+  close_circle: "已关圈。",
   kick: "成员已移出房间。",
   mute: "已禁言。",
   unmute: "已解除禁言。",
@@ -96,12 +104,14 @@ function makeText(tag, content, className) {
   return node;
 }
 
-function roomControl(label, className, room, player) {
+function roomControl(label, className, room, type, id = "") {
   const button = makeText("button", label, className);
   button.type = "button";
   button.dataset.room = room.code;
-  button.dataset.control = `${room.code}/${player?.pid || ""}`;
-  if (player) button.dataset.player = player.pid;
+  button.dataset.control = `${room.code}/${type}/${id}`;
+  button.dataset.type = type;
+  if (type === "member") button.dataset.player = id;
+  if (type === "circle") button.dataset.circle = id;
   button.setAttribute("aria-haspopup", "dialog");
   return button;
 }
@@ -127,11 +137,23 @@ function renderRooms(nextRooms) {
     heading.scope = "row";
     if (room.persistent) heading.append(makeText("span", "固定", "room-type"));
     if (room.name) heading.append(makeText("span", roomCode, "room-code"));
-    const close = roomControl("关闭", "button danger compact room-close", room);
+    const close = roomControl("关闭", "button danger compact room-close", room, "room");
     close.setAttribute("aria-label", `关闭房间 ${room.name || roomCode}`);
-    heading.append(close);
+    const controls = document.createElement("div");
+    controls.className = "room-controls";
+    controls.append(roomControl("聊天记录", "button compact room-history", room, "history"), close);
+    heading.append(controls);
 
     const roster = document.createElement("td");
+    if (room.circle) {
+      const { id, name, participants } = room.circle;
+      const status = document.createElement("div");
+      status.className = "circle-status";
+      status.append(makeText("span", `${name ? `${name} 的圈` : "开圈"} · ${numeric(participants)} 人`));
+      const stop = roomControl("关圈", "button danger compact circle-close", room, "circle", id);
+      status.append(stop);
+      roster.append(status);
+    }
     if (room.players.length) {
       const list = document.createElement("ul");
       list.className = "players";
@@ -139,7 +161,7 @@ function renderRooms(nextRooms) {
         const member = document.createElement("li");
         const className = player.host ? "player-pill host" : "player-pill";
         const name = player.name || "访客";
-        const pill = player.pid ? roomControl(name, className, room, player) : makeText("span", name, className);
+        const pill = player.pid ? roomControl(name, className, room, "member", player.pid) : makeText("span", name, className);
         if (player.host) pill.append(makeText("span", "房主", "host-label"));
         if (player.muted) pill.append(makeText("span", "禁言", "player-state"));
         if (player.mic_locked) pill.append(makeText("span", "已关麦", "player-state"));
@@ -218,6 +240,7 @@ function setAuthenticated(value) {
   actionRequest?.abort();
   actionRequest = null;
   actionTarget = null;
+  clearHistory();
   if (actionDialog.open) actionDialog.close();
   element("dashboard").hidden = !value;
   element("header-actions").hidden = !value;
@@ -246,31 +269,130 @@ function showActionNotice(text, success = false) {
 
 function renderActionDialog() {
   if (!actionTarget) return;
-  const { code, pid, name, stale } = actionTarget;
+  const { code, pid, circleId, name, stale, type } = actionTarget;
   const room = rooms.find(entry => entry.code === code);
   const player = pid ? room?.players.find(entry => entry.pid === pid) : null;
-  const unavailable = stale || !room || Boolean(pid && !player);
-  element("room-action-title").textContent = pid ? `管理 ${player?.name || name}` : `关闭 ${room?.name || name}？`;
-  element("room-close-controls").hidden = Boolean(pid);
-  element("member-actions").hidden = !pid;
-  dismissMemberAction.hidden = !pid;
+  const isHistory = type === "history";
+  const isCircle = type === "circle";
+  const isMember = type === "member";
+  const isConfirmation = !isHistory && !isMember;
+  const roomName = room?.name || `#${code}`;
+  const title = isHistory ? `${roomName} 聊天记录`
+    : isMember ? `管理 ${player?.name || name}`
+    : isCircle ? (name ? `解散 ${name} 的圈？` : "解散当前的圈？") : `关闭 ${roomName}？`;
+  element("room-action-title").textContent = title;
+  element("room-close-controls").hidden = !isConfirmation;
+  element("member-actions").hidden = !isMember;
+  element("room-history").hidden = !isHistory;
+  actionDialog.classList.toggle("history-dialog", isHistory);
+  dismissMemberAction.hidden = isConfirmation;
   dismissMemberAction.disabled = Boolean(actionRequest);
+  if (isHistory) {
+    if (stale || !room) closeRoomHistory();
+    return;
+  }
+
+  const unavailable = stale || !room || (isMember && !player) || (isCircle && room.circle?.id !== circleId);
   cancelRoomClose.disabled = Boolean(actionRequest);
+  element("close-warning").textContent = isCircle ? "参与者将退出当前的圈。" : "关闭后，当前成员将被移出房间。";
+  confirmClose.dataset.action = isCircle ? "close_circle" : "close";
+  confirmClose.textContent = isCircle ? "确认解散" : "确认关闭";
   memberChatAction.dataset.action = player?.muted ? "unmute" : "mute";
   memberChatAction.textContent = player?.muted ? "解除禁言" : "禁言";
   memberMicAction.dataset.action = player?.mic_locked ? "mic_allow" : "mic_off";
   memberMicAction.textContent = player?.mic_locked ? "允许开麦" : "强制关麦";
   for (const button of actionButtons) {
-    button.disabled = unavailable;
+    button.disabled = Boolean(unavailable);
     button.setAttribute("aria-disabled", String(Boolean(actionRequest)));
   }
-  if (unavailable && !actionRequest) showActionNotice(actionErrors[404]);
+  if (unavailable && !actionRequest) showActionNotice(isCircle ? "圈已解散或发生变化。" : actionErrors[404]);
 }
 
-function applyRoomAction(action, room, player) {
+function clearHistory() {
+  const request = historyRequest;
+  historyRequest = null;
+  request?.abort();
+  historyMessages.replaceChildren();
+  historyMessages.hidden = true;
+  historyRefresh.removeAttribute("aria-disabled");
+}
+
+function closeRoomHistory() {
+  actionTarget.stale = true;
+  clearHistory();
+  historyRefresh.setAttribute("aria-disabled", "true");
+  showActionNotice("房间已关闭。");
+}
+
+function renderHistory(messages) {
+  const scrollTop = historyMessages.scrollTop;
+  const atEnd = historyMessages.scrollHeight - historyMessages.clientHeight - scrollTop < 32;
+  const fragment = document.createDocumentFragment();
+  for (const message of messages) {
+    const row = document.createElement("li");
+    const meta = document.createElement("div");
+    meta.className = "chat-meta";
+    meta.append(makeText("strong", message.name || "访客"));
+    const timestamp = new Date(message.at);
+    if (Number.isFinite(timestamp.valueOf())) {
+      const time = makeText("time", messageClock.format(timestamp));
+      time.dateTime = timestamp.toISOString();
+      meta.append(time);
+    }
+    row.append(meta, makeText("p", message.text));
+    fragment.append(row);
+  }
+  historyMessages.replaceChildren(fragment);
+  historyMessages.hidden = messages.length === 0;
+  historyMessages.scrollTop = atEnd ? historyMessages.scrollHeight : scrollTop;
+  showActionNotice(messages.length ? "" : "暂无聊天记录。");
+}
+
+async function refreshHistory() {
+  if (!authenticated || actionTarget?.type !== "history" || actionTarget.stale || historyRequest) return;
+  const controller = new AbortController();
+  historyRequest = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  const code = encodeURIComponent(actionTarget.code);
+  historyRefresh.setAttribute("aria-disabled", "true");
+  showActionNotice("正在读取聊天记录…");
+  try {
+    const response = await request(`/api/rooms/${code}/chat`, { signal: controller.signal });
+    if (historyRequest !== controller) return;
+    if (response.status === 401) {
+      expireSession();
+      return;
+    }
+    if (response.status === 404) {
+      closeRoomHistory();
+      return;
+    }
+    if (!response.ok) {
+      showActionNotice("聊天记录读取失败，请重试。");
+      return;
+    }
+    const { messages } = await response.json();
+    if (historyRequest === controller) renderHistory(messages);
+  } catch {
+    if (historyRequest === controller) showActionNotice("聊天记录读取失败，请重试。");
+  } finally {
+    window.clearTimeout(timeout);
+    if (historyRequest === controller) {
+      historyRequest = null;
+      historyRefresh.removeAttribute("aria-disabled");
+    }
+  }
+}
+
+function applyRoomAction(action, room, player, circleId) {
   if (!room) return;
   if (action === "close") {
     renderRooms(rooms.filter(entry => entry !== room));
+    return;
+  }
+  if (action === "close_circle") {
+    if (room.circle?.id === circleId) room.circle = null;
+    renderRooms(rooms);
     return;
   }
   if (!player) return;
@@ -282,8 +404,9 @@ function applyRoomAction(action, room, player) {
 
 async function runRoomAction(action) {
   if (!authenticated || !actionTarget || actionRequest) return;
-  const { code, pid, key } = actionTarget;
-  const path = `/api/rooms/${encodeURIComponent(code)}`;
+  const { code, pid, key, circleId } = actionTarget;
+  const roomPath = `/api/rooms/${encodeURIComponent(code)}`;
+  const path = pid ? `${roomPath}/moderation` : circleId ? `${roomPath}/circle/${encodeURIComponent(circleId)}` : roomPath;
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 8000);
   actionRequest = controller;
@@ -291,7 +414,7 @@ async function runRoomAction(action) {
   showActionNotice("正在执行…");
   let updateRooms = false;
   try {
-    const response = await request(pid ? `${path}/moderation` : path, pid ? {
+    const response = await request(path, pid ? {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pid, action }),
@@ -302,13 +425,14 @@ async function runRoomAction(action) {
       expireSession();
       return;
     }
-    updateRooms = response.status === 204 || response.status === 404;
+    const stale = response.status === 404 || Boolean(circleId && response.status === 409);
+    updateRooms = response.status === 204 || stale;
     if (response.status !== 204) {
-      if (response.status === 404) actionTarget.stale = true;
+      actionTarget.stale = stale;
       showActionNotice(actionErrors[response.status] || "操作失败，请重试。");
       return;
     }
-    if (action === "close" || action === "kick") {
+    if (action === "close" || action === "close_circle" || action === "kick") {
       actionTarget = null;
       actionDialog.close();
       notice(roomActionNotice, actionDone[action]);
@@ -316,7 +440,7 @@ async function runRoomAction(action) {
       showActionNotice(actionDone[action], true);
     }
     const room = rooms.find(entry => entry.code === code);
-    applyRoomAction(action, room, room?.players.find(entry => entry.pid === pid));
+    applyRoomAction(action, room, room?.players.find(entry => entry.pid === pid), circleId);
     if (!actionDialog.open) focusRoomControl(key);
   } catch {
     if (actionRequest === controller) {
@@ -339,17 +463,18 @@ async function runRoomAction(action) {
 roomList.addEventListener("click", event => {
   const control = event.target.closest("button[data-control]");
   if (!control || actionRequest || actionDialog.open) return;
-  const { room: code, player: pid, control: key } = control.dataset;
+  const { room: code, player: pid, control: key, circle: circleId, type } = control.dataset;
   const room = rooms.find(entry => entry.code === code);
   const player = pid ? room?.players.find(entry => entry.pid === pid) : null;
-  if (!room || (pid && !player)) return;
-  const name = pid ? player.name || "访客" : room.name || `#${code}`;
-  actionTarget = { code, pid, key, name };
+  if (!room || (pid && !player) || (circleId && room.circle?.id !== circleId)) return;
+  const name = pid ? player.name || "访客" : room.circle?.name || "";
+  actionTarget = { code, pid, key, name, circleId, type };
   notice(roomActionNotice, "");
   showActionNotice("");
   renderActionDialog();
   actionDialog.showModal();
-  (pid ? dismissMemberAction : cancelRoomClose).focus();
+  (type === "room" || type === "circle" ? cancelRoomClose : dismissMemberAction).focus();
+  if (type === "history") refreshHistory();
 });
 
 actionDialog.addEventListener("click", event => {
@@ -361,11 +486,13 @@ actionDialog.addEventListener("cancel", event => {
 });
 actionDialog.addEventListener("close", () => {
   const key = actionTarget?.key;
+  clearHistory();
   actionTarget = null;
   if (authenticated && key) focusRoomControl(key);
 });
 dismissMemberAction.addEventListener("click", () => actionDialog.close());
 cancelRoomClose.addEventListener("click", () => actionDialog.close());
+historyRefresh.addEventListener("click", refreshHistory);
 
 async function refresh() {
   if (!authenticated || document.hidden || snapshotRequest) return;

@@ -138,6 +138,22 @@ def create_dashboard_app(
             raise web.HTTPBadRequest()
         return web.Response(status=204)
 
+    async def room_chat(request):
+        require_session(request)
+        messages = relay.dashboard_chat(request.match_info["code"])
+        if messages is None:
+            raise web.HTTPNotFound()
+        return web.json_response({"messages": messages})
+
+    async def stop_circle(request):
+        require_session(request)
+        reason = relay.dashboard_stop_circle(request.match_info["code"], request.match_info["circle_id"])
+        if reason == "room_missing":
+            raise web.HTTPNotFound()
+        if reason == "stale_circle":
+            raise web.HTTPConflict()
+        return web.Response(status=204)
+
     app = web.Application(middlewares=[dashboard_origin], client_max_size=1024)
     app.on_response_prepare.append(_prepare_response)
     app.router.add_get("/", index)
@@ -149,4 +165,6 @@ def create_dashboard_app(
     app.router.add_get("/api/status", status, allow_head=False)
     app.router.add_delete("/api/rooms/{code}", delete_room)
     app.router.add_post("/api/rooms/{code}/moderation", moderate_room)
+    app.router.add_get("/api/rooms/{code}/chat", room_chat, allow_head=False)
+    app.router.add_delete("/api/rooms/{code}/circle/{circle_id}", stop_circle)
     return app

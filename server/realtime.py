@@ -23,6 +23,7 @@ DEFAULT_MAX_ROOM_PLAYERS = 20
 MAX_CONNECTIONS = 256
 MAX_FRAME_BYTES = 8 * 1024
 MAX_PRESENCE_BYTES = 1024
+MAX_ROOM_CHAT_HISTORY = 100
 JOIN_TIMEOUT = 10
 MAX_OUTGOING_FRAMES = 32
 MAX_ACTIONS_PER_BATCH = 16
@@ -322,6 +323,7 @@ class _Room:
     peers: dict[str, _Peer] = field(default_factory=dict)
     media: RoomMedia = field(default_factory=RoomMedia)
     circle: _Circle = field(default_factory=_Circle)
+    chat_history: deque[dict] = field(default_factory=lambda: deque(maxlen=MAX_ROOM_CHAT_HISTORY))
     seq: dict[str, int] = field(default_factory=dict)
     next_seq: int = 0
     last_action: float = -math.inf
@@ -404,12 +406,18 @@ class RoomRelay:
                     "host": pid == host,
                     **self.voice.player_restrictions(topic, pid),
                 })
+            circle = room.circle.round
             rooms.append({
                 "code": topic.removeprefix(TOPIC_PREFIX),
                 "name": room.fixed_name or "",
                 "persistent": room.fixed_name is not None,
                 "max_players": self._max_room_players,
                 "players": players,
+                "circle": {
+                    "id": circle["id"],
+                    "name": circle["name"],
+                    "participants": len(circle["members"]),
+                } if circle and circle["id"] is not None else None,
             })
         return {
             "rooms": rooms,
@@ -448,6 +456,23 @@ class RoomRelay:
         if room is None or room.closing:
             return "room_missing"
         return self.voice.moderate_as_admin(topic, payload)
+
+    def dashboard_chat(self, code: str) -> list[dict] | None:
+        room = self._rooms.get(f"{TOPIC_PREFIX}{code}")
+        if room is None or room.closing:
+            return None
+        return list(room.chat_history)
+
+    def dashboard_stop_circle(self, code: str, circle_id: str) -> str | None:
+        topic = f"{TOPIC_PREFIX}{code}"
+        room = self._rooms.get(topic)
+        if room is None or room.closing:
+            return "room_missing"
+        circle = room.circle.round
+        if circle is None or circle["id"] != circle_id:
+            return "stale_circle"
+        self._circle_close(topic, room)
+        return None
 
     async def revoke_admin(self, session: str) -> None:
         await asyncio.gather(*(
@@ -854,10 +879,18 @@ class RoomRelay:
                     if isinstance(ref, str) and len(ref) <= 32:
                         peer.send(_reply(topic, ref, "host_only"))
                     return True
-                if action == "msg" and self.voice.chat_muted(topic, pid):
-                    if isinstance(ref, str) and len(ref) <= 32:
-                        peer.send(_reply(topic, ref, "chat_muted"))
-                    return True
+                if action == "msg":
+                    if self.voice.chat_muted(topic, pid):
+                        if isinstance(ref, str) and len(ref) <= 32:
+                            peer.send(_reply(topic, ref, "chat_muted"))
+                        return True
+                    text = data.get("m")
+                    if isinstance(text, str) and text.strip():
+                        room.chat_history.append({
+                            "name": str(peer.presence.get("n") or "")[:12],
+                            "text": text.strip()[:100],
+                            "at": now_ms(),
+                        })
                 message = _Action.encode(topic, {**data, "f": pid})
                 room.broadcast_action(peer, message)
         return True

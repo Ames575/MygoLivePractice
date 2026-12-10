@@ -107,6 +107,33 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 204)
         self.close_room.assert_awaited_once_with("room1")
 
+    async def test_chat_and_circle_operations_are_private_and_stops_are_versioned(self):
+        chat_path = "/api/rooms/room1/chat"
+        circle_path = "/api/rooms/room1/circle/round1"
+        headers = {"Origin": self.origin}
+        async with self.client.get(chat_path) as response:
+            self.assertEqual(response.status, 401)
+        async with self.client.delete(circle_path, headers=headers) as response:
+            self.assertEqual(response.status, 401)
+        self.relay.dashboard_chat.assert_not_called()
+        self.relay.dashboard_stop_circle.assert_not_called()
+
+        async with self.client.post("/api/session", json={"key": PASSWORD}, headers=headers) as response:
+            headers["Cookie"] = f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"
+
+        self.relay.dashboard_chat.return_value = [{"name": "Guest", "text": "Hello", "at": 123}]
+        async with self.client.get(chat_path, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(await response.json(), {"messages": self.relay.dashboard_chat.return_value})
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+        async with self.client.delete(circle_path, headers={**headers, "Origin": "https://other.test"}) as response:
+            self.assertEqual(response.status, 403)
+        self.relay.dashboard_stop_circle.assert_not_called()
+        self.relay.dashboard_stop_circle.return_value = "stale_circle"
+        async with self.client.delete(circle_path, headers=headers) as response:
+            self.assertEqual(response.status, 409)
+        self.relay.dashboard_stop_circle.assert_called_once_with("room1", "round1")
+
     async def test_transport_is_tls_by_default_and_forwarded_proto_is_ignored(self):
         dashboard = create_dashboard_app(self.relay, PASSWORD, "127.0.0.1", close_room=self.close_room)
         client = await self.enterAsyncContext(TestClient(TestServer(dashboard)))
