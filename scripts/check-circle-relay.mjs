@@ -89,13 +89,16 @@ function assert(condition, message) {
 
 // The circle button listens for pointerdown/pointerup (tap vs long press), so a
 // plain .click() would never reach it.
-const tapCircle = `(() => {
+const pressCircle = (releaseOutside = false) => `(() => {
   const button = document.querySelector('#wotageiCircle');
   if (!button) return false;
-  button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
-  button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+  const { left, right, top, bottom } = button.getBoundingClientRect();
+  const point = { bubbles: true, pointerId: 1, clientX: (left + right) / 2, clientY: (top + bottom) / 2 };
+  button.dispatchEvent(new PointerEvent('pointerdown', point));
+  button.dispatchEvent(new PointerEvent('pointerup', { ...point, clientX: ${releaseOutside ? 'right + 1' : 'point.clientX'} }));
   return true;
 })()`;
+const tapCircle = pressCircle();
 const openWotageiMenu = "document.querySelector('#wotageiToggle').click()";
 
 const state = `(() => ({
@@ -165,6 +168,22 @@ try {
   console.log('members:', hostJoined.members, guestJoined.members);
   assert(hostJoined.members.length === 2 && guestJoined.members.length === 2, 'both clients agree on circle members');
   assert(hostJoined.members.includes(hostJoined.me) && guestJoined.members.includes(guestJoined.me), 'both players are on the ring');
+
+  // A captured release outside the control cancels the press.
+  await loser.evaluate(pressCircle(true));
+  await sleep(400);
+  const afterCancelledPress = await loser.evaluate(state);
+  assert(afterCancelledPress.members.includes(afterCancelledPress.me), 'release outside the button kept the guest on the ring');
+
+  // A joined guest can leave by pressing the same button they used to join.
+  await loser.evaluate(tapCircle);
+  await Promise.all([winner, loser].map(page =>
+    page.until('window.__session.active && window.__session.members.size === 1 && window.__inRoom()')
+  ));
+  const afterGuestExit = await loser.evaluate(state);
+  assert(!afterGuestExit.members.includes(afterGuestExit.me), 'guest left the circle and stayed in the room');
+  await loser.evaluate(tapCircle);
+  await Promise.all([winner, loser].map(page => page.until('window.__session.members.size === 2')));
 
   // The owner starts a technique; NPCs follow on the other client. A headless
   // background tab pauses requestAnimationFrame, so bring it to the front.
