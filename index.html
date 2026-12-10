@@ -164,7 +164,8 @@
 <link rel="stylesheet" href="./assets/room-song.css">
 <style>
 #vidPanel [hidden] { display: none !important; }
-#biliExternal { text-decoration: none; }
+#biliExternal, #douyuWatch { text-decoration: none; }
+#douyuWatch[hidden] { display: none; }
 #roomVideoSeekRow output { font-variant-numeric: tabular-nums; }
 #vidBtn[hidden] { display: none; }
 #biliScreen { overflow: hidden; }
@@ -231,6 +232,7 @@
   <div class="grp">
     <button class="b" id="bgmBtn" type="button" aria-expanded="false" aria-controls="bgmPanel">🎵 BGM</button>
     <button class="b" id="vidBtn" type="button" aria-expanded="false" aria-controls="vidPanel">📺 背景動画</button>
+    <a class="b" id="douyuWatch" target="_blank" rel="noopener noreferrer" hidden>斗魚 ↗</a>
     <button class="b" id="cam" type="button">視点 <span id="camName">TPP 背後</span><kbd>C</kbd></button>
     <button class="b" id="setBtn" type="button" aria-expanded="false" aria-controls="panel">設定</button>
     <button class="b" id="roomBtn" type="button" aria-expanded="false" aria-controls="roomPanel">👥 ルーム</button>
@@ -276,7 +278,7 @@
 <div id="vidPanel" class="sheet" data-nosnippet>
   <div class="tabp on">
     <div class="row" style="gap:6px">
-      <input id="biliIn" type="text" aria-label="Bilibili" placeholder="BV番号・動画・ライブのURL" autocomplete="off" spellcheck="false">
+      <input id="biliIn" type="text" aria-label="Bilibili・斗魚" placeholder="Bilibili・斗魚のURL" autocomplete="off" spellcheck="false">
     </div>
     <div class="row" id="biliTimeRow" hidden>
       <label for="syncTimeIn" id="syncTimeLbl">開始位置</label>
@@ -1325,8 +1327,8 @@ window.__inRoom=()=>!!T;
 window.__toast=(message)=>tt(message);
 window.__myPid=u.myPid;
 window.__roomJoinAt=()=>u.joinedAt;
-const localRelayCapabilities=["action_batch","roster_delta","voice_v1","room_media","circle_v1","circle_v2"];
-const emptyRoomMedia={joined:false,ready:false,supported:false,host:false,host_id:null,song:null,video:null,revision:0};
+const localRelayCapabilities=["action_batch","roster_delta","voice_v1","room_media","douyu_live","circle_v1","circle_v2"];
+const emptyRoomMedia={joined:false,ready:false,supported:false,douyu:false,host:false,host_id:null,song:null,video:null,revision:0};
 let roomMediaState=emptyRoomMedia;
 let roomMediaClock=null;
 const roomMediaRefs=new Set();
@@ -1340,6 +1342,7 @@ window.RoomMedia={
   now(){return roomMediaClock?roomMediaClock.at+performance.now()-roomMediaClock.received:Date.now()},
   set(kind,media){
     if(!roomMediaState.ready||!roomMediaState.host||!u.joined||!Be())return false;
+    if(kind==="video"&&media?.provider==="douyu"&&!roomMediaState.douyu)return false;
     const ref=String(++u.refN);
     try{u.ws.send(JSON.stringify({topic:u.topic,event:"room_media",payload:{kind,media},ref}))}catch{return false}
     roomMediaRefs.add(ref);
@@ -1759,7 +1762,11 @@ function _onWsMsg(raw){
       T=!0;u.joined=!0;u.tries=0;u.want="";u.joinExisting=response?.persistent===true;
       window.mygoWotagei?.useServerCircle?.(response?.capabilities);
       u.roomMediaLag=Math.min(1000,(performance.now()-u.roomJoinSentAt)/2);
-      publishRoomMedia({...roomMediaState,joined:true,ready:false,host:false,supported:response?.capabilities?.includes("room_media")===true});
+      publishRoomMedia({
+        ...roomMediaState,joined:true,ready:false,host:false,
+        supported:response?.capabilities?.includes("room_media")===true,
+        douyu:response?.capabilities?.includes("douyu_live")===true,
+      });
       _updRoomUrl(u.code);
       _trackPresence();
       const ws=u.ws;
@@ -1801,7 +1808,7 @@ function _onWsMsg(raw){
       r("roomPanel").classList.remove("open");
       r("roomBtn").setAttribute("aria-expanded","false");
     }
-    publishRoomMedia({joined:true,ready:true,supported:true,host:host_id===u.myPid,host_id,song,video,revision});
+    publishRoomMedia({...roomMediaState,ready:true,host:host_id===u.myPid,host_id,song,video,revision});
     return;
   }
   if(m.event==="phx_reply"&&roomMediaRefs.delete(m.ref)){
@@ -3462,7 +3469,7 @@ function Ui(t,e,a){
         seekTime = $("roomVideoSeekTime"), seekEnd = $("roomVideoSeekEnd"),
         syncCatchRow = $("syncCatchRow"),
         syncCatchBtn = $("syncCatchBtn"), captureControls = $("biliCaptureControls"),
-        external = $("biliExternal"), vidTip = $("vidTip"), liveStatus = $("biliLiveStatus"),
+        external = $("biliExternal"), douyuWatch = $("douyuWatch"), vidTip = $("vidTip"), liveStatus = $("biliLiveStatus"),
         actRow = $("biliActRow"), closeBtn = $("biliClose"),
         stageEl = $("biliStage"), camEl = $("biliCam"), scrEl = $("biliScreen");
 
@@ -3471,6 +3478,8 @@ function Ui(t,e,a){
   let mode = ""; // "bili" | "capture"
   const room = window.RoomMedia;
   const liveOrigin = "https://www.bilibili.com";
+  const douyuOrigin = "https://www.douyu.com";
+  const douyuHosts = new Set(["www.douyu.com", "m.douyu.com", "douyu.com"]);
   const words = (zh,ja) => document.documentElement.lang==="ja" ? ja : zh;
   const liveRoomId = value => /^[1-9]\d{0,11}$/.test(value || "");
   // Bilibili redirects these Singapore Major rooms to two aliases of the same page.
@@ -3532,7 +3541,7 @@ function Ui(t,e,a){
     } catch {}
   }
 
-  function parseBili(raw) {
+  function parseVideoSource(raw) {
     const s = (raw || "").trim();
     const bv = value => /^BV[0-9A-Za-z]{10}$/i.test(value||"") ? "BV"+value.slice(2) : null;
     const standalone = s.match(/^(BV[0-9A-Za-z]{10})(?:\?.*)?$/i);
@@ -3540,6 +3549,16 @@ function Ui(t,e,a){
     try { url = new URL(standalone ? "https://www.bilibili.com/video/"+s : /^https?:\/\//i.test(s) ? s : "https://"+s); }
     catch { return null; }
     if (!/^https?:$/.test(url.protocol)||url.username||url.password||url.port) return null;
+    if(douyuHosts.has(url.hostname)){
+      const direct=url.pathname.match(/^\/(?:room\/share\/)?([1-9]\d{0,11})\/?$/)?.[1];
+      if(direct)return {type:"live",provider:"douyu",room_id:direct};
+      const ids=url.searchParams.getAll("rid");
+      if(url.pathname.startsWith("/topic/")&&ids.length===1&&liveRoomId(ids[0])){
+        return {type:"live",provider:"douyu",room_id:ids[0]};
+      }
+      const alias=url.pathname.match(/^\/([A-Za-z][A-Za-z0-9_-]{0,39})\/?$/)?.[1];
+      return alias?{type:"live",provider:"douyu",publicId:alias}:null;
+    }
     if (url.hostname === "live.bilibili.com") {
       const id = url.pathname.match(/^\/(?:blanc\/)?([1-9]\d{0,11})\/?$/)?.[1];
       return id ? {type:"live",publicId:id} : null;
@@ -3559,17 +3578,19 @@ function Ui(t,e,a){
     return {type:"vod",bv:id,p,sec:parseSec(url.searchParams.get("t")),dm:false};
   }
 
-  async function resolveLiveRoom(publicId, controller) {
+  async function resolveLiveRoom({provider,publicId}, controller) {
     if (location.protocol !== "file:") {
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const response = await fetch("/bilibili/live/" + publicId, {signal:controller.signal});
+        const path=provider==="douyu"?"/douyu/live/":"/bilibili/live/";
+        const response = await fetch(path + encodeURIComponent(publicId), {signal:controller.signal});
         if (response.ok) {
           const {room_id} = await response.json();
           if (typeof room_id === "string" && liveRoomId(room_id)) return room_id;
         }
       } catch {} finally { clearTimeout(timeout); }
     }
+    if(provider==="douyu")return null;
     return eventLiveRooms[publicId] ?? publicId;
   }
 
@@ -3579,14 +3600,17 @@ function Ui(t,e,a){
   }
 
   function sourceUrl(media) {
-    if (media.type==="live") return "https://live.bilibili.com/"+media.room_id;
+    if (media.type==="live") {
+      const origin=media.provider==="douyu"?douyuOrigin:"https://live.bilibili.com";
+      return origin+"/"+media.room_id;
+    }
     return "https://www.bilibili.com/video/"+media.bv+(media.p>1?"?p="+media.p:"");
   }
 
   function updUI() {
     const state=room.state;
     const canSet=!state.joined||state.host;
-    const selected=parseBili(inp.value);
+    const selected=parseVideoSource(inp.value);
     const live=selected?.type==="live";
     const canReplay=state.joined&&state.host&&nativeStage?.key===nativeKey(selected)&&nativeStage.video.ended;
     if(!canSet)hideVideoPanel();
@@ -3596,7 +3620,7 @@ function Ui(t,e,a){
     vidBtn.textContent = openingPlayer ? words("📺 正在打开视频", "📺 動画を開いています") :
       active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
     vidBtn.classList.toggle("playing", active);
-    inp.placeholder=words("BV 号、B 站视频或直播链接","BV番号・動画・ライブのURL");
+    inp.placeholder=words("B 站视频、直播或斗鱼直播链接","Bilibili・斗魚のURL");
     inp.disabled=!canSet;
     timeRow.hidden=!state.joined||!canSet||live;
     $("syncTimeLbl").textContent=words("播放起点","開始位置");
@@ -3615,9 +3639,15 @@ function Ui(t,e,a){
       words("同步当前进度","現在位置に同期");
     external.hidden=!currentMedia;
     if(currentMedia)external.href=sourceUrl(currentMedia);
-    external.textContent=words("在 B 站打开","Bilibiliで開く");
+    const douyu=currentMedia?.provider==="douyu";
+    external.textContent=douyu?words("在斗鱼打开","斗魚で開く"):words("在 B 站打开","Bilibiliで開く");
+    douyuWatch.hidden=canSet||!douyu;
+    if(douyuWatch.hidden)douyuWatch.removeAttribute("href");
+    else douyuWatch.href=sourceUrl(currentMedia);
+    douyuWatch.textContent=words("斗鱼 ↗","斗魚 ↗");
+    douyuWatch.setAttribute("aria-label",words("在斗鱼打开直播","斗魚でライブを開く"));
     if(currentFrame?.dataset.roomVideo){
-      const canActivateLive=canSet&&currentMedia?.type==="live"&&(liveNotice==="muted"||liveNotice==="blocked");
+      const canActivateLive=canSet&&currentMedia?.type==="live"&&(douyu||liveNotice==="muted"||liveNotice==="blocked");
       currentFrame.style.pointerEvents=canActivateLive?"auto":"none";
     }
     liveStatus.hidden=liveNotice!=="offline";
@@ -4029,25 +4059,36 @@ function Ui(t,e,a){
     releaseNative(previousNative);
     stopCaptureOnly();
     const live=media.type==="live";
+    const douyu=live&&media.provider==="douyu";
     const sharedVod=shared&&!live;
     const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||
       (/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
     const legacyMobileVod=sharedVod&&appleMobile;
-    const mobileVod=legacyMobileVod||(sharedVod&&/Android/.test(navigator.userAgent));
+    const android=/Android/.test(navigator.userAgent);
+    const mobileVod=legacyMobileVod||(sharedVod&&android);
     let player="https://player.bilibili.com/player.html";
-    if(live)player=liveOrigin+"/blackboard/live/live-activity-player.html";
+    if(douyu){
+      player=(appleMobile||android)?"https://m.douyu.com/"+media.room_id:sourceUrl(media)+"#js-player-video-first";
+    }else if(live)player=liveOrigin+"/blackboard/live/live-activity-player.html";
     // Bilibili's redirected player can leave the screen blank in iOS WebKit.
     else if(legacyMobileVod)player=liveOrigin+"/blackboard/html5mobileplayer.html";
     const src=new URL(player);
-    const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:shared&&!room.state.host?0:1,danmaku:0,entrance:0,recommend:0} :
-      {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
-       danmaku:0,autoplay:mobileVod?"true":shared?1:0,muted:0};
-    // This player treats the presence of muted, including muted=0, as a mute request.
-    if(legacyMobileVod)delete params.muted;
-    src.search=new URLSearchParams(params);
+    if(!douyu){
+      const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:shared&&!room.state.host?0:1,danmaku:0,entrance:0,recommend:0} :
+        {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
+         danmaku:0,autoplay:mobileVod?"true":shared?1:0,muted:0};
+      // This player treats the presence of muted, including muted=0, as a mute request.
+      if(legacyMobileVod)delete params.muted;
+      src.search=new URLSearchParams(params);
+    }
     const ifr = document.createElement("iframe");
     ifr.src = src.href;
-    ifr.title=live?words("B 站直播","Bilibili ライブ"):words("B 站视频","Bilibili 動画");
+    ifr.title=douyu?words("斗鱼直播","斗魚ライブ"):
+      live?words("B 站直播","Bilibili ライブ"):words("B 站视频","Bilibili 動画");
+    if(douyu){
+      ifr.dataset.provider="douyu";
+      ifr.setAttribute("sandbox","allow-scripts allow-same-origin");
+    }
     ifr.setAttribute("scrolling", "no");
     ifr.setAttribute("frameborder", "no");
     // The Bilibili mobile player redirects from player.bilibili.com to www.bilibili.com.
@@ -4180,10 +4221,14 @@ function Ui(t,e,a){
   async function requestVideo() {
     const state=room.state;
     if((state.joined&&!state.host)||liveLookup)return;
-    let media=parseBili(inp.value);
+    let media=parseVideoSource(inp.value);
     if(!media){
-      showToast(words("请输入 BV 号、B 站视频或直播链接","BV番号、動画またはライブのURLを入力してください"));
+      showToast(words("请输入 B 站视频、直播或斗鱼直播链接","Bilibiliの動画・ライブ、または斗魚のライブURLを入力してください"));
       inp.focus();
+      return;
+    }
+    if(media.provider==="douyu"&&state.joined&&!state.douyu){
+      showToast(words("当前联机服务器还不支持斗鱼直播","現在のルームサーバーは斗魚に対応していません"));
       return;
     }
     if(media.publicId){
@@ -4191,11 +4236,16 @@ function Ui(t,e,a){
       const lookup={controller,joined:state.joined,hostId:state.host_id};
       liveLookup=lookup;
       updUI();
-      const roomId=await resolveLiveRoom(media.publicId,controller);
+      const roomId=await resolveLiveRoom(media,controller);
       if(liveLookup!==lookup)return;
       liveLookup=null;
       updUI();
-      media={type:"live",room_id:roomId};
+      if(!roomId){
+        showToast(words("未找到斗鱼房间，请试试带房间号的链接","斗魚ルームが見つかりません。ルーム番号付きのURLをお試しください"));
+        return;
+      }
+      const {publicId,...resolved}=media;
+      media={...resolved,room_id:roomId};
     }
     if(media.type==="vod"&&state.joined){
       const start=syncTimeIn.value.trim();
@@ -4275,6 +4325,7 @@ function Ui(t,e,a){
   window.addEventListener("roommediachange",event=>syncVideo(event.detail));
   window.addEventListener("message",event=>{
     if(event.origin!==liveOrigin||event.source!==currentFrame?.contentWindow||currentMedia?.type!=="live"||
+       currentMedia.provider==="douyu"||
        typeof event.data!=="string"||!event.data.startsWith("playerOperation-"))return;
     let message;
     try{message=JSON.parse(event.data.slice("playerOperation-".length))}catch{return}

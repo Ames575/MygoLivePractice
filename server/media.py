@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 
 MEDIA_CAPABILITY = "room_media"
+DOUYU_CAPABILITY = "douyu_live"
 BVID = re.compile(r"BV[A-Za-z0-9]{10}")
 LIVE_ROOM_ID = re.compile(r"[1-9][0-9]{0,11}")
 
@@ -33,8 +34,13 @@ def _video(media: dict) -> dict:
     mode = media.get("type")
     if mode == "live":
         room_id = media.get("room_id")
+        provider = media.get("provider", "bilibili")
+        if provider not in ("bilibili", "douyu"):
+            raise ValueError("unknown live provider")
         if not isinstance(room_id, str) or not LIVE_ROOM_ID.fullmatch(room_id):
-            raise ValueError("invalid Bilibili live room ID")
+            raise ValueError("invalid live room ID")
+        if provider == "douyu":
+            return {"type": "live", "room_id": room_id, "provider": provider}
         return {"type": "live", "room_id": room_id}
 
     bv = media.get("bv")

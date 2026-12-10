@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSCloseCode, WSMsgType, web
 
 from .admin import ROOM_CODE, AdminAccess
-from .media import MEDIA_CAPABILITY, RoomMedia, now_ms
+from .media import DOUYU_CAPABILITY, MEDIA_CAPABILITY, RoomMedia, now_ms
 from .voice import KICKED_CODE, VOICE_CAPABILITY, VoiceRelay
 
 FIXED_ROOM_CLOSED = 4410
@@ -35,7 +35,10 @@ CIRCLE_CAPABILITY = "circle_v1"
 CIRCLE_AUTH_CAPABILITY = "circle_v2"
 CIRCLE_CAPABILITIES = frozenset({CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY})
 CAPABILITIES = frozenset(
-    {"action_batch", "roster_delta", MEDIA_CAPABILITY, VOICE_CAPABILITY, CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY}
+    {
+        "action_batch", "roster_delta", MEDIA_CAPABILITY, DOUYU_CAPABILITY, VOICE_CAPABILITY,
+        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY,
+    }
 )
 CIRCLE_MAX = 19
 CIRCLE_ACK_LIMIT = 32
@@ -461,19 +464,35 @@ class RoomRelay:
 
     def _publish_media(self, topic: str, room: _Room, *, new_peer: _Peer | None = None) -> None:
         peers = (new_peer,) if new_peer is not None else room.peers.values()
-        message = None
+        messages = {}
+        is_douyu = room.media.video is not None and room.media.video.get("provider") == "douyu"
         for peer in peers:
-            if peer.presence is not None and MEDIA_CAPABILITY in peer.capabilities:
-                if message is None:
-                    message = _encode(topic, "room_media_state", room.media.snapshot(self.voice.host_id(topic)))
-                peer.send(message)
+            if peer.presence is None or MEDIA_CAPABILITY not in peer.capabilities:
+                continue
+            show_video = not is_douyu or DOUYU_CAPABILITY in peer.capabilities
+            if show_video not in messages:
+                snapshot = room.media.snapshot(self.voice.host_id(topic))
+                if not show_video:
+                    # Prior clients route all live IDs to Bilibili.
+                    snapshot["video"] = None
+                messages[show_video] = _encode(topic, "room_media_state", snapshot)
+            peer.send(messages[show_video])
 
     def _set_media(self, topic: str, pid: str, peer: _Peer, payload: dict) -> str | None:
         if self.voice.host_id(topic) != pid:
             return "host_only"
         kind = payload.get("kind")
+        media = payload.get("media")
+        if (
+            kind == "video"
+            and isinstance(media, dict)
+            and media.get("type") == "live"
+            and media.get("provider") == "douyu"
+            and DOUYU_CAPABILITY not in peer.capabilities
+        ):
+            return "invalid_media"
         room = self._rooms[topic]
-        if "media" not in payload or not room.media.update(kind, payload["media"], self._song_files):
+        if "media" not in payload or not room.media.update(kind, media, self._song_files):
             return "invalid_media"
         self._publish_media(topic, room)
 
