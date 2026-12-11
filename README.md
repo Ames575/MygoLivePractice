@@ -153,6 +153,8 @@ MYGO_DASHBOARD_TLS_KEY=/path/to/ip-privkey.pem
 
 本机开发或经 SSH 转发访问时，可设置 `MYGO_DASHBOARD_IP=127.0.0.1` 和面板密码，省略证书。HTTP 监听只在环回地址启用。
 
+游戏内管理员与服务器面板可以额外共用一把密钥。在 root 持有、权限为 `0600` 的 `/etc/mygo-live/shared-admin.env` 设置 `MYGO_SHARED_ADMIN_KEY`，在服务的 systemd drop-in 中加入 `EnvironmentFile=/etc/mygo-live/shared-admin.env` 后重启。用 `openssl rand -hex 32` 生成共用密钥。两个入口仍各自需要原有的启用配置，并继续接受各自的原密钥或密码。
+
 后台按页读取房间文字聊天。配置持久化房间文件时，聊天数据库默认是同目录下的 `room-chat.sqlite3`。也可以用 `MYGO_CHAT_DB` 指定其他服务可写的持久路径。固定房间重启后继续使用原历史，已关闭的房间记录会保留在数据库中。
 
 ### 可选的 WebSocket 直连入口
@@ -179,7 +181,9 @@ sudo systemctl enable mygo-live.service
 sudo systemctl enable --now mygo-live-update.timer
 ```
 
-定时器约每 30 分钟读取上游 `Ames575/MygoLivePractice` 的 `main`，按提交 SHA 下载源码。新版本先以独立账号安装依赖、运行测试并在 `127.0.0.1:18744` 通过健康检查，再原子切换 `current` 并重启服务。正式端口的检查失败时自动恢复上一个版本，更新器保留当前与上一版。暂时缺少服务端入口的版本会留待下一次更新。
+每次推送到 `main`（包括合并 PR）都会运行 GitHub Actions 中的 `Validate production release`。服务器的定时器约每 75 秒查询工作流。只有最近一次推送的工作流通过，且它的提交仍是上游 `main` 的最新提交时，服务器才按提交 SHA 下载源码。连续合并时会部署最新通过验证的提交。
+
+服务器以独立账号安装依赖、运行测试，并在 `127.0.0.1:18744` 进行健康检查。切换前再次确认 `main`，然后原子切换 `current` 并重启服务。正式端口或已配置的面板检查失败时，更新器恢复上一个版本。
 
 可在更新服务的 systemd drop-in 中设置 `MYGO_LIVE_DEFER_ACTIVE_ROOMS=1`，有玩家在线时将已预检版本留到后续检查。用 `MYGO_LIVE_DASHBOARD_CHECK_URL` 配置生产 IP 后台的 HTTPS 地址，可在切换时同时检查面板和匿名访问拦截。使用 `MYGO_LIVE_DASHBOARD_CONNECT_TO` 可将该检查连接到本机监听端口，并继续校验面板证书。候选页面未填直连地址时，更新器会沿用上一版的直连地址。
 

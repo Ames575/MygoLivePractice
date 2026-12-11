@@ -91,6 +91,7 @@ def create_app(
     max_room_players: int = DEFAULT_MAX_ROOM_PLAYERS,
     *,
     admin_key: str | None = None,
+    shared_admin_key: str | None = None,
     fixed_rooms_path: Path | str | None = None,
     chat_db_path: Path | str | None = None,
     dashboard: DashboardListener | None = None,
@@ -101,7 +102,7 @@ def create_app(
         path.name for path in music.glob("*") if path.suffix.lower() == ".mp3" and path.is_file() and not path.is_symlink()
     )
     fixed_rooms = FixedRooms(fixed_rooms_path)
-    admin = AdminAccess(admin_key if fixed_rooms.enabled else None)
+    admin = AdminAccess(admin_key if fixed_rooms.enabled else None, shared_key=shared_admin_key)
     if chat_db_path is None and fixed_rooms_path:
         chat_db_path = Path(fixed_rooms_path).with_name("room-chat.sqlite3")
     chat_store = ChatStore(chat_db_path, fixed_rooms.rooms.keys())
@@ -233,6 +234,7 @@ def create_app(
         panel = create_dashboard_app(
             relay, dashboard.password, dashboard.public_ip, close_room=close_room,
             allow_loopback_http=dashboard.tls is None,
+            shared_admin_key=shared_admin_key,
         )
 
         async def serve_dashboard(_app):
@@ -263,6 +265,7 @@ def main():
         app = create_app(
             args.max_room_players,
             admin_key=os.environ.get("MYGO_ADMIN_KEY"),
+            shared_admin_key=os.environ.get("MYGO_SHARED_ADMIN_KEY"),
             fixed_rooms_path=os.environ.get("MYGO_FIXED_ROOMS_FILE"),
             chat_db_path=os.environ.get("MYGO_CHAT_DB"),
             dashboard=DashboardListener.from_env(os.environ, args.port),

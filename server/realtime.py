@@ -108,8 +108,12 @@ def _arrival(value):
 def _motion(value):
     if value is None:
         return True
-    if not isinstance(value, dict) or set(value) - {"at", "start", "bpm", "id", "next", "circleId"}:
+    if not isinstance(value, dict) or set(value) - {"at", "start", "bpm", "id", "next", "circleId", "releasedAfter"}:
         return False
+    if "releasedAfter" in value:
+        released_after = value["releasedAfter"]
+        if not _identifier(value.get("id")) or not _number(released_after) or released_after < 0:
+            return False
     return (
         all(_number(value.get(key)) for key in ("at", "start", "bpm"))
         and 45 <= value["bpm"] <= 300
@@ -310,6 +314,8 @@ class _Peer:
     capabilities: frozenset[str] = frozenset()
     batch_prefix: bytes | None = None
     last_photo_flash: float = -math.inf
+    last_motion_source_at: float = -math.inf
+    last_motion_at: float = -math.inf
     outgoing: deque[bytes | _Action | _ActionBatch] = field(default_factory=deque)
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     presence: dict | None = None
@@ -768,8 +774,7 @@ class RoomRelay:
         if src_at <= room.circle.last_motion_src_at:
             return
         room.circle.last_motion_src_at = src_at
-        run = {key: motion[key] for key in ("at", "start", "bpm", "id", "next", "circleId") if key in motion}
-        round_state["run"] = run
+        round_state["run"] = motion.copy()
         round_state["runOwner"] = pid
         round_state["baseline"] = motion["at"]
 
@@ -975,17 +980,20 @@ class RoomRelay:
                 motion = data.get("motion")
                 if not isinstance(motion, dict) or not _motion(motion):
                     return True
-                # Rebase the leader's timestamps onto the relay clock first so
-                # both relayed frames and late-join snapshots share one clock.
                 src_at = motion["at"]
+                if src_at <= peer.last_motion_source_at:
+                    return True
+                # Preserve phase when two transitions reach the relay in the same tick.
                 snow = now_ms()
-                delta = snow - src_at
-                rebased_start = motion["start"] + delta
+                at = max(snow, peer.last_motion_at + 1)
+                rebased_start = motion["start"] + (at - src_at)
                 if not _number(rebased_start):
                     return True
-                rebased_motion = {**motion, "at": snow, "start": rebased_start}
+                peer.last_motion_source_at = src_at
+                peer.last_motion_at = at
+                rebased_motion = {**motion, "at": at, "start": rebased_start}
                 self._circle_observe_motion(topic, room, pid, rebased_motion, src_at)
-                data = {**data, "snow": snow, "motion": rebased_motion}
+                data = {**data, "snow": snow, "sourceAt": src_at, "motion": rebased_motion}
             if isinstance(action, str) and 0 < len(action) <= 16 and _valid_action(data, peer.capabilities):
                 if action == "vs":
                     reason = self._set_media(topic, pid, peer, {"kind": "video", "media": {

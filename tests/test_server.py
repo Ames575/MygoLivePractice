@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from aiohttp import WSMsgType, WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
@@ -421,6 +422,48 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         handed = await self.wait_circle(guest, "cstate")
         self.assertEqual(handed["round"]["owner"], "pguest")
         self.assertNotIn("phost", handed["round"]["members"])
+
+    async def test_held_motion_release_survives_relay_and_late_join(self):
+        host, guest = await self.open_room()
+        await self.intent(host, "open", "held-circle", name="Host")
+        await self.wait_circle(host, "cstate")
+        await self.wait_circle(guest, "cstate")
+
+        pressed = {
+            "id": "call-offbeat-hop", "circleId": "held-circle",
+            "at": 1000, "start": 1000, "bpm": 140,
+        }
+        released = {**pressed, "at": 1080, "releasedAfter": 80}
+        async def send_motion(motion):
+            await self.send(host, ROOM, "broadcast", {"event": "act", "payload": {
+                "k": "wmotion", "motion": motion,
+            }}, "motion")
+
+        with patch("server.realtime.now_ms", return_value=5000):
+            await send_motion(pressed)
+            down = await self.wait_circle(guest, "wmotion")
+            self.assertEqual(down["motion"]["at"], 5000)
+            self.assertEqual(down["sourceAt"], 1000)
+
+            await send_motion({**released, "releasedAfter": -5})
+            await send_motion(released)
+            up = await self.wait_circle(guest, "wmotion")
+            self.assertEqual(up["motion"]["releasedAfter"], 80)
+            self.assertEqual(up["sourceAt"], 1080)
+            self.assertEqual(up["snow"], 5000)
+            self.assertGreater(up["motion"]["at"], down["motion"]["at"])
+            self.assertEqual(up["motion"]["at"] - up["motion"]["start"], 80)
+
+            await send_motion(pressed)
+            await self.heartbeat(host, "processed")
+            await self.heartbeat(guest, "no-stale-frame")
+
+        late = await self.connect()
+        await self.join_circle(late, "plate")
+        await self.track_player(late, "plate", "Late")
+        await self.next_event(host, "presence_state", ROOM)
+        snapshot = await self.wait_circle(late, "cstate")
+        self.assertEqual(snapshot["round"]["run"], up["motion"])
 
     async def test_circle_validation_security_and_clock_rebase(self):
         # Reserved sender id "server" cannot join.

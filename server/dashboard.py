@@ -65,6 +65,7 @@ def create_dashboard_app(
     *,
     close_room: Callable[[str], Awaitable[None]],
     allow_loopback_http: bool = False,
+    shared_admin_key: str | None = None,
 ) -> web.Application:
     if not isinstance(password, str) or not password:
         raise ValueError("MYGO_DASHBOARD_PASSWORD is required")
@@ -77,7 +78,9 @@ def create_dashboard_app(
     if allow_loopback_http and str(address) not in {"127.0.0.1", "::1"}:
         raise ValueError("Plain HTTP requires dashboard IP 127.0.0.1 or ::1")
 
-    admin = AdminAccess(password, cookie_name=DASHBOARD_COOKIE, key_name="MYGO_DASHBOARD_PASSWORD")
+    admin = AdminAccess(
+        password, cookie_name=DASHBOARD_COOKIE, key_name="MYGO_DASHBOARD_PASSWORD", shared_key=shared_admin_key,
+    )
     metrics = ServerMetrics()
 
     @web.middleware

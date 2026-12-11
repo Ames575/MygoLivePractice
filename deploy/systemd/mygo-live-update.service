@@ -5,6 +5,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+Environment=MYGO_LIVE_REQUIRE_DEPLOY_WORKFLOW=1
 EnvironmentFile=-/etc/default/mygo-live
 ExecStart=/usr/bin/bash /opt/mygo-live/update.sh
 TimeoutStartSec=12min

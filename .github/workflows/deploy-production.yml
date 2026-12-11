@@ -1,0 +1,41 @@
+name: Validate production release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: mygo-live-production-validation
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    if: github.repository == 'Ames575/MygoLivePractice' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download and validate the main revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            printf 'GitHub did not supply a full commit SHA.\n' >&2
+            exit 64
+          fi
+
+          release=$(mktemp -d "$RUNNER_TEMP/mygo-live.XXXXXXXX")
+          trap 'rm -rf -- "$release"' EXIT
+          curl --disable --fail --silent --show-error --retry 2 \
+            --connect-timeout 10 --max-time 120 \
+            "https://codeload.github.com/Ames575/MygoLivePractice/tar.gz/$GITHUB_SHA" |
+            tar -xz --no-same-owner --no-same-permissions --strip-components=1 -C "$release"
+
+          cd "$release"
+          bash -n deploy/update.sh
+          node scripts/check-wotagei-pose.mjs
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt
+          .venv/bin/python -m unittest discover -s tests -v
