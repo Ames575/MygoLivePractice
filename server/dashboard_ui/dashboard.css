@@ -95,9 +95,8 @@ button, input { font: inherit; }
 .overview-icon::after { border-bottom: 1px solid currentColor; }
 .rooms-icon::after { inset: 4px 0 0; }
 .chat-icon::after { inset: 3px 2px; border-bottom: 1px solid currentColor; }
-.console:not(:has(#room-panel:target, #all-chat:target)) a[href="#overview"],
-.console:has(#room-panel:target) a[href="#room-panel"],
-.console:has(#all-chat:target) a[href="#all-chat"] { color: var(--accent); background: var(--accent-bg); }
+.deployment-icon::after { inset: 3px 4px; border-top: 0; border-left: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(-45deg); }
+.console a[aria-current="location"] { color: var(--accent); background: var(--accent-bg); }
 .sidebar .logout { width: 100%; text-align: left; }
 
 .page {
@@ -127,7 +126,7 @@ button, input { font: inherit; }
   vertical-align: 1px;
   content: "";
 }
-.overview, .room-panel, .all-chat-page { scroll-margin-top: 20px; }
+.overview, .room-panel, .all-chat-page, .deployment-page { scroll-margin-top: 20px; }
 
 .button {
   min-height: 40px;
@@ -322,7 +321,7 @@ button.player-pill:hover { border-color: var(--accent); background: #21394e; }
 .chat-history p { margin-top: 3px; white-space: pre-wrap; }
 .history-actions { margin-top: 10px; }
 
-#dashboard:has(#all-chat:target) > :is(.overview, .room-panel) { display: none; }
+#dashboard:has(:is(#all-chat, #deployment):target) > :is(.overview, .room-panel) { display: none; }
 .all-chat-page .page-header { align-items: center; }
 .all-chat-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .all-chat-scroll {
@@ -343,6 +342,28 @@ button.player-pill:hover { border-color: var(--accent); background: #21394e; }
 .all-chat-text { white-space: pre-wrap; }
 .all-chat-table tbody tr:hover { background: #172334; }
 
+.deployment-page .page-header { align-items: center; }
+.deployment-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.deployment-versions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.deployment-versions > div { min-width: 0; padding: 16px 18px; }
+.deployment-versions > div + div { border-left: 1px solid var(--line); }
+.deployment-versions dt { color: var(--muted); font-size: 13px; font-weight: 650; }
+.deployment-versions dd { margin-top: 6px; min-height: 47px; }
+.deployment-versions a, #deployment-workflow a { color: var(--accent); text-underline-offset: 3px; }
+.deployment-sha { font: 700 20px/1.3 ui-monospace, monospace; }
+.deployment-pr { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.deployment-controls { margin-top: 14px; }
+.deployment-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 16px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+}
+.deployment-footer .notice { flex: 1 1 210px; font-size: 13px; }
+.deployment-footer .notice.success { color: var(--accent); }
 
 @media (max-width: 1100px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -368,7 +389,7 @@ button.player-pill:hover { border-color: var(--accent); background: #21394e; }
   .nav-icon { display: none; }
   .sidebar .logout { width: auto; min-height: 36px; padding: 5px 8px; font-size: 13px; }
   .page { padding: 22px 16px 40px; }
-  .overview, .room-panel, .all-chat-page { scroll-margin-top: 84px; }
+  .overview, .room-panel, .all-chat-page, .deployment-page { scroll-margin-top: 84px; }
 }
 
 @media (max-width: 435px) {
@@ -381,7 +402,8 @@ button.player-pill:hover { border-color: var(--accent); background: #21394e; }
   .page-header { margin-bottom: 14px; }
   .metrics { gap: 8px; margin-bottom: 12px; }
   .metric { min-height: 109px; padding: 11px 12px; }
-  .section-heading, .connections div, .empty, .room-action-notice { padding-inline: 11px; }
+  .section-heading, .connections div, .empty, .room-action-notice,
+  .deployment-versions > div, .deployment-footer { padding-inline: 11px; }
   .connections dd { font-size: 17px; }
   .room-controls .button, .circle-status .button, .player-pill, .history-actions .button { min-height: 36px; }
   .action-dialog { padding: 14px; }
@@ -391,6 +413,10 @@ button.player-pill:hover { border-color: var(--accent); background: #21394e; }
 }
 
 @media (max-width: 600px) {
+  .deployment-versions { grid-template-columns: 1fr; }
+  .deployment-versions > div { padding-block: 10px; }
+  .deployment-versions > div + div { border-top: 1px solid var(--line); border-left: 0; }
+  .deployment-versions dd { min-height: 0; }
   .all-chat-table, .all-chat-table tbody { display: block; }
   .all-chat-table thead {
     position: absolute;

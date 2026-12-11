@@ -21,6 +21,7 @@ from .bilibili import (
 from .chat_store import ChatStore
 from .dashboard import create_dashboard_app
 from .dashboard_tls import load_dashboard_tls
+from .deployment import DeploymentStatus
 from .douyu import add_douyu_routes
 from .realtime import DEFAULT_MAX_ROOM_PLAYERS, ROOM_CODE, RoomRelay
 
@@ -95,6 +96,7 @@ def create_app(
     fixed_rooms_path: Path | str | None = None,
     chat_db_path: Path | str | None = None,
     dashboard: DashboardListener | None = None,
+    deployment_request_file: Path | str | None = None,
 ):
     app = web.Application()
     music = SITE_ROOT / "music"
@@ -235,6 +237,7 @@ def create_app(
             relay, dashboard.password, dashboard.public_ip, close_room=close_room,
             allow_loopback_http=dashboard.tls is None,
             shared_admin_key=shared_admin_key,
+            deployment=DeploymentStatus(deployment_request_file),
         )
 
         async def serve_dashboard(_app):
@@ -269,6 +272,7 @@ def main():
             fixed_rooms_path=os.environ.get("MYGO_FIXED_ROOMS_FILE"),
             chat_db_path=os.environ.get("MYGO_CHAT_DB"),
             dashboard=DashboardListener.from_env(os.environ, args.port),
+            deployment_request_file=os.environ.get("MYGO_LIVE_DEPLOY_REQUEST_FILE"),
         )
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))
