@@ -19,6 +19,7 @@
           <a href="#overview"><span class="nav-icon overview-icon" aria-hidden="true"></span>服务器总览</a>
           <a href="#room-panel"><span class="nav-icon rooms-icon" aria-hidden="true"></span>房间管理</a>
           <a href="#all-chat"><span class="nav-icon chat-icon" aria-hidden="true"></span>全部对话</a>
+          <a href="#deployment"><span class="nav-icon deployment-icon" aria-hidden="true"></span>版本发布</a>
         </nav>
         <button class="button logout" id="logout" type="button">退出登录</button>
       </div>
@@ -114,6 +115,28 @@
               <tbody id="all-chat-list" role="rowgroup"></tbody>
             </table>
           </div>
+        </section>
+
+        <section class="deployment-page" id="deployment" aria-labelledby="deployment-heading" hidden>
+          <header class="page-header">
+            <h1 id="deployment-heading">版本发布</h1>
+            <time id="deployment-updated"></time>
+          </header>
+          <dl class="panel deployment-versions">
+            <div><dt>正式服版本</dt><dd id="deployment-current">—</dd></div>
+            <div><dt>main 最新版本</dt><dd id="deployment-latest">—</dd></div>
+            <div><dt>最新通过验证版本</dt><dd id="deployment-validated">—</dd></div>
+          </dl>
+          <section class="panel deployment-controls" aria-labelledby="deployment-workflow-heading">
+            <header class="section-heading">
+              <h2 id="deployment-workflow-heading">GitHub Actions</h2>
+              <p id="deployment-workflow">—</p>
+            </header>
+            <div class="deployment-footer">
+              <p class="notice" id="deployment-notice" role="status">正在读取版本…</p>
+              <button class="button primary" id="deployment-publish" type="button" disabled>立即发布</button>
+            </div>
+          </section>
         </section>
       </div>
     </main>

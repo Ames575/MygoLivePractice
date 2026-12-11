@@ -16,6 +16,9 @@ const allChatList = element("all-chat-list");
 const allChatNotice = element("all-chat-notice");
 const allChatEarlier = element("all-chat-earlier");
 const allChatReload = element("all-chat-refresh");
+const deploymentPage = element("deployment");
+const deploymentNotice = element("deployment-notice");
+const deploymentPublish = element("deployment-publish");
 const actionDialog = element("room-action-dialog");
 const actionNotice = element("action-notice");
 const dismissMemberAction = element("dismiss-member-action");
@@ -39,6 +42,8 @@ const archiveClock = new Intl.DateTimeFormat("zh-CN", {
   second: "2-digit", hourCycle: "h23",
 });
 const refreshDelay = 5000;
+const deploymentRepository = "https://github.com/Ames575/MygoLivePractice";
+const isReleaseCommit = sha => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha);
 
 let authenticated = false;
 let sessionBusy = false;
@@ -55,6 +60,14 @@ let historyOnLatest = true;
 let allChatRequest = null;
 let allChatBefore = null;
 let allChatOnLatest = true;
+let deploymentRequest = null;
+let deploymentTimer = null;
+let deploymentPublishRequest = null;
+let deploymentInfo = null;
+let deploymentError = "";
+let deploymentTarget = null;
+let deploymentResult = "";
+let deploymentConfirmed = false;
 
 const actionDone = {
   close: "房间已关闭。",
@@ -258,6 +271,9 @@ function stopPolling(abortRequest = true) {
 
 function setAuthenticated(value) {
   stopPolling();
+  stopDeploymentPolling();
+  deploymentInfo = null;
+  deploymentError = "";
   authenticated = value;
   initialSnapshotLoaded = false;
   actionRequest?.abort();
@@ -285,8 +301,9 @@ function roomRequestHeaders(generation) {
 }
 
 function expireSession() {
+  const checkingDeployment = deploymentTarget || deploymentInfo?.pending_sha;
   setAuthenticated(false);
-  notice(loginNotice, "登录已过期，请重新登录。");
+  notice(loginNotice, checkingDeployment ? "请重新登录查看发布结果。" : "登录已过期，请重新登录。");
   password.focus();
 }
 
@@ -507,8 +524,186 @@ async function refreshAllChat(before = null) {
   }
 }
 
+function releaseLink(label, url) {
+  const link = makeText("a", label);
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function renderRelease(id, release) {
+  const node = element(id);
+  const sha = release?.sha;
+  const pr = release?.pr;
+  const signature = JSON.stringify([sha, pr?.number, pr?.title]);
+  if (node.dataset.version === signature) return;
+  node.dataset.version = signature;
+  if (!isReleaseCommit(sha)) {
+    node.textContent = "—";
+    return;
+  }
+  const commit = releaseLink(sha.slice(0, 7), deploymentRepository + "/commit/" + sha);
+  commit.className = "deployment-sha";
+  commit.title = sha;
+  const pullRequest = makeText("span", "", "deployment-pr");
+  if (Number.isSafeInteger(pr?.number) && pr.number > 0) {
+    const label = "PR #" + pr.number + (pr.title ? " · " + pr.title : "");
+    pullRequest.append(releaseLink(label, deploymentRepository + "/pull/" + pr.number));
+  } else {
+    pullRequest.textContent = "未找到对应 PR";
+  }
+  node.replaceChildren(commit, pullRequest);
+}
+
+function renderDeploymentWorkflow(workflow) {
+  const node = element("deployment-workflow");
+  const signature = JSON.stringify([workflow?.status, workflow?.conclusion, workflow?.url]);
+  if (node.dataset.workflow === signature) return;
+  node.dataset.workflow = signature;
+  const outcomes = {
+    success: "验证通过", failure: "验证失败", cancelled: "已取消", timed_out: "验证超时",
+  };
+  const status = { queued: "排队中", in_progress: "验证中", completed: "验证未通过" };
+  const conclusion = workflow?.conclusion;
+  const state = workflow?.status;
+  const label = Object.hasOwn(outcomes, conclusion) ? outcomes[conclusion]
+    : Object.hasOwn(status, state) ? status[state] : "暂无验证记录";
+  const runPath = /^https:\/\/github\.com\/Ames575\/MygoLivePractice\/actions\/runs\/[1-9][0-9]*$/i;
+  if (typeof workflow?.url === "string" && runPath.test(workflow.url)) node.replaceChildren(releaseLink(label, workflow.url));
+  else node.textContent = label;
+}
+
+function updateDeploymentControls() {
+  const data = deploymentInfo;
+  const pending = isReleaseCommit(data?.pending_sha);
+  const sha = data?.validated?.sha;
+  const waiting = deploymentTarget !== null;
+  deploymentPublish.disabled = deploymentPublishRequest !== null || waiting || pending || !data?.can_publish ||
+    data.stale || Boolean(data.error) || Boolean(deploymentError) || !isReleaseCommit(sha) || sha === data.current?.sha;
+  let message = deploymentError;
+  if (!message && (data?.stale || data?.error)) message = "上游版本信息暂时无法更新。";
+  if (!message && deploymentPublishRequest) message = "正在提交发布请求…";
+  if (!message && pending) message = "等待发布 " + data.pending_sha.slice(0, 7) + "…";
+  if (!message && waiting) message = "等待确认 " + deploymentTarget.sha.slice(0, 7) + " 的发布结果…";
+  if (!message) message = deploymentResult;
+  if (!message && !data) message = "正在读取版本…";
+  deploymentNotice.classList.toggle("success", Boolean(deploymentConfirmed && message && message === deploymentResult));
+  notice(deploymentNotice, message);
+}
+
+function renderDeployment(data) {
+  deploymentInfo = data;
+  deploymentError = "";
+  renderRelease("deployment-current", data.current);
+  renderRelease("deployment-latest", data.latest);
+  renderRelease("deployment-validated", data.validated);
+  renderDeploymentWorkflow(data.workflow);
+  const refreshed = element("deployment-updated");
+  const timestamp = data.updated_at;
+  const date = new Date(Number.isFinite(timestamp) && timestamp < 1e12 ? timestamp * 1000 : timestamp);
+  if (timestamp && Number.isFinite(date.valueOf())) {
+    refreshed.dateTime = date.toISOString();
+    refreshed.textContent = (data.stale ? "上次更新 " : "更新于 ") + clock.format(date);
+  } else {
+    refreshed.removeAttribute("datetime");
+    refreshed.textContent = "";
+  }
+  if (deploymentTarget && !data.stale && !data.error) {
+    const sha = deploymentTarget.sha;
+    if (sha === data.current?.sha) {
+      deploymentTarget = null;
+      deploymentConfirmed = true;
+      deploymentResult = "已发布 " + sha.slice(0, 7) + "。";
+    } else if (!data.pending_sha && Date.now() >= deploymentTarget.deadline) {
+      deploymentTarget = null;
+      deploymentResult = "尚未确认 " + sha.slice(0, 7) + " 已发布。";
+    }
+  }
+  updateDeploymentControls();
+}
+
+function stopDeploymentPolling() {
+  window.clearTimeout(deploymentTimer);
+  deploymentTimer = null;
+  const controller = deploymentRequest;
+  deploymentRequest = null;
+  controller?.abort();
+}
+
+async function refreshDeployment() {
+  if (!authenticated || deploymentPage.hidden || document.hidden || deploymentRequest || deploymentPublishRequest) return;
+  stopDeploymentPolling();
+  const controller = new AbortController();
+  deploymentRequest = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await request("/api/deployment", { signal: controller.signal });
+    if (deploymentRequest !== controller) return;
+    if (response.status === 401 || response.status === 403) {
+      expireSession();
+      return;
+    }
+    if (!response.ok) throw new Error("Deployment status unavailable");
+    const data = await response.json();
+    if (deploymentRequest !== controller) return;
+    if (!data || typeof data !== "object") throw new Error("Invalid deployment status");
+    renderDeployment(data);
+  } catch {
+    if (deploymentRequest === controller) {
+      deploymentError = "版本信息读取失败，将自动重试。";
+      updateDeploymentControls();
+    }
+  } finally {
+    window.clearTimeout(timeout);
+    if (deploymentRequest === controller) {
+      deploymentRequest = null;
+      deploymentTimer = window.setTimeout(refreshDeployment, refreshDelay);
+    }
+  }
+}
+
+async function publishDeployment() {
+  const sha = deploymentInfo?.validated?.sha;
+  if (!authenticated || deploymentPublish.disabled || !isReleaseCommit(sha)) return;
+  if (!window.confirm("发布 " + sha.slice(0, 7) + "？服务将重启，当前房间连接会断开。")) return;
+
+  stopDeploymentPolling();
+  const controller = new AbortController();
+  deploymentPublishRequest = controller;
+  deploymentConfirmed = false;
+  deploymentResult = "";
+  deploymentTarget = { sha, deadline: Date.now() + 2 * 60 * 1000 };
+  updateDeploymentControls();
+  const timeout = window.setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await request("/api/deployment/publish", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sha }), signal: controller.signal,
+    });
+    if (deploymentPublishRequest !== controller || response.status === 202) return;
+    deploymentTarget = null;
+    if (response.status === 401) {
+      expireSession();
+    } else if (response.status === 409 || response.status === 412) {
+      deploymentResult = "可发布版本已变化，请核对后重试。";
+    } else {
+      deploymentResult = "发布请求未获确认，正在检查版本。";
+    }
+  } catch {
+    if (deploymentPublishRequest === controller) deploymentTarget.deadline = Date.now() + 15000;
+  } finally {
+    window.clearTimeout(timeout);
+    if (deploymentPublishRequest === controller) {
+      deploymentPublishRequest = null;
+      updateDeploymentControls();
+      refreshDeployment();
+    }
+  }
+}
+
 function syncDashboardView() {
-  const hashes = ["#room-panel", "#all-chat"];
+  const hashes = ["#room-panel", "#all-chat", "#deployment"];
   const view = hashes.includes(location.hash) ? location.hash : "#overview";
   for (const link of document.querySelectorAll("#header-actions nav a")) {
     if (link.hash === view) link.setAttribute("aria-current", "location");
@@ -522,6 +717,18 @@ function syncDashboardView() {
   } else if (wasHidden) {
     allChat.scrollIntoView({ block: "start" });
     refreshAllChat();
+  }
+  const showDeployment = authenticated && view === "#deployment";
+  const deploymentWasHidden = deploymentPage.hidden;
+  deploymentPage.hidden = !showDeployment;
+  if (!showDeployment) {
+    stopDeploymentPolling();
+    deploymentInfo = null;
+    deploymentError = "";
+  } else if (deploymentWasHidden) {
+    deploymentPage.scrollIntoView({ block: "start" });
+    updateDeploymentControls();
+    refreshDeployment();
   }
 }
 
@@ -641,6 +848,7 @@ allChatEarlier.addEventListener("click", () => {
   if (allChatBefore !== null) refreshAllChat(allChatBefore);
 });
 allChatReload.addEventListener("click", () => refreshAllChat());
+deploymentPublish.addEventListener("click", publishDeployment);
 window.addEventListener("hashchange", syncDashboardView);
 
 async function refresh() {
@@ -734,6 +942,11 @@ async function logout() {
   setBusy(true);
   password.value = "";
   retryLogout.hidden = true;
+  deploymentPublishRequest?.abort();
+  deploymentPublishRequest = null;
+  deploymentTarget = null;
+  deploymentResult = "";
+  deploymentConfirmed = false;
   setAuthenticated(false);
   notice(loginNotice, "");
   try {
@@ -751,8 +964,13 @@ async function logout() {
 element("logout").addEventListener("click", logout);
 retryLogout.addEventListener("click", logout);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stopPolling(initialSnapshotLoaded);
-  else refresh();
+  if (document.hidden) {
+    stopPolling(initialSnapshotLoaded);
+    stopDeploymentPolling();
+  } else {
+    refresh();
+    refreshDeployment();
+  }
 });
 
 async function start() {
