@@ -64,27 +64,36 @@ class RoomMedia:
     video: dict | None = None
     revision: int = 0
 
-    def update(self, kind: object, media: object, song_files: frozenset[str]) -> bool:
-        if kind not in ("song", "video"):
-            return False
-        if media is not None:
-            if not isinstance(media, dict):
-                return False
-            try:
-                delay = _number(media.get("delay", 0), 5000)
-                selected = _song(media, song_files) if kind == "song" else _video(media)
-            except ValueError:
-                return False
-            selected["at"] = now_ms() + round(delay)
-        else:
-            selected = None
+    @classmethod
+    def from_live_source(cls, media: dict | None) -> "RoomMedia":
+        if media is None:
+            return cls()
+        if media.get("type") != "live":
+            raise ValueError("invalid stored live source")
+        video = _video(media)
+        # A restored source is immediately playable and has no saved countdown.
+        video["at"] = 0
+        return cls(video=video)
 
+    @staticmethod
+    def prepare(kind: object, media: object, song_files: frozenset[str]) -> dict | None:
+        if kind not in ("song", "video"):
+            raise ValueError("invalid room media kind")
+        if media is None:
+            return None
+        if not isinstance(media, dict):
+            raise ValueError("invalid room media payload")
+        delay = _number(media.get("delay", 0), 5000)
+        selected = _song(media, song_files) if kind == "song" else _video(media)
+        selected["at"] = now_ms() + round(delay)
+        return selected
+
+    def apply(self, kind: str, selected: dict | None) -> None:
         if kind == "song":
             self.song = selected
         else:
             self.video = selected
         self.revision += 1
-        return True
 
     def snapshot(self, host_id: str | None) -> dict:
         return {
