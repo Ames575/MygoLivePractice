@@ -19,6 +19,7 @@ const allChatReload = element("all-chat-refresh");
 const deploymentPage = element("deployment");
 const deploymentNotice = element("deployment-notice");
 const deploymentPublish = element("deployment-publish");
+const deploymentRefresh = element("deployment-refresh");
 const actionDialog = element("room-action-dialog");
 const actionNotice = element("action-notice");
 const dismissMemberAction = element("dismiss-member-action");
@@ -61,6 +62,7 @@ let allChatRequest = null;
 let allChatBefore = null;
 let allChatOnLatest = true;
 let deploymentRequest = null;
+let deploymentRefreshing = false;
 let deploymentTimer = null;
 let deploymentPublishRequest = null;
 let deploymentInfo = null;
@@ -579,6 +581,7 @@ function updateDeploymentControls() {
   const pending = isReleaseCommit(data?.pending_sha);
   const sha = data?.validated?.sha;
   const waiting = deploymentTarget !== null;
+  deploymentRefresh.disabled = deploymentRefreshing || deploymentPublishRequest !== null;
   deploymentPublish.disabled = deploymentPublishRequest !== null || waiting || pending || !data?.can_publish ||
     data.stale || Boolean(data.error) || Boolean(deploymentError) || !isReleaseCommit(sha) || sha === data.current?.sha;
   let message = deploymentError;
@@ -628,20 +631,29 @@ function stopDeploymentPolling() {
   deploymentTimer = null;
   const controller = deploymentRequest;
   deploymentRequest = null;
+  deploymentRefreshing = false;
   controller?.abort();
 }
 
-async function refreshDeployment() {
-  if (!authenticated || deploymentPage.hidden || document.hidden || deploymentRequest || deploymentPublishRequest) return;
+async function refreshDeployment(force = false) {
+  if (!authenticated || deploymentPage.hidden || document.hidden || deploymentPublishRequest) return;
+  if (deploymentRequest && (!force || deploymentRefreshing)) return;
   stopDeploymentPolling();
   const controller = new AbortController();
   deploymentRequest = controller;
+  deploymentRefreshing = force;
+  updateDeploymentControls();
   const timeout = window.setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await request("/api/deployment", { signal: controller.signal });
+    const response = await request(force ? "/api/deployment?refresh=1" : "/api/deployment", { signal: controller.signal });
     if (deploymentRequest !== controller) return;
     if (response.status === 401 || response.status === 403) {
       expireSession();
+      return;
+    }
+    if (response.status === 429 && force) {
+      deploymentResult = "已请求刷新，请稍后再试。";
+      deploymentConfirmed = false;
       return;
     }
     if (!response.ok) throw new Error("Deployment status unavailable");
@@ -658,6 +670,8 @@ async function refreshDeployment() {
     window.clearTimeout(timeout);
     if (deploymentRequest === controller) {
       deploymentRequest = null;
+      deploymentRefreshing = false;
+      updateDeploymentControls();
       deploymentTimer = window.setTimeout(refreshDeployment, refreshDelay);
     }
   }
@@ -849,6 +863,7 @@ allChatEarlier.addEventListener("click", () => {
 });
 allChatReload.addEventListener("click", () => refreshAllChat());
 deploymentPublish.addEventListener("click", publishDeployment);
+deploymentRefresh.addEventListener("click", () => refreshDeployment(true));
 window.addEventListener("hashchange", syncDashboardView);
 
 async function refresh() {

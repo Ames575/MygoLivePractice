@@ -120,7 +120,10 @@
         <section class="deployment-page" id="deployment" aria-labelledby="deployment-heading" hidden>
           <header class="page-header">
             <h1 id="deployment-heading">版本发布</h1>
-            <time id="deployment-updated"></time>
+            <div class="deployment-actions">
+              <time id="deployment-updated"></time>
+              <button class="button compact" id="deployment-refresh" type="button">刷新</button>
+            </div>
           </header>
           <dl class="panel deployment-versions">
             <div><dt>正式服版本</dt><dd id="deployment-current">—</dd></div>

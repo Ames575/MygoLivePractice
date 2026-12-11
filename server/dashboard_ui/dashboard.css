@@ -343,6 +343,7 @@ button.player-pill:hover { border-color: var(--accent); background: #21394e; }
 .all-chat-table tbody tr:hover { background: #172334; }
 
 .deployment-page .page-header { align-items: center; }
+.deployment-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .deployment-versions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .deployment-versions > div { min-width: 0; padding: 16px 18px; }
 .deployment-versions > div + div { border-left: 1px solid var(--line); }
