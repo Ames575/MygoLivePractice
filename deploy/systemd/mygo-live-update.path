@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a MyGO Live Practice dashboard deployment request
+
+[Path]
+PathChanged=/var/lib/mygo-live/deployment.request
+Unit=mygo-live-update.service
+
+[Install]
+WantedBy=multi-user.target

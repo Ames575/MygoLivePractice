@@ -9,6 +9,7 @@ live_port=${MYGO_LIVE_PORT:-18743}
 stage_port=${MYGO_LIVE_STAGE_PORT:-18744}
 dashboard_url=${MYGO_LIVE_DASHBOARD_CHECK_URL:-}
 dashboard_connect_to=${MYGO_LIVE_DASHBOARD_CONNECT_TO:-}
+request_file=${MYGO_LIVE_DEPLOY_REQUEST_FILE:-}
 upstream=Ames575/MygoLivePractice
 
 die() {
@@ -23,7 +24,10 @@ root=$(realpath -m -- "$root")
 (( 10#$live_port > 0 && 10#$live_port <= 65535 && 10#$stage_port > 0 && 10#$stage_port <= 65535 && 10#$live_port != 10#$stage_port )) || die 'Use different valid live and staging ports'
 (( EUID == 0 )) || die 'Run as root to activate the release and restart its systemd unit'
 id "$account" >/dev/null || die 'The service account does not exist'
-(( $(id -u "$account") != 0 )) || die 'The service account must be unprivileged'
+account_uid=$(id -u "$account")
+(( account_uid != 0 )) || die 'The service account must be unprivileged'
+[[ -z "$request_file" || "$request_file" == /var/lib/mygo-live/deployment.request ]] ||
+    die 'Invalid deployment request path'
 group=$(id -gn "$account")
 
 if [[ -n "$dashboard_url" ]]; then
@@ -214,6 +218,58 @@ prune_old_releases() {
     done
 }
 
+deploy_request() {
+    [[ -n "$request_file" ]] || return 0
+    "$python" -I - "$request_file" "$account_uid" "$1" <<'PY_MARKER'
+import os
+import re
+import stat
+import sys
+
+request_path, owner, operation = sys.argv[1:]
+owner_uid = int(owner)
+directory, name = os.path.split(request_path)
+inflight = "deployment.inflight"
+try:
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+except FileNotFoundError:
+    sys.exit(0)
+
+def valid_file(info):
+    return (stat.S_ISREG(info.st_mode) and info.st_uid == owner_uid
+            and info.st_size == 41 and (info.st_mode & 0o022) == 0)
+
+try:
+    try:
+        os.unlink(inflight, dir_fd=directory_fd)
+    except FileNotFoundError:
+        pass
+    if operation == "clear":
+        sys.exit(0)
+
+    try:
+        info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        if not valid_file(info):
+            if not stat.S_ISDIR(info.st_mode):
+                os.unlink(name, dir_fd=directory_fd)
+            sys.exit("mygo-live: ignoring an invalid deployment request file")
+        os.replace(name, inflight, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+    except FileNotFoundError:
+        sys.exit(0)
+
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(inflight, flags, dir_fd=directory_fd), "rb", buffering=0) as request:
+        if not valid_file(os.fstat(request.fileno())):
+            sys.exit("mygo-live: ignoring an invalid deployment request file")
+        contents = request.read(42)
+    if re.fullmatch(rb"[0-9a-f]{40}\n", contents) is None:
+        sys.exit("mygo-live: ignoring a malformed deployment request SHA")
+    print(contents[:-1].decode("ascii"))
+finally:
+    os.close(directory_fd)
+PY_MARKER
+}
+
 cleanup() {
     local status=$?
     trap - EXIT
@@ -240,12 +296,15 @@ cleanup() {
     if [[ -n "$incomplete" ]]; then
         rm -rf -- "$incomplete"
     fi
+    deploy_request clear || printf 'mygo-live: could not clear the deployment request\n' >&2
     exit "$status"
 }
 
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+requested_revision=$(deploy_request claim) || requested_revision=
 
 github_main_revision() {
     "${github[@]}" "https://api.github.com/repos/$upstream/git/ref/heads/main" |
@@ -333,7 +392,9 @@ if [[ -n "$incomplete" ]]; then
     incomplete=
 fi
 
-if [[ "${MYGO_LIVE_DEFER_ACTIVE_ROOMS:-0}" == 1 ]]; then
+if [[ -n "$requested_revision" && "$requested_revision" == "$approved_revision" ]]; then
+    printf 'mygo-live: processing dashboard deployment request for %s\n' "$revision"
+elif [[ "${MYGO_LIVE_DEFER_ACTIVE_ROOMS:-0}" == 1 ]]; then
     players=$(
         curl --disable --noproxy '*' --fail --silent --show-error --max-time 3 "http://127.0.0.1:$live_port/rooms" |
             "$python" -I -c '

@@ -174,7 +174,8 @@ sudo useradd --system --user-group --home-dir /opt/mygo-live --shell /usr/sbin/n
 sudo install -d -m 0755 /opt/mygo-live
 sudo install -m 0755 deploy/update.sh /opt/mygo-live/update.sh
 sudo install -m 0644 deploy/systemd/mygo-live.service \
-  deploy/systemd/mygo-live-update.service deploy/systemd/mygo-live-update.timer /etc/systemd/system/
+  deploy/systemd/mygo-live-update.service deploy/systemd/mygo-live-update.timer \
+  deploy/systemd/mygo-live-update.path /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl start mygo-live-update.service
 sudo systemctl enable mygo-live.service
@@ -186,6 +187,8 @@ sudo systemctl enable --now mygo-live-update.timer
 服务器以独立账号安装依赖、运行测试，并在 `127.0.0.1:18744` 进行健康检查。切换前再次确认 `main`，然后原子切换 `current` 并重启服务。正式端口或已配置的面板检查失败时，更新器恢复上一个版本。
 
 可在更新服务的 systemd drop-in 中设置 `MYGO_LIVE_DEFER_ACTIVE_ROOMS=1`，有玩家在线时将已预检版本留到后续检查。用 `MYGO_LIVE_DASHBOARD_CHECK_URL` 配置生产 IP 后台的 HTTPS 地址，可在切换时同时检查面板和匿名访问拦截。使用 `MYGO_LIVE_DASHBOARD_CONNECT_TO` 可将该检查连接到本机监听端口，并继续校验面板证书。候选页面未填直连地址时，更新器会沿用上一版的直连地址。
+
+启用后台面板的手动部署时，在 `mygo-live.service` 和 `mygo-live-update.service` 的 systemd drop-in 中设置 `MYGO_LIVE_DEPLOY_REQUEST_FILE=/var/lib/mygo-live/deployment.request`，然后执行 `sudo systemctl daemon-reload` 和 `sudo systemctl enable --now mygo-live-update.path`。游戏服务重启后会读取新配置。手动请求只允许部署已通过 GitHub Actions 验证的当前 `main`，并允许为这次部署重启联机。定时器仍会重试常规自动部署。
 
 Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上可用 `curl -fsS http://127.0.0.1:18743/healthz` 检查服务，或用 `journalctl -u mygo-live-update.service -n 30` 查看最近发布结果。
 
@@ -221,7 +224,7 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 ├── scripts/                      # 地下艺骨架与浏览器回归脚本
 ├── deploy/
 │   ├── update.sh                 # Lightsail 拉取、单测、预检与原子回滚脚本
-│   └── systemd/                  # systemd 服务与 30 分钟自动更新定时器
+│   └── systemd/                  # systemd 服务、更新定时器与部署请求监听
 └── requirements.txt              # Python 服务端依赖
 ```
 
