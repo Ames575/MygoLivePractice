@@ -10,6 +10,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .admin import ROOM_CODE, AdminAccess
+from .deployment import DeploymentStatus, valid_sha
 from .metrics import ServerMetrics
 
 
@@ -66,6 +67,7 @@ def create_dashboard_app(
     close_room: Callable[[str], Awaitable[None]],
     allow_loopback_http: bool = False,
     shared_admin_key: str | None = None,
+    deployment: DeploymentStatus | None = None,
 ) -> web.Application:
     if not isinstance(password, str) or not password:
         raise ValueError("MYGO_DASHBOARD_PASSWORD is required")
@@ -81,6 +83,7 @@ def create_dashboard_app(
     admin = AdminAccess(
         password, cookie_name=DASHBOARD_COOKIE, key_name="MYGO_DASHBOARD_PASSWORD", shared_key=shared_admin_key,
     )
+    deployment = deployment if deployment is not None else DeploymentStatus()
     metrics = ServerMetrics()
 
     @web.middleware
@@ -131,6 +134,31 @@ def create_dashboard_app(
     async def server_metrics(request):
         require_session(request)
         return web.json_response(metrics_payload())
+
+    async def deployment_status(request):
+        require_session(request)
+        snapshot = await deployment.snapshot(refresh=request.query.get("refresh") == "1")
+        require_session(request)
+        return web.json_response(snapshot)
+
+    async def publish_deployment(request):
+        require_session(request)
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except (ValueError, RecursionError):
+            raise web.HTTPBadRequest() from None
+        sha = data.get("sha") if isinstance(data, dict) else None
+        if not valid_sha(sha):
+            return web.json_response({"error": "invalid_sha"}, status=400)
+        await deployment.snapshot()
+        require_session(request)
+        error = deployment.request_publish(sha)
+        if error:
+            status = 503 if error in {"publish_unavailable", "github_unavailable"} else 409
+            return web.json_response({"error": error}, status=status)
+        return web.json_response({"pending_sha": sha}, status=202)
 
     async def delete_room(request):
         require_session(request)
@@ -220,6 +248,8 @@ def create_dashboard_app(
     app.router.add_delete("/api/session", admin.logout)
     app.router.add_get("/api/status", status, allow_head=False)
     app.router.add_get("/api/metrics", server_metrics, allow_head=False)
+    app.router.add_get("/api/deployment", deployment_status, allow_head=False)
+    app.router.add_post("/api/deployment/publish", publish_deployment)
     app.router.add_get("/api/chat", global_chat, allow_head=False)
     app.router.add_delete("/api/rooms/{code}", delete_room)
     app.router.add_post("/api/rooms/{code}/moderation", moderate_room)
