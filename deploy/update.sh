@@ -57,7 +57,7 @@ if [[ -L "$current" ]]; then
 fi
 
 as_app=(runuser --user "$account" -- env -i PATH=/usr/bin:/bin HOME="$root" PYTHONDONTWRITEBYTECODE=1)
-fetch=(curl --disable --fail --silent --show-error --connect-timeout 8 --retry 2 --retry-delay 1)
+github=(curl --disable --fail --silent --show-error --connect-timeout 8 --max-time 20 -H 'Accept: application/vnd.github+json')
 candidate=
 incomplete=
 switch_tmp=
@@ -247,11 +247,40 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-revision=$(
-    "${fetch[@]}" --max-time 20 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$upstream/commits/main" |
-        "$python" -I -c 'import json, sys; print(json.load(sys.stdin)["sha"])'
-)
+github_main_revision() {
+    "${github[@]}" "https://api.github.com/repos/$upstream/git/ref/heads/main" |
+        "$python" -I -c '
+import json, sys
+ref = json.load(sys.stdin)
+assert ref["ref"] == "refs/heads/main" and ref["object"]["type"] == "commit"
+print(ref["object"]["sha"])
+'
+}
+
+approved_revision=
+if [[ "${MYGO_LIVE_REQUIRE_DEPLOY_WORKFLOW:-0}" == 1 ]]; then
+    approved_revision=$(
+        "${github[@]}" "https://api.github.com/repos/$upstream/actions/workflows/deploy-production.yml/runs?branch=main&event=push&per_page=1" |
+            "$python" -I -c '
+import json
+import sys
+
+runs = json.load(sys.stdin)["workflow_runs"]
+if runs:
+    run = runs[0]
+    if (run["head_branch"] == "main" and run["event"] == "push"
+            and run["status"] == "completed" and run["conclusion"] == "success"):
+        print(run["head_sha"])
+'
+    ) || die 'Unable to verify the production workflow'
+    [[ -n "$approved_revision" ]] || exit 0
+    [[ "$approved_revision" =~ ^[0-9a-f]{40}$ ]] || die 'GitHub returned an invalid workflow commit SHA'
+    [[ "$previous" != "$releases/$approved_revision" ]] || exit 0
+fi
+
+revision=$(github_main_revision) || die 'Unable to read the upstream main ref'
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || die 'GitHub returned an invalid commit SHA'
+[[ -z "$approved_revision" || "$revision" == "$approved_revision" ]] || exit 0
 release="$releases/$revision"
 if [[ "$previous" == "$release" ]] || [[ -f "$skipped" && "$(< "$skipped")" == "$revision" ]]; then
     exit 0
@@ -320,6 +349,14 @@ print(sum(counts))
     ) || die 'Unable to verify active room occupancy'
     if [[ "$players" != 0 ]]; then
         printf 'mygo-live: deferring %s while %s players are online\n' "$revision" "$players"
+        exit 0
+    fi
+fi
+
+if [[ -n "$approved_revision" ]]; then
+    latest=$(github_main_revision) || die 'Unable to recheck the upstream main ref'
+    if [[ "$latest" != "$approved_revision" ]]; then
+        printf 'mygo-live: main moved after validating %s, waiting for the new workflow\n' "$approved_revision"
         exit 0
     fi
 fi
