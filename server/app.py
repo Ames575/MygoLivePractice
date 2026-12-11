@@ -170,7 +170,11 @@ def create_app(
                 fixed_rooms.remove(code)
             except OSError:
                 raise web.HTTPServiceUnavailable(headers=headers) from None
-        if not await relay.close_room(code):
+        try:
+            closed = await relay.close_room(code)
+        except sqlite3.Error:
+            raise web.HTTPServiceUnavailable(headers=headers) from None
+        if not closed:
             raise web.HTTPNotFound(headers=headers)
 
     async def admin_close_room(request):
