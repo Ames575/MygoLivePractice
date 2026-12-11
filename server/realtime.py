@@ -398,6 +398,12 @@ class _Room:
     action_flush: asyncio.TimerHandle | None = None
     fixed_name: str | None = None
     closing: bool = False
+    close_committed: bool = False
+    fixed_video_lock: asyncio.Lock | None = field(init=False, default=None)
+
+    def __post_init__(self) -> None:
+        if self.fixed_name is not None:
+            self.fixed_video_lock = asyncio.Lock()
 
     @property
     def player_count(self) -> int:
@@ -438,10 +444,14 @@ class RoomRelay:
         self._song_files = song_files
         self._chat_store = chat_store
         fixed_chat_keys = chat_store.fixed_keys if chat_store is not None else {}
-        self._rooms = {
-            f"{TOPIC_PREFIX}{code}": _Room(fixed_name=name, chat_key=fixed_chat_keys.get(code) or uuid4().hex)
-            for code, name in (fixed_rooms or {}).items()
-        }
+        fixed_live_sources = chat_store.fixed_live_sources if chat_store is not None else {}
+        self._rooms: dict[str, _Room] = {}
+        for code, name in (fixed_rooms or {}).items():
+            room_key = fixed_chat_keys.get(code) or uuid4().hex
+            self._rooms[f"{TOPIC_PREFIX}{code}"] = _Room(
+                fixed_name=name, chat_key=room_key, media=RoomMedia.from_live_source(fixed_live_sources.get(room_key)),
+            )
+        self._fixed_room_writes: set[asyncio.Task] = set()
         self._admin = admin
         self._pending_sockets: set[web.WebSocketResponse] = set()
         self._game_sockets: set[web.WebSocketResponse] = set()
@@ -520,7 +530,41 @@ class RoomRelay:
         if room is None or room.closing:
             return False
         room.closing = True
-        await self._archive_chat(room)
+        if room.fixed_video_lock is not None:
+            await self._finish_fixed_room_write(self._archive_and_close_fixed(topic, room))
+        else:
+            await self._archive_chat(room)
+            await self._disconnect_room(topic, room)
+        return True
+
+    async def _finish_fixed_room_write(self, operation):
+        # Disk work and its corresponding relay update must finish together,
+        # even if the requesting WebSocket or HTTP client disappears.
+        task = asyncio.create_task(operation)
+        self._fixed_room_writes.add(task)
+        task.add_done_callback(self._fixed_room_write_done)
+        return await asyncio.shield(task)
+
+    def _fixed_room_write_done(self, task: asyncio.Task) -> None:
+        self._fixed_room_writes.discard(task)
+        if not task.cancelled():
+            task.exception()
+
+    async def _archive_and_close_fixed(self, topic: str, room: _Room) -> None:
+        async with room.fixed_video_lock:
+            try:
+                if self._chat_store is not None:
+                    await self._chat_store.archive(room.chat_key)
+            except sqlite3.Error:
+                # Keep this generation reserved so a new room cannot inherit
+                # the old source after a failed archive.
+                room.closing = False
+                self._publish_media(topic, room)
+                raise
+        await self._disconnect_room(topic, room)
+
+    async def _disconnect_room(self, topic: str, room: _Room) -> None:
+        room.close_committed = True
         if not room.peers:
             if self._rooms.get(topic) is room:
                 del self._rooms[topic]
@@ -529,7 +573,6 @@ class RoomRelay:
                 peer.socket.close(code=ROOM_CLOSED, message=b"room_closed", drain=False)
                 for peer in room.peers.values()
             ), return_exceptions=True)
-        return True
 
     async def _archive_chat(self, room: _Room) -> None:
         if self._chat_store is not None:
@@ -559,6 +602,11 @@ class RoomRelay:
         if self._chat_store is None:
             return {"messages": [], "before": None}
         return await self._chat_store.global_page(before)
+
+    async def dashboard_live_sources(self, before: int | None = None) -> dict:
+        if self._chat_store is None:
+            return {"events": [], "before": None}
+        return await self._chat_store.live_source_history(before)
 
     def dashboard_stop_circle(self, code: str, circle_id: str) -> str | None:
         topic = f"{TOPIC_PREFIX}{code}"
@@ -590,6 +638,7 @@ class RoomRelay:
             *(socket.close(code=WSCloseCode.GOING_AWAY) for socket in sockets),
             return_exceptions=True,
         )
+        await asyncio.gather(*tuple(self._fixed_room_writes), return_exceptions=True)
         await self.voice.shutdown()
 
     def _publish_presence(
@@ -645,7 +694,7 @@ class RoomRelay:
                 messages[show_video] = _encode(topic, "room_media_state", snapshot)
             peer.send(messages[show_video])
 
-    def _set_media(self, topic: str, pid: str, peer: _Peer, payload: dict) -> str | None:
+    async def _set_media(self, topic: str, pid: str, peer: _Peer, payload: dict) -> str | None:
         if self.voice.host_id(topic) != pid:
             return "host_only"
         kind = payload.get("kind")
@@ -659,8 +708,53 @@ class RoomRelay:
         ):
             return "invalid_media"
         room = self._rooms[topic]
-        if "media" not in payload or not room.media.update(kind, media, self._song_files):
+        if "media" not in payload:
             return "invalid_media"
+        try:
+            selected = RoomMedia.prepare(kind, media, self._song_files)
+        except ValueError:
+            return "invalid_media"
+        if kind == "video" and room.fixed_video_lock is not None:
+            return await self._finish_fixed_room_write(self._set_fixed_video(topic, room, pid, peer, selected))
+        self._apply_media(topic, room, pid, peer, kind, selected)
+        return None
+
+    async def _set_fixed_video(
+        self, topic: str, room: _Room, pid: str, peer: _Peer, selected: dict | None,
+    ) -> str | None:
+        async with room.fixed_video_lock:
+            if room.closing or self._rooms.get(topic) is not room:
+                return "room_closed"
+            if room.peers.get(pid) is not peer or self.voice.host_id(topic) != pid or (
+                self._admin is not None and not self._admin.is_active(peer.admin_session)
+            ):
+                return "host_only"
+            previous = room.media.video
+            old_live = previous is not None and previous["type"] == "live"
+            new_live = selected is not None and selected["type"] == "live"
+            if (old_live or new_live) and self._chat_store is not None:
+                name = peer.presence.get("n")
+                actor = name.strip()[:12] if isinstance(name, str) else None
+                try:
+                    await self._chat_store.set_live_source(
+                        room.chat_key, topic.removeprefix(TOPIC_PREFIX),
+                        selected.get("provider", "bilibili") if new_live else None,
+                        selected["room_id"] if new_live else None,
+                        actor or None, now_ms(),
+                        "set" if new_live else ("stop" if selected is None else "replace"),
+                    )
+                except (sqlite3.Error, ValueError, RuntimeError) as error:
+                    LOGGER.error("Could not save fixed-room live source (%s)", type(error).__name__)
+                    return "live_source_storage_unavailable"
+            self._apply_media(topic, room, pid, peer, "video", selected)
+        return None
+
+    def _apply_media(
+        self, topic: str, room: _Room, pid: str, peer: _Peer, kind: str, selected: dict | None,
+    ) -> None:
+        room.media.apply(kind, selected)
+        if room.closing:
+            return
         self._publish_media(topic, room)
 
         video = room.media.legacy_vod() if kind == "video" else None
@@ -674,7 +768,6 @@ class RoomRelay:
                             "by": peer.presence.get("n", ""), "cd": max(1, video["at"] - now_ms()),
                         })
                     other.send_action(action)
-        return None
 
     # --- 開圈 (circle) authoritative state ---------------------------------
     # The browser keeps rendering the ring, NPCs and seats; this process keeps
@@ -931,7 +1024,7 @@ class RoomRelay:
                 peer.send(_reply(topic, ref, reason))
             return True
         if event == "room_media" and MEDIA_CAPABILITY in peer.capabilities:
-            reason = self._set_media(topic, pid, peer, payload)
+            reason = await self._set_media(topic, pid, peer, payload)
             if isinstance(ref, str) and len(ref) <= 32:
                 peer.send(_reply(topic, ref, reason))
             return True
@@ -996,7 +1089,7 @@ class RoomRelay:
                 data = {**data, "snow": snow, "sourceAt": src_at, "motion": rebased_motion}
             if isinstance(action, str) and 0 < len(action) <= 16 and _valid_action(data, peer.capabilities):
                 if action == "vs":
-                    reason = self._set_media(topic, pid, peer, {"kind": "video", "media": {
+                    reason = await self._set_media(topic, pid, peer, {"kind": "video", "media": {
                         "type": "vod", "bv": data.get("bv"), "p": data.get("p", 1),
                         "sec": data.get("sec", 0), "dm": data.get("dm") in (True, 1),
                         "delay": data.get("cd", 3000),
@@ -1056,13 +1149,13 @@ class RoomRelay:
             if room.action_flush is not None:
                 room.action_flush.cancel()
             room.action_flush = None
-            if room.fixed_name is None or room.closing:
+            if room.fixed_name is None or room.close_committed:
                 del self._rooms[topic]
                 if not room.closing:
                     await self._archive_chat(room)
         elif peer.presence is not None:
             self._publish_presence(topic, room, remove=pid)
-            if was_host:
+            if was_host and not room.closing:
                 self._publish_media(topic, room)
 
     async def handle(self, request: web.Request) -> web.WebSocketResponse:

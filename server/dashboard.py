@@ -212,6 +212,16 @@ def create_dashboard_app(
         require_session(request)
         return web.json_response(page)
 
+    async def live_sources(request):
+        require_session(request)
+        before = history_cursor(request)
+        try:
+            page = await relay.dashboard_live_sources(before)
+        except sqlite3.Error:
+            raise web.HTTPServiceUnavailable() from None
+        require_session(request)
+        return web.json_response(page)
+
     async def room_chat(request):
         require_session(request)
         code = request.match_info["code"]
@@ -251,6 +261,7 @@ def create_dashboard_app(
     app.router.add_get("/api/deployment", deployment_status, allow_head=False)
     app.router.add_post("/api/deployment/publish", publish_deployment)
     app.router.add_get("/api/chat", global_chat, allow_head=False)
+    app.router.add_get("/api/live-sources", live_sources, allow_head=False)
     app.router.add_delete("/api/rooms/{code}", delete_room)
     app.router.add_post("/api/rooms/{code}/moderation", moderate_room)
     app.router.add_get("/api/rooms/{code}/chat", room_chat, allow_head=False)

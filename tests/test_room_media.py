@@ -1,9 +1,15 @@
 import asyncio
+import sqlite3
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from server.admin import FixedRooms
 from server.app import SITE_ROOT, create_app
+from server.chat_store import ChatStore
 from server.media import now_ms
 
 
@@ -13,11 +19,16 @@ SONG = {"file": SONG_FILE, "position": 12.5, "playing": True, "loop": False}
 VOD = {"type": "vod", "bv": "BV1Q541167Qg", "p": 2, "sec": 20, "dm": False}
 LIVE = {"type": "live", "room_id": "22603245"}
 DOUYU = {"type": "live", "room_id": "288016", "provider": "douyu"}
+FIXED_KEY = "test-fixed-room-live-admin-key-7bf284fc"
+FIXED_ROOM = {"code": "media01", "name": "固定舞台"}
 
 
 class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.client = TestClient(TestServer(create_app()))
+        await self.start_server()
+
+    async def start_server(self, **options):
+        self.client = TestClient(TestServer(create_app(**options)))
         self.addAsyncCleanup(self.client.close)
         await self.client.start_server()
         self.origin = str(self.client.make_url("/").origin())
@@ -32,8 +43,8 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
                 if message["event"] == event:
                     return message["payload"]
 
-    async def join(self, pid, *, modern=True, douyu=False, topic=ROOM):
-        socket = await self.client.ws_connect("/realtime", headers={"Origin": self.origin})
+    async def join(self, pid, *, modern=True, douyu=False, topic=ROOM, headers=None, name=None):
+        socket = await self.client.ws_connect("/realtime", headers=headers or {"Origin": self.origin})
         capabilities = ["room_media"] if modern else []
         if douyu:
             capabilities.append("douyu_live")
@@ -45,12 +56,12 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply["status"], "ok")
         self.assertEqual("room_media" in reply["response"].get("capabilities", []), modern)
         self.assertEqual("douyu_live" in reply["response"].get("capabilities", []), douyu)
-        await self.send(socket, "presence", {"event": "track", "payload": {"n": pid}}, topic=topic)
+        await self.send(socket, "presence", {"event": "track", "payload": {"n": pid if name is None else name}}, topic=topic)
         await self.read(socket, "presence_state")
         return socket
 
-    async def set_media(self, socket, kind, media, error=None):
-        await self.send(socket, "room_media", {"kind": kind, "media": media}, "media")
+    async def set_media(self, socket, kind, media, error=None, *, topic=ROOM):
+        await self.send(socket, "room_media", {"kind": kind, "media": media}, "media", topic)
         reply = await self.read(socket, "phx_reply")
         if error is None:
             self.assertEqual(reply, {"status": "ok", "response": {}})
@@ -59,6 +70,29 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
 
     async def act(self, socket, data):
         await self.send(socket, "broadcast", {"event": "act", "payload": data}, "old")
+
+    async def prepare_fixed_room(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.fixed_path = Path(directory.name) / "rooms.json"
+        FixedRooms(self.fixed_path).add(FIXED_ROOM["code"], FIXED_ROOM["name"])
+        await self.restart_fixed_server()
+
+    async def restart_fixed_server(self):
+        await self.client.close()
+        await self.start_server(admin_key=FIXED_KEY, fixed_rooms_path=self.fixed_path)
+
+    async def login_fixed_admin(self):
+        headers = {"Origin": self.origin}
+        async with self.client.post("/admin/session", json={"key": FIXED_KEY}, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            cookie, = response.cookies.values()
+            return {**headers, "Cookie": f"{cookie.key}={cookie.value}"}
+
+    async def fixed_video(self):
+        async with self.client.get("/rooms/media01/video") as response:
+            self.assertEqual(response.status, 200)
+            return (await response.json())["video"]
 
     async def test_preflight_reads_only_current_video_and_server_time(self):
         async with self.client.get("/rooms/media01/video") as response:
@@ -218,3 +252,168 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.read(guest, "room_media_state"))["host_id"], "guest")
         await self.set_media(guest, "video", {**VOD, "p": 3})
         self.assertEqual((await self.read(old_guest, "broadcast"))["payload"]["p"], 3)
+
+    async def test_fixed_bilibili_and_douyu_restore_without_the_admin(self):
+        await self.prepare_fixed_room()
+        for media in (LIVE, DOUYU):
+            with self.subTest(media=media):
+                viewer = await self.join("viewer", douyu=True)
+                await self.read(viewer, "room_media_state")
+                await self.set_media(viewer, "video", media, "host_only")
+                host = await self.join("host", douyu=True, headers=await self.login_fixed_admin(), name=" 舞台\n主  ")
+                await self.set_media(host, "song", SONG)
+                await self.set_media(host, "video", {**media, "actor": "spoofed", "url": "https://ignored.invalid/"})
+                await self.restart_fixed_server()
+
+                expected = {**media, "at": 0}
+                self.assertEqual(await self.fixed_video(), expected)
+                late = await self.join("late", douyu=True)
+                restored = await self.read(late, "room_media_state")
+                self.assertEqual(restored["video"], expected)
+                self.assertIsNone(restored["song"])
+                self.assertIsNone(restored["host_id"])
+                old_viewer = await self.join("old_viewer")
+                self.assertEqual(
+                    (await self.read(old_viewer, "room_media_state"))["video"],
+                    None if media == DOUYU else expected,
+                )
+                await late.close()
+                await old_viewer.close()
+
+        await self.client.close()
+        store = ChatStore(self.fixed_path.with_name("room-chat.sqlite3"), {FIXED_ROOM["code"]})
+        self.addAsyncCleanup(store.close)
+        events = (await store.live_source_history())["events"]
+        self.assertEqual([event["provider"] for event in events], ["douyu", "bilibili"])
+        self.assertTrue(all(event["actor"] == "舞台主" for event in events))
+
+    async def test_fixed_live_stop_and_legacy_vod_clear_the_restorable_source(self):
+        await self.prepare_fixed_room()
+        for replacement in (None, VOD):
+            with self.subTest(replacement=replacement):
+                headers = await self.login_fixed_admin()
+                host = await self.join("host", headers=headers)
+                await self.set_media(host, "video", LIVE)
+                if replacement is None:
+                    await self.set_media(host, "video", None)
+                    self.assertIsNone(await self.fixed_video())
+                else:
+                    guest = await self.join("guest")
+                    self.assertEqual((await self.read(guest, "room_media_state"))["video"]["type"], "live")
+                    await self.act(host, {"k": "vs", "bv": VOD["bv"], "p": VOD["p"], "sec": VOD["sec"], "dm": 0})
+                    result = (await self.read(guest, "room_media_state"))["video"]
+                    self.assertEqual(result, {**replacement, "at": result["at"]})
+                await self.restart_fixed_server()
+                self.assertIsNone(await self.fixed_video())
+
+    async def test_temporary_live_and_rejected_fixed_changes_do_not_write_a_source(self):
+        await self.prepare_fixed_room()
+        fixed_viewer = await self.join("viewer")
+        await self.set_media(fixed_viewer, "video", LIVE, "host_only")
+        temporary = "realtime:live_room_temp01"
+        host = await self.join("host", topic=temporary)
+        await self.set_media(host, "video", LIVE, topic=temporary)
+        await self.client.close()
+        store = ChatStore(self.fixed_path.with_name("room-chat.sqlite3"), {FIXED_ROOM["code"]})
+        self.addAsyncCleanup(store.close)
+        self.assertEqual(await store.live_source_history(), {"events": [], "before": None})
+        self.assertEqual(store.fixed_live_sources, {})
+
+    async def test_save_failure_preserves_media_and_close_failure_reserves_the_generation(self):
+        await self.prepare_fixed_room()
+        headers = await self.login_fixed_admin()
+        host = await self.join("host", douyu=True, headers=headers)
+        await self.set_media(host, "video", LIVE)
+        saved = await self.fixed_video()
+        error = sqlite3.OperationalError("injected write error")
+        with patch.object(ChatStore, "set_live_source", new=AsyncMock(side_effect=error)):
+            await self.set_media(host, "video", DOUYU, "live_source_storage_unavailable")
+            await self.set_media(host, "video", None, "live_source_storage_unavailable")
+        self.assertEqual(await self.fixed_video(), saved)
+
+        path = f"/admin/rooms/{FIXED_ROOM['code']}"
+        with patch.object(ChatStore, "archive", new=AsyncMock(side_effect=error)):
+            async with self.client.delete(path, headers=headers) as response:
+                self.assertEqual(response.status, 503)
+        self.assertEqual(await self.fixed_video(), saved)
+        async with self.client.post("/admin/rooms", json=FIXED_ROOM, headers=headers) as response:
+            self.assertEqual(response.status, 409)
+        await host.close()
+        async with self.client.delete(path, headers=headers) as response:
+            self.assertEqual(response.status, 204)
+        async with self.client.post("/admin/rooms", json=FIXED_ROOM, headers=headers) as response:
+            self.assertEqual(response.status, 201)
+        await self.restart_fixed_server()
+        self.assertIsNone(await self.fixed_video())
+
+    async def test_closing_fixed_room_waits_for_an_inflight_video_save(self):
+        await self.prepare_fixed_room()
+        headers = await self.login_fixed_admin()
+        host = await self.join("host", headers=headers)
+        save_started = asyncio.Event()
+        allow_save = asyncio.Event()
+        save_finished = asyncio.Event()
+        original_save = ChatStore.set_live_source
+        original_archive = ChatStore.archive
+
+        async def delayed_save(store, *args):
+            save_started.set()
+            await allow_save.wait()
+            await original_save(store, *args)
+            save_finished.set()
+
+        async def ordered_archive(store, room_key):
+            self.assertTrue(save_finished.is_set())
+            await original_archive(store, room_key)
+
+        path = f"/admin/rooms/{FIXED_ROOM['code']}"
+        with patch.object(ChatStore, "set_live_source", delayed_save), patch.object(ChatStore, "archive", ordered_archive):
+            async with asyncio.timeout(3):
+                await self.send(host, "room_media", {"kind": "video", "media": LIVE}, "write")
+                await save_started.wait()
+                close = asyncio.ensure_future(self.client.delete(path, headers=headers))
+                try:
+                    while True:
+                        async with self.client.get("/rooms/media01/video") as response:
+                            if response.status == 404:
+                                break
+                    self.assertFalse(close.done())
+                    async with self.client.post("/admin/rooms", json=FIXED_ROOM, headers=headers) as response:
+                        self.assertEqual(response.status, 409)
+                finally:
+                    allow_save.set()
+                async with await close as response:
+                    self.assertEqual(response.status, 204)
+        async with self.client.post("/admin/rooms", json=FIXED_ROOM, headers=headers) as response:
+            self.assertEqual(response.status, 201)
+        await self.restart_fixed_server()
+        self.assertIsNone(await self.fixed_video())
+
+    async def test_disconnected_host_does_not_cancel_an_accepted_live_save(self):
+        await self.prepare_fixed_room()
+        viewer = await self.join("viewer")
+        await self.read(viewer, "room_media_state")
+        host = await self.join("host", headers=await self.login_fixed_admin())
+        self.assertEqual((await self.read(viewer, "room_media_state"))["host_id"], "host")
+        save_started = asyncio.Event()
+        allow_save = asyncio.Event()
+        original_save = ChatStore.set_live_source
+
+        async def delayed_save(store, *args):
+            save_started.set()
+            await allow_save.wait()
+            await original_save(store, *args)
+
+        with patch.object(ChatStore, "set_live_source", delayed_save):
+            async with asyncio.timeout(3):
+                await self.send(host, "room_media", {"kind": "video", "media": LIVE}, "write")
+                await save_started.wait()
+                try:
+                    host._response.connection.transport.abort()
+                    self.assertIsNone((await self.read(viewer, "room_media_state"))["host_id"])
+                finally:
+                    allow_save.set()
+                state = await self.read(viewer, "room_media_state")
+                self.assertEqual(state["video"], {**LIVE, "at": state["video"]["at"]})
+        await self.restart_fixed_server()
+        self.assertEqual(await self.fixed_video(), {**LIVE, "at": 0})

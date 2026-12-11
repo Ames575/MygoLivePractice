@@ -16,6 +16,12 @@ const allChatList = element("all-chat-list");
 const allChatNotice = element("all-chat-notice");
 const allChatEarlier = element("all-chat-earlier");
 const allChatReload = element("all-chat-refresh");
+const liveSources = element("live-sources");
+const liveSourcesFeed = element("live-sources-feed");
+const liveSourcesList = element("live-sources-list");
+const liveSourcesNotice = element("live-sources-notice");
+const liveSourcesEarlier = element("live-sources-earlier");
+const liveSourcesRefresh = element("live-sources-refresh");
 const deploymentPage = element("deployment");
 const deploymentNotice = element("deployment-notice");
 const deploymentPublish = element("deployment-publish");
@@ -61,6 +67,9 @@ let historyOnLatest = true;
 let allChatRequest = null;
 let allChatBefore = null;
 let allChatOnLatest = true;
+let liveSourcesRequest = null;
+let liveSourcesBefore = null;
+let liveSourcesOnLatest = true;
 let deploymentRequest = null;
 let deploymentRefreshing = false;
 let deploymentTimer = null;
@@ -526,7 +535,104 @@ async function refreshAllChat(before = null) {
   }
 }
 
-function releaseLink(label, url) {
+const liveSourceActions = new Map([
+  ["set", "开始播放"],
+  ["stop", "停止播放"],
+  ["replace", "切换来源"],
+  ["close", "关闭房间"],
+]);
+const liveSourceProviders = new Map([
+  ["bilibili", { name: "B 站", base: "https://live.bilibili.com/" }],
+  ["douyu", { name: "斗鱼", base: "https://www.douyu.com/" }],
+]);
+
+function updateLiveSourcesControls() {
+  liveSourcesEarlier.disabled = Boolean(liveSourcesRequest) || liveSourcesBefore === null;
+  liveSourcesRefresh.disabled = Boolean(liveSourcesRequest);
+  liveSourcesRefresh.textContent = liveSourcesOnLatest ? "刷新" : "最新";
+}
+
+function clearLiveSources() {
+  const request = liveSourcesRequest;
+  liveSourcesRequest = null;
+  request?.abort();
+  liveSourcesList.replaceChildren();
+  liveSourcesFeed.hidden = true;
+  liveSourcesBefore = null;
+  liveSourcesOnLatest = true;
+  notice(liveSourcesNotice, "");
+  updateLiveSourcesControls();
+}
+
+function renderLiveSources(events) {
+  const fragment = document.createDocumentFragment();
+  for (const { at, room_code, archived, actor, action, provider, source_room_id } of events) {
+    const row = document.createElement("tr");
+    row.setAttribute("role", "row");
+    const timeCell = makeText("td", "", "all-chat-date");
+    const date = new Date(at);
+    if (Number.isFinite(at) && Number.isFinite(date.valueOf())) {
+      const time = makeText("time", archiveClock.format(date));
+      time.dateTime = date.toISOString();
+      timeCell.append(time);
+    } else {
+      timeCell.textContent = "—";
+    }
+    const roomCell = document.createElement("td");
+    roomCell.append(makeText("span", "#" + room_code, "all-chat-code"));
+    if (archived) roomCell.append(makeText("small", "已关闭", "all-chat-archived"));
+    const linkCell = makeText("td", "", "live-source");
+    const source = liveSourceProviders.get(provider);
+    if (source && typeof source_room_id === "string" && /^[1-9][0-9]{0,11}$/.test(source_room_id)) {
+      linkCell.append(externalLink(source.name + " #" + source_room_id, source.base + source_room_id));
+    } else {
+      linkCell.textContent = "—";
+    }
+    row.append(timeCell, roomCell, makeText("td", actor || "—", "all-chat-author"),
+      makeText("td", liveSourceActions.get(action) || "—"), linkCell);
+    for (const cell of row.cells) cell.setAttribute("role", "cell");
+    fragment.append(row);
+  }
+  liveSourcesList.replaceChildren(fragment);
+  liveSourcesFeed.hidden = events.length === 0;
+  liveSourcesFeed.scrollTop = 0;
+  notice(liveSourcesNotice, events.length ? "" : "暂无直播记录。");
+}
+
+async function refreshLiveSources(before = null) {
+  if (!authenticated || liveSources.hidden || liveSourcesRequest) return;
+  const controller = new AbortController();
+  liveSourcesRequest = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  const query = before === null ? "" : `?before=${before}`;
+  updateLiveSourcesControls();
+  notice(liveSourcesNotice, "正在读取直播记录…");
+  try {
+    const response = await request("/api/live-sources" + query, { signal: controller.signal });
+    if (liveSourcesRequest !== controller) return;
+    if (response.status === 401 || response.status === 403) {
+      expireSession();
+      return;
+    }
+    if (!response.ok) throw new Error("Live source history unavailable");
+    const { events, before: nextBefore } = await response.json();
+    if (liveSourcesRequest !== controller) return;
+    if (!Array.isArray(events)) throw new Error("Invalid live source history");
+    renderLiveSources(events);
+    liveSourcesBefore = Number.isSafeInteger(nextBefore) && nextBefore > 0 ? nextBefore : null;
+    liveSourcesOnLatest = before === null;
+  } catch {
+    if (liveSourcesRequest === controller) notice(liveSourcesNotice, "直播记录读取失败，请重试。");
+  } finally {
+    window.clearTimeout(timeout);
+    if (liveSourcesRequest === controller) {
+      liveSourcesRequest = null;
+      updateLiveSourcesControls();
+    }
+  }
+}
+
+function externalLink(label, url) {
   const link = makeText("a", label);
   link.href = url;
   link.target = "_blank";
@@ -545,13 +651,13 @@ function renderRelease(id, release) {
     node.textContent = "—";
     return;
   }
-  const commit = releaseLink(sha.slice(0, 7), deploymentRepository + "/commit/" + sha);
+  const commit = externalLink(sha.slice(0, 7), deploymentRepository + "/commit/" + sha);
   commit.className = "deployment-sha";
   commit.title = sha;
   const pullRequest = makeText("span", "", "deployment-pr");
   if (Number.isSafeInteger(pr?.number) && pr.number > 0) {
     const label = "PR #" + pr.number + (pr.title ? " · " + pr.title : "");
-    pullRequest.append(releaseLink(label, deploymentRepository + "/pull/" + pr.number));
+    pullRequest.append(externalLink(label, deploymentRepository + "/pull/" + pr.number));
   } else {
     pullRequest.textContent = "未找到对应 PR";
   }
@@ -572,7 +678,7 @@ function renderDeploymentWorkflow(workflow) {
   const label = Object.hasOwn(outcomes, conclusion) ? outcomes[conclusion]
     : Object.hasOwn(status, state) ? status[state] : "暂无验证记录";
   const runPath = /^https:\/\/github\.com\/Ames575\/MygoLivePractice\/actions\/runs\/[1-9][0-9]*$/i;
-  if (typeof workflow?.url === "string" && runPath.test(workflow.url)) node.replaceChildren(releaseLink(label, workflow.url));
+  if (typeof workflow?.url === "string" && runPath.test(workflow.url)) node.replaceChildren(externalLink(label, workflow.url));
   else node.textContent = label;
 }
 
@@ -717,7 +823,7 @@ async function publishDeployment() {
 }
 
 function syncDashboardView() {
-  const hashes = ["#room-panel", "#all-chat", "#deployment"];
+  const hashes = ["#room-panel", "#all-chat", "#live-sources", "#deployment"];
   const view = hashes.includes(location.hash) ? location.hash : "#overview";
   for (const link of document.querySelectorAll("#header-actions nav a")) {
     if (link.hash === view) link.setAttribute("aria-current", "location");
@@ -731,6 +837,15 @@ function syncDashboardView() {
   } else if (wasHidden) {
     allChat.scrollIntoView({ block: "start" });
     refreshAllChat();
+  }
+  const showLiveSources = authenticated && view === "#live-sources";
+  const liveSourcesWasHidden = liveSources.hidden;
+  liveSources.hidden = !showLiveSources;
+  if (!showLiveSources) {
+    clearLiveSources();
+  } else if (liveSourcesWasHidden) {
+    liveSources.scrollIntoView({ block: "start" });
+    refreshLiveSources();
   }
   const showDeployment = authenticated && view === "#deployment";
   const deploymentWasHidden = deploymentPage.hidden;
@@ -862,6 +977,10 @@ allChatEarlier.addEventListener("click", () => {
   if (allChatBefore !== null) refreshAllChat(allChatBefore);
 });
 allChatReload.addEventListener("click", () => refreshAllChat());
+liveSourcesEarlier.addEventListener("click", () => {
+  if (liveSourcesBefore !== null) refreshLiveSources(liveSourcesBefore);
+});
+liveSourcesRefresh.addEventListener("click", () => refreshLiveSources());
 deploymentPublish.addEventListener("click", publishDeployment);
 deploymentRefresh.addEventListener("click", () => refreshDeployment(true));
 window.addEventListener("hashchange", syncDashboardView);

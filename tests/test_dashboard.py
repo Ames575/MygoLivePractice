@@ -1,3 +1,4 @@
+import sqlite3
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -14,6 +15,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.relay = Mock()
         self.relay.dashboard_chat = AsyncMock()
         self.relay.dashboard_global_chat = AsyncMock()
+        self.relay.dashboard_live_sources = AsyncMock()
         self.close_room = AsyncMock()
         self.relay.dashboard_snapshot.return_value = {
             "rooms": [{"code": "room1", "players": [{"name": "Guest"}]}],
@@ -168,6 +170,42 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.delete(circle_path, headers=headers) as response:
             self.assertEqual(response.status, 409)
         self.relay.dashboard_stop_circle.assert_called_once_with("room1", "round1")
+
+    async def test_live_sources_requires_dashboard_session_and_pages_archived_records(self):
+        path = "/api/live-sources"
+        async with self.client.get(path) as response:
+            self.assertEqual(response.status, 401)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.relay.dashboard_live_sources.assert_not_awaited()
+
+        async with self.client.post("/api/session", json={"key": PASSWORD}, headers={"Origin": self.origin}) as response:
+            headers = {"Cookie": f"{DASHBOARD_COOKIE}={response.cookies[DASHBOARD_COOKIE].value}"}
+
+        self.relay.dashboard_live_sources.return_value = {
+            "events": [{
+                "room_code": "room1", "archived": True, "action": "close",
+                "provider": "bilibili", "source_room_id": "123456", "url": "https://live.bilibili.com/123456",
+                "actor": "房主", "at": 1730000000000,
+            }],
+            "before": 10,
+        }
+        async with self.client.get(path, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(await response.json(), self.relay.dashboard_live_sources.return_value)
+        self.relay.dashboard_live_sources.assert_awaited_once_with(None)
+        async with self.client.get(f"{path}?before=10", headers=headers) as response:
+            self.assertEqual(response.status, 200)
+        self.relay.dashboard_live_sources.assert_awaited_with(10)
+        for query in ("before=", "before=-1", "before=0", "before=9223372036854775808", "before=1&before=2"):
+            async with self.client.get(f"{path}?{query}", headers=headers) as response:
+                self.assertEqual(response.status, 400)
+        self.assertEqual(self.relay.dashboard_live_sources.await_count, 2)
+
+        self.relay.dashboard_live_sources.side_effect = sqlite3.OperationalError("database busy")
+        async with self.client.get(path, headers=headers) as response:
+            self.assertEqual(response.status, 503)
+            self.assertNotIn("database busy", await response.text())
 
     async def test_room_actions_check_the_optional_generation_before_touching_a_reused_code(self):
         headers = {"Origin": self.origin}

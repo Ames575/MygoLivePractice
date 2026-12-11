@@ -2915,7 +2915,11 @@ function _onWsMsg(raw){
     return;
   }
   if(m.event==="phx_reply"&&roomMediaRefs.delete(m.ref)){
-    if(m.payload?.status==="error")tt(document.documentElement.lang==="ja"?"ルームの再生を更新できませんでした":"房间播放更新失败");
+    if(m.payload?.response?.reason==="live_source_storage_unavailable"){
+      tt(roomDirectoryText("直播设置保存失败，请重试", "ライブ配信の設定を保存できませんでした。もう一度お試しください"));
+    }else if(m.payload?.status==="error"){
+      tt(roomDirectoryText("房间播放更新失败", "ルームの再生を更新できませんでした"));
+    }
     return;
   }
   if(m.event==="presence_state"&&m.payload&&typeof m.payload==="object"){

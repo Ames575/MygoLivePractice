@@ -1,4 +1,4 @@
-"""SQLite chat history for each lifetime of a multiplayer room."""
+"""SQLite chat and fixed-room live source history."""
 
 import asyncio
 import os
@@ -8,9 +8,13 @@ import stat
 from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unicodedata import category
+
+from .media import LIVE_ROOM_ID, now_ms
 
 
 PAGE_SIZE = 100
+_LIVE_ORIGINS = {"bilibili": "https://live.bilibili.com", "douyu": "https://www.douyu.com"}
 
 
 class ChatStore:
@@ -18,7 +22,7 @@ class ChatStore:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mygo-chat-sqlite")
         self._closing = None
         try:
-            self._connection, self.fixed_keys = self._executor.submit(
+            self._connection, self.fixed_keys, self.fixed_live_sources = self._executor.submit(
                 self._open, path, frozenset(fixed_codes),
             ).result()
         except BaseException:
@@ -74,21 +78,46 @@ class ChatStore:
                     CREATE INDEX IF NOT EXISTS chat_message_room_id
                     ON chat_messages (room_key, id)
                 """)
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS fixed_room_live_events (
+                        id INTEGER PRIMARY KEY,
+                        room_key TEXT NOT NULL REFERENCES chat_rooms (room_key),
+                        action TEXT NOT NULL CHECK (action IN ('set', 'stop', 'replace', 'close')),
+                        provider TEXT NOT NULL CHECK (provider IN ('bilibili', 'douyu')),
+                        source_room_id TEXT NOT NULL CHECK (
+                            source_room_id GLOB '[1-9]*' AND source_room_id NOT GLOB '*[^0-9]*'
+                            AND length(source_room_id) <= 12
+                        ),
+                        source_url TEXT NOT NULL,
+                        actor TEXT,
+                        at INTEGER NOT NULL
+                    )
+                """)
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS fixed_room_live_event_room_id
+                    ON fixed_room_live_events (room_key, id)
+                """)
                 connection.execute("UPDATE chat_rooms SET archived = 1 WHERE fixed = 0 AND archived = 0")
                 fixed_keys = dict(connection.execute("""
                     SELECT code, room_key FROM chat_rooms WHERE fixed = 1 AND archived = 0
                 """))
                 for code in fixed_keys.keys() - fixed_codes:
-                    connection.execute(
-                        "UPDATE chat_rooms SET archived = 1 WHERE room_key = ?", (fixed_keys.pop(code),),
-                    )
+                    ChatStore._mark_archived(connection, fixed_keys.pop(code), None, now_ms())
                 for code in fixed_codes - fixed_keys.keys():
                     room_key = secrets.token_hex(16)
                     connection.execute(
                         "INSERT INTO chat_rooms (room_key, code, fixed) VALUES (?, ?, 1)", (room_key, code),
                     )
                     fixed_keys[code] = room_key
-            return connection, fixed_keys
+                fixed_live_sources = {}
+                for room_key in fixed_keys.values():
+                    source = ChatStore._active_live_source(connection, room_key)
+                    if source:
+                        provider, source_room_id = source
+                        fixed_live_sources[room_key] = {
+                            "type": "live", "provider": provider, "room_id": source_room_id,
+                        }
+            return connection, fixed_keys, fixed_live_sources
         except BaseException:
             connection.close()
             raise
@@ -111,19 +140,35 @@ class ChatStore:
     async def append(self, room_key: str, code: str, fixed: bool, name: str, text: str, at: int) -> None:
         await self._submit(self._append, room_key, code, fixed, name, text, at)
 
+    @staticmethod
+    def _ensure_fixed_generation(connection, room_key, code):
+        existing = connection.execute(
+            "SELECT code, fixed, archived FROM chat_rooms WHERE room_key = ?", (room_key,),
+        ).fetchone()
+        if existing is not None:
+            if existing != (code, 1, 0):
+                raise ValueError("Chat room key is archived or belongs to another room")
+            return
+        previous = connection.execute(
+            "SELECT room_key FROM chat_rooms WHERE code = ? AND fixed = 1 AND archived = 0", (code,),
+        ).fetchone()
+        if previous:
+            ChatStore._mark_archived(connection, previous[0], None, now_ms())
+        connection.execute(
+            "INSERT INTO chat_rooms (room_key, code, fixed) VALUES (?, ?, 1)", (room_key, code),
+        )
+
     def _append(self, room_key: str, code: str, fixed: bool, name: str, text: str, at: int) -> None:
         connection = self._connection
         with connection:
             if fixed:
+                connection.execute("BEGIN IMMEDIATE")
+                self._ensure_fixed_generation(connection, room_key, code)
+            else:
                 connection.execute("""
-                    UPDATE chat_rooms SET archived = 1
-                    WHERE code = ? AND fixed = 1 AND archived = 0
-                    AND NOT EXISTS (SELECT 1 FROM chat_rooms WHERE room_key = ?)
-                """, (code, room_key))
-            connection.execute("""
-                INSERT INTO chat_rooms (room_key, code, fixed) VALUES (?, ?, ?)
-                ON CONFLICT (room_key) DO NOTHING
-            """, (room_key, code, fixed))
+                    INSERT INTO chat_rooms (room_key, code, fixed) VALUES (?, ?, 0)
+                    ON CONFLICT (room_key) DO NOTHING
+                """, (room_key, code))
             insert = connection.execute("""
                 INSERT INTO chat_messages (room_key, name, text, at)
                 SELECT room_key, ?, ?, ? FROM chat_rooms WHERE room_key = ? AND code = ? AND fixed = ? AND archived = 0
@@ -167,12 +212,103 @@ class ChatStore:
             "before": visible[-1]["id"] if len(rows) > PAGE_SIZE else None,
         }
 
-    async def archive(self, room_key: str) -> None:
-        await self._submit(self._archive, room_key)
+    @staticmethod
+    def _active_live_source(connection, room_key):
+        row = connection.execute("""
+            SELECT action, provider, source_room_id
+            FROM fixed_room_live_events WHERE room_key = ? ORDER BY id DESC LIMIT 1
+        """, (room_key,)).fetchone()
+        return (row[1], row[2]) if row is not None and row[0] == "set" else None
 
-    def _archive(self, room_key: str) -> None:
+    @staticmethod
+    def _insert_live_event(connection, room_key, action, provider, source_room_id, actor, at):
+        url = f"{_LIVE_ORIGINS[provider]}/{source_room_id}"
+        connection.execute("""
+            INSERT INTO fixed_room_live_events (room_key, action, provider, source_room_id, source_url, actor, at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (room_key, action, provider, source_room_id, url, actor, at))
+
+    @staticmethod
+    def _event_actor(actor):
+        if actor is None:
+            return None
+        if not isinstance(actor, str):
+            raise ValueError("Invalid live-source event actor")
+        return "".join(char for char in actor[:32] if category(char) not in {"Cc", "Cs"}).strip() or None
+
+    async def set_live_source(
+        self, room_key: str, code: str, provider: str | None, source_room_id: str | None,
+        actor: str | None, at: int, action: str,
+    ) -> None:
+        """Commit a live selection or clear any live source for an active fixed generation."""
+        if action == "set":
+            if (
+                not isinstance(provider, str) or provider not in _LIVE_ORIGINS
+                or not isinstance(source_room_id, str) or LIVE_ROOM_ID.fullmatch(source_room_id) is None
+            ):
+                raise ValueError("Invalid live source")
+        elif action not in ("stop", "replace") or provider is not None or source_room_id is not None:
+            raise ValueError("Invalid live source action")
+        if type(at) is not int or not 0 <= at <= 2**63 - 1:
+            raise ValueError("Invalid live-source event time")
+        await self._submit(
+            self._set_live_source, room_key, code, provider, source_room_id, self._event_actor(actor), at, action,
+        )
+
+    def _set_live_source(self, room_key, code, provider, source_room_id, actor, at, action):
+        connection = self._connection
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._ensure_fixed_generation(connection, room_key, code)
+            source = (provider, source_room_id) if action == "set" else self._active_live_source(connection, room_key)
+            if source:
+                self._insert_live_event(connection, room_key, action, *source, actor, at)
+
+    async def live_source_history(self, before: int | None = None) -> dict:
+        return await self._submit(self._live_source_history, before)
+
+    def _live_source_history(self, before):
+        query = """
+            SELECT e.id, r.code, r.archived, e.action, e.provider, e.source_room_id, e.source_url, e.actor, e.at
+            FROM fixed_room_live_events AS e JOIN chat_rooms AS r ON r.room_key = e.room_key
+        """
+        params = ()
+        if before is not None:
+            query += " WHERE e.id < ?"
+            params = (before,)
+        rows = self._connection.execute(query + " ORDER BY e.id DESC LIMIT ?", (*params, PAGE_SIZE + 1)).fetchall()
+        visible = rows[:PAGE_SIZE]
+        events = []
+        for _, code, archived, action, provider, source_room_id, url, actor, at in visible:
+            events.append({
+                "room_code": code,
+                "archived": bool(archived),
+                "action": action,
+                "provider": provider,
+                "source_room_id": source_room_id,
+                "url": url,
+                "actor": actor,
+                "at": at,
+            })
+        return {"events": events, "before": visible[-1][0] if len(rows) > PAGE_SIZE else None}
+
+    @staticmethod
+    def _mark_archived(connection, room_key, actor, at):
+        changed = connection.execute(
+            "UPDATE chat_rooms SET archived = 1 WHERE room_key = ? AND archived = 0", (room_key,),
+        )
+        if changed.rowcount:
+            source = ChatStore._active_live_source(connection, room_key)
+            if source:
+                provider, source_room_id = source
+                ChatStore._insert_live_event(connection, room_key, "close", provider, source_room_id, actor, at)
+
+    async def archive(self, room_key: str, *, actor: str | None = None, at: int | None = None) -> None:
+        await self._submit(self._archive, room_key, self._event_actor(actor), now_ms() if at is None else at)
+
+    def _archive(self, room_key, actor, at):
         with self._connection:
-            self._connection.execute("UPDATE chat_rooms SET archived = 1 WHERE room_key = ?", (room_key,))
+            self._mark_archived(self._connection, room_key, actor, at)
 
     async def close(self) -> None:
         if self._closing is None:
