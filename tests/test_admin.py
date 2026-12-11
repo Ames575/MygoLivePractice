@@ -1,12 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.admin import AdminAccess, FixedRooms, MAX_FIXED_ROOMS
+from server.app import create_app
+from server.dashboard import DASHBOARD_COOKIE, create_dashboard_app
 
 
 class FixedRoomsTests(unittest.TestCase):
@@ -95,3 +97,42 @@ class AdminAccessTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.post("/admin/session", headers=self.origin, json={"key": "b" * 40}) as response:
             self.assertEqual(response.status, 429)
             self.assertGreater(int(response.headers["Retry-After"]), 0)
+
+
+class SharedAdminKeyTests(unittest.IsolatedAsyncioTestCase):
+    def test_shared_key_configuration_requires_valid_value_and_primary(self):
+        for key in ("", "short", "with a space" * 4, "字" * 40, "x" * 129):
+            with self.assertRaisesRegex(ValueError, "MYGO_SHARED_ADMIN_KEY"):
+                AdminAccess("a" * 40, shared_key=key)
+        self.assertFalse(AdminAccess(None, shared_key="s" * 40).enabled)
+
+    async def test_both_login_surfaces_accept_shared_key_and_keep_sessions_separate(self):
+        game_key, dashboard_password, shared_key = "g" * 40, "d" * 40, "s" * 40
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        game = create_app(
+            admin_key=game_key, shared_admin_key=shared_key, fixed_rooms_path=Path(directory) / "fixed.json",
+        )
+        dashboard = create_dashboard_app(
+            Mock(), dashboard_password, "127.0.0.1", close_room=AsyncMock(), allow_loopback_http=True,
+            shared_admin_key=shared_key,
+        )
+        game_client = await self.enterAsyncContext(TestClient(TestServer(game)))
+        dashboard_client = await self.enterAsyncContext(TestClient(TestServer(dashboard)))
+        sessions = []
+        for client, path, cookie_name, own_key, other_key in (
+            (game_client, "/admin/session", "__Host-mygo-admin", game_key, dashboard_password),
+            (dashboard_client, "/api/session", DASHBOARD_COOKIE, dashboard_password, game_key),
+        ):
+            headers = {"Origin": str(client.make_url("/").origin())}
+            for key, status in ((own_key, 200), (other_key, 401), ("w" * 40, 401), (shared_key, 200)):
+                async with client.post(path, headers=headers, json={"key": key}) as response:
+                    self.assertEqual(response.status, status)
+                    if key == shared_key:
+                        sessions.append(response.cookies[cookie_name].value)
+
+        for client, path, cookie_name, other_session in (
+            (game_client, "/admin/session", "__Host-mygo-admin", sessions[1]),
+            (dashboard_client, "/api/session", DASHBOARD_COOKIE, sessions[0]),
+        ):
+            async with client.get(path, headers={"Cookie": f"{cookie_name}={other_session}"}) as response:
+                self.assertFalse((await response.json())["authenticated"])

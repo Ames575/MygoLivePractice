@@ -51,17 +51,27 @@ def _admin_origin(request: web.Request) -> bool:
 
 
 class AdminAccess:
-    def __init__(self, key: str | None, *, cookie_name: str = _COOKIE, key_name: str = "MYGO_ADMIN_KEY"):
+    def __init__(
+        self,
+        key: str | None,
+        *,
+        cookie_name: str = _COOKIE,
+        key_name: str = "MYGO_ADMIN_KEY",
+        shared_key: str | None = None,
+    ):
         if key and not re.fullmatch(r"[!-~]{32,128}", key):
             raise ValueError(f"{key_name} must contain 32–128 printable ASCII characters without spaces")
-        self._key_digest = hashlib.sha256(key.encode("ascii")).digest() if key else None
+        if shared_key is not None and not re.fullmatch(r"[!-~]{32,128}", shared_key):
+            raise ValueError("MYGO_SHARED_ADMIN_KEY must contain 32–128 printable ASCII characters without spaces")
+        keys = (key, shared_key) if key else ()
+        self._key_digests = tuple(hashlib.sha256(value.encode("ascii")).digest() for value in keys if value is not None)
         self._cookie_name = cookie_name
         self._sessions: dict[str, float] = {}
         self._login_attempts: deque[float] = deque()
 
     @property
     def enabled(self) -> bool:
-        return self._key_digest is not None
+        return bool(self._key_digests)
 
     def is_active(self, session: str | None) -> bool:
         return session is not None and self._sessions.get(session, 0) > time.monotonic()
@@ -118,7 +128,11 @@ class AdminAccess:
         key = payload.get("key") if isinstance(payload, dict) else None
         if not isinstance(key, str) or not re.fullmatch(r"[!-~]{32,128}", key):
             raise web.HTTPUnauthorized(headers=_NO_STORE)
-        if not secrets.compare_digest(hashlib.sha256(key.encode("ascii")).digest(), self._key_digest):
+        key_digest = hashlib.sha256(key.encode("ascii")).digest()
+        matched = False
+        for digest in self._key_digests:
+            matched |= secrets.compare_digest(key_digest, digest)
+        if not matched:
             raise web.HTTPUnauthorized(headers=_NO_STORE)
 
         now = time.monotonic()

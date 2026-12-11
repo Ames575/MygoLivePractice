@@ -153,6 +153,8 @@ MYGO_DASHBOARD_TLS_KEY=/path/to/ip-privkey.pem
 
 本机开发或经 SSH 转发访问时，可设置 `MYGO_DASHBOARD_IP=127.0.0.1` 和面板密码，省略证书。HTTP 监听只在环回地址启用。
 
+游戏内管理员与服务器面板可以额外共用一把密钥。在 root 持有、权限为 `0600` 的 `/etc/mygo-live/shared-admin.env` 设置 `MYGO_SHARED_ADMIN_KEY`，在服务的 systemd drop-in 中加入 `EnvironmentFile=/etc/mygo-live/shared-admin.env` 后重启。用 `openssl rand -hex 32` 生成共用密钥。两个入口仍各自需要原有的启用配置，并继续接受各自的原密钥或密码。
+
 后台按页读取房间文字聊天。配置持久化房间文件时，聊天数据库默认是同目录下的 `room-chat.sqlite3`。也可以用 `MYGO_CHAT_DB` 指定其他服务可写的持久路径。固定房间重启后继续使用原历史，已关闭的房间记录会保留在数据库中。
 
 ### 可选的 WebSocket 直连入口
