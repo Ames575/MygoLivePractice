@@ -27,16 +27,35 @@ const tempo = document.querySelector('#wotageiTempo');
 const beats = document.querySelector('#wotageiBeats');
 const status = document.querySelector('#wotageiStatus');
 const OAD_IDS = ['extra-oad-l1', 'extra-oad-r1', 'extra-oad-l2', 'extra-oad-r2'];
+const CORE_IDS = new Set(['raisnake', 'longmao', 'muramasa', 'romance', ...OAD_IDS]);
 const GRAB_ID = 'extra-抢不到包';
 const names = {
-  raisnake: ['雷蛇', '雷蛇'],
-  longmao: ['龙茅', '龍茅'],
-  muramasa: ['村正', '村正'],
+  raisnake: ['雷蛇', 'サンダースネーク'],
+  longmao: ['龙茅', 'ドラグーンスピア'],
+  muramasa: ['村正', 'ムラマサ'],
   romance: ['罗曼斯', 'ロマンス'],
   'extra-oad-l1': ['OAD 左', 'OAD 左'],
   'extra-oad-r1': ['OAD 右', 'OAD 右'],
   'extra-oad-l2': ['OAD 左', 'OAD 左'],
   'extra-oad-r2': ['OAD 右', 'OAD 右'],
+  'extra-禅蛇': ['禅蛇', '禅スネーク'],
+  'extra-黑白双翼': ['黑白双翼', 'ヴァイスシュヴァルツ'],
+  'extra-阿里十字': ['阿里十字', 'アーリークロス'],
+  'extra-天照': ['天照', 'アマテラス'],
+  'extra-印度舞': ['印度舞', 'インドダンス'],
+  'extra-村正改': ['村正改', 'ムラマサ改'],
+  'extra-领家大明神召唤仪式': ['领家大明神召唤仪式', '領家大明神召喚の儀式'],
+  'extra-滋贺蛇': ['滋贺蛇', '滋賀スネーク'],
+  'extra-六甲颪': ['六甲颪', '六甲おろし'],
+  'extra-关西式八尺镜': ['关西式八尺镜', '関西式八咫鏡'],
+  'extra-村正式诸刃': ['村正式诸刃', 'ムラマサ式諸刃'],
+  'extra-诸刃之剑': ['诸刃之剑', '諸刃の剣'],
+  'extra-诸刃之双剑': ['诸刃之双剑', '諸刃の双剣'],
+  'extra-诸刃之龙枪': ['诸刃之龙枪', '諸刃の龍槍'],
+  'extra-诸刃罗曼斯': ['诸刃罗曼斯', '諸刃ロマンス'],
+  'extra-近藤天音蛇': ['近藤天音蛇', '近藤天音スネーク'],
+  'extra-魔境之舞': ['魔境之舞', '魔境の舞'],
+  'extra-抢不到包': ['草拟马我抢不到包', '荷物取れねぇ！'],
 };
 let poses;
 let loading;
@@ -95,9 +114,9 @@ function updateActions() {
     button.setAttribute('aria-pressed', String(active?.id === id));
     button.classList.toggle('queued', queued === id);
   }
-  toggle.textContent = '地下艺';
+  toggle.textContent = ja ? '地下芸' : '地下艺';
   actions.setAttribute('aria-label', toggle.textContent);
-  const extraLabel = ja ? '追加の地下艺' : '更多地下艺';
+  const extraLabel = ja ? 'その他の地下芸' : '更多地下艺';
   more.setAttribute('aria-label', extraLabel);
   more.title = extraLabel;
   extras.setAttribute('aria-label', extraLabel);
@@ -106,6 +125,7 @@ function updateActions() {
   tempo.title = ja ? 'タップで BPM 測定、左右ドラッグで調整' : '点按打拍测 BPM，按住左右滑动调速';
   tempo.textContent = bpm + ' BPM';
   beats.value = active ? active.beats + ' 拍' : '— 拍';
+  beats.setAttribute('aria-label', ja ? '現在の技の拍数' : '当前技拍数');
   if (oad) {
     oad.disabled = !OAD_IDS.every(id => poses?.[id]);
     oad.setAttribute('aria-pressed', String(OAD_IDS.includes(active?.id)));
@@ -113,7 +133,7 @@ function updateActions() {
   if (stopBtn) {
     stopBtn.hidden = !(active || queued || requested);
     stopBtn.textContent = ja ? '停止' : '停止';
-    stopBtn.title = ja ? '再生中の地下艺を停止' : '停止当前地下艺';
+    stopBtn.title = ja ? '再生中の地下芸を停止' : '停止当前地下艺';
   }
   if (loadFailed) setStatus(ja ? '読込失敗・開き直して再試行' : '动作加载失败，重新打开可重试');
   else if (requested) setStatus(ja ? '読み込み中' : '加载中');
@@ -186,7 +206,7 @@ function addExtraButtons(motions) {
     button.className = 'b';
     button.type = 'button';
     button.dataset.technique = id;
-    button.textContent = motion.label;
+    button.textContent = name(id) || motion.label;
     extras.append(button);
   }
   more.hidden = !extras.childElementCount;
@@ -207,7 +227,7 @@ async function loadPoses() {
       }),
     ]);
     poses = { ...core, ...extra };
-    addExtraButtons(Object.fromEntries(Object.entries(poses).filter(([id]) => !names[id])));
+    addExtraButtons(Object.fromEntries(Object.entries(poses).filter(([id]) => !CORE_IDS.has(id))));
     for (const [id, motion] of Object.entries(poses)) {
       motion.turns = id === 'extra-印度舞';
       if (!motion.reviewed) motion.frames = cleanTracking(motion.frames, motion.turns);
@@ -595,7 +615,7 @@ const circle = {
 const session = { active: false, initiator: null, members: new Set(), npcCount: 0 };
 let soloSway = null;
 const selfPid = () => window.__myPid || 'me';
-const myName = () => (document.querySelector('#meName')?.value || '有人').trim() || '有人';
+const myName = () => (document.querySelector('#meName')?.value || '').trim() || (japanese() ? 'ゲスト' : '有人');
 
 const circleCss = document.createElement('style');
 circleCss.textContent = [
@@ -1075,7 +1095,7 @@ function circleLabel() {
   let label = ja ? 'サークル' : '开圈';
   if (session.active) {
     if (session.initiator === selfPid()) label = (ja ? 'NPC追加 ' : '加人 ') + session.npcCount;
-    else if (member) label = ja ? '退出' : '退出开圈';
+    else if (member) label = ja ? 'サークル退出' : '退出开圈';
     else label = ja ? '参加' : '加入';
   }
   dissolveButton.textContent = ja ? '解散' : '解散';
@@ -1083,12 +1103,12 @@ function circleLabel() {
   circleButton.textContent = label;
   circleButton.setAttribute('aria-pressed', String(member));
   circleButton.title = !session.active
-    ? (ja ? 'タップで開円' : '点一下开圈')
+    ? (ja ? 'タップでサークルを作る' : '点一下开圈')
     : session.initiator === selfPid()
       ? (ja ? 'タップでNPC追加、長押しで退出' : '点一下加人，长按退出')
       : member
-        ? (ja ? 'タップでサークル退出' : '点一下退出开圈')
-        : (ja ? 'タップでサークル参加' : '点一下加入开圈');
+        ? (ja ? 'タップでサークルから抜ける' : '点一下退出开圈')
+        : (ja ? 'タップでサークルに参加' : '点一下加入开圈');
 }
 
 let inviteSender = '';
@@ -1102,7 +1122,7 @@ function updateInviteLocale() {
     text.textContent = ja ? who + ' がサークルを開始しました' : who + ' 发起了开圈';
   }
   if (joinBtn) joinBtn.textContent = ja ? '参加' : '加入';
-  if (ignoreBtn) ignoreBtn.textContent = ja ? '無視' : '忽略';
+  if (ignoreBtn) ignoreBtn.textContent = ja ? '見送る' : '忽略';
 }
 function hideInvite() { invite.classList.remove('show'); }
 function showInvite(name) {
@@ -1231,7 +1251,7 @@ function rejectCircleIntent(request, reason) {
   if (index >= 0) circleIntents.splice(index, 1);
   const ja = japanese();
   const message = {
-    circle_exists: ja ? 'この部屋ではすでにサークルが開かれています' : '这个房间已经开了圈',
+    circle_exists: ja ? 'このルームではすでにサークルが作られています' : '这个房间已经开了圈',
     stale_circle: ja ? 'サークルが切り替わりました。再度参加してください' : '圈已更换，请重新加入',
     not_owner: ja ? 'NPC追加・解散はサークル主のみ操作できます' : '只有圈主可以加人或解散',
     not_member: ja ? 'サークルに参加していません' : '你不在圈里',

@@ -140,7 +140,7 @@
       micLocked: "房主已关闭你的麦克风", chatMuted: "房主已禁言",
       micDenied: "请允许浏览器使用麦克风", micUnavailable: "无法使用麦克风",
       audioUnavailable: "无法播放语音", connecting: "正在连接语音…",
-      voiceFailed: "语音连接失败，点击重试", disconnected: "语音已断开，点击重连",
+      voiceFailed: "语音连接失败，请重试", disconnected: "语音已断开，请重新开启",
       voiceBusy: "当前发言人数已满，稍后再试",
       kicked: "房主已将你移出房间", openMic: "允许开麦", closeMic: "强制关麦",
       mute: "禁言", unmute: "解除禁言", kick: "踢出", confirm: "确认踢出",
@@ -148,17 +148,17 @@
       guest: "访客", host: "房主", hear: "收听", failed: "操作失败，请重试"
     },
     ja: {
-      mic: "マイク", sound: "受信", on: "オン", off: "オフ", people: "メンバー", manage: "管理", manageTitle: "ルーム管理",
+      mic: "マイク", sound: "音声受信", on: "オン", off: "オフ", people: "メンバー", manage: "管理", manageTitle: "ルーム管理",
       micLocked: "ホストがマイクをオフにしました", chatMuted: "ホストがチャットを制限しました",
-      micDenied: "ブラウザーのマイク使用を許可してください", micUnavailable: "マイクを使用できません",
+      micDenied: "ブラウザのマイク使用を許可してください", micUnavailable: "マイクを使用できません",
       audioUnavailable: "音声を再生できません", connecting: "音声に接続中…",
       voiceFailed: "音声に接続できません。もう一度お試しください",
       disconnected: "音声が切断されました。もう一度お試しください",
       voiceBusy: "発言中の人数が上限に達しました。少し待ってからお話しください",
       kicked: "ホストによりルームから退出しました", openMic: "マイクを許可", closeMic: "マイクをオフにする",
       mute: "チャットを制限", unmute: "制限を解除", kick: "退出させる", confirm: "退出を確定",
-      cancel: "キャンセル", close: "閉じる", empty: "ルームには自分だけがいます",
-      guest: "ゲスト", host: "ホスト", hear: "聞く", failed: "操作できません。もう一度お試しください"
+      cancel: "キャンセル", close: "閉じる", empty: "ルームには自分しかいません",
+      guest: "ゲスト", host: "ホスト", hear: "音声", failed: "操作できません。もう一度お試しください"
     }
   };
 
@@ -354,7 +354,7 @@
           renderList();
         });
         renderToggle(hear, "hear", !ignored.has(pid));
-        hear.setAttribute("aria-label", `${label("hear")} ${name || label("guest")}`);
+        hear.setAttribute("aria-label", `${name || label("guest")}：${label("hear")} ${label(!ignored.has(pid) ? "on" : "off")}`);
       }
       row.append(member, actions);
       fragment.append(row);
