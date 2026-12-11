@@ -19,6 +19,7 @@
           <a href="#overview"><span class="nav-icon overview-icon" aria-hidden="true"></span>服务器总览</a>
           <a href="#room-panel"><span class="nav-icon rooms-icon" aria-hidden="true"></span>房间管理</a>
           <a href="#all-chat"><span class="nav-icon chat-icon" aria-hidden="true"></span>全部对话</a>
+          <a href="#live-sources"><span class="nav-icon live-sources-icon" aria-hidden="true"></span>直播记录</a>
           <a href="#deployment"><span class="nav-icon deployment-icon" aria-hidden="true"></span>版本发布</a>
         </nav>
         <button class="button logout" id="logout" type="button">退出登录</button>
@@ -113,6 +114,29 @@
                 <th scope="col" role="columnheader">内容</th>
               </tr></thead>
               <tbody id="all-chat-list" role="rowgroup"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="all-chat-page" id="live-sources" aria-labelledby="live-sources-heading" hidden>
+          <header class="page-header">
+            <h1 id="live-sources-heading">直播记录</h1>
+            <div class="all-chat-actions">
+              <button class="button compact" id="live-sources-refresh" type="button">刷新</button>
+              <button class="button compact" id="live-sources-earlier" type="button" disabled>更早</button>
+            </div>
+          </header>
+          <p class="notice panel snapshot-notice" id="live-sources-notice" role="status" hidden></p>
+          <div class="panel all-chat-scroll" id="live-sources-feed" tabindex="0" aria-label="直播记录列表" hidden>
+            <table class="all-chat-table live-sources-table" role="table" aria-label="直播记录">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col" role="columnheader">时间</th>
+                <th scope="col" role="columnheader">房间</th>
+                <th scope="col" role="columnheader">操作者</th>
+                <th scope="col" role="columnheader">操作</th>
+                <th scope="col" role="columnheader">直播源</th>
+              </tr></thead>
+              <tbody id="live-sources-list" role="rowgroup"></tbody>
             </table>
           </div>
         </section>
