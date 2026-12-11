@@ -13,14 +13,21 @@ const window = { addEventListener() {} };
 const document = {
   body: makeElement(), head: makeElement(), documentElement: { lang: 'zh' },
   currentScript: { src: asset('wotagei.js').href },
-  createElement: makeElement, getElementById: makeElement, querySelector: makeElement,
+  addEventListener() {}, createElement: makeElement, getElementById: makeElement, querySelector: makeElement,
 };
 runInNewContext(readFileSync(asset('wotagei-public-poses.js'), 'utf8'), { window });
 runInNewContext(readFileSync(asset('wotagei-extra-poses.js'), 'utf8'), { window });
 const extras = window.__WOTAGEI_POSES__.extra;
 const rawSource = readFileSync(asset('wotagei.js'), 'utf8');
 const source = rawSource.replace(/^\(\(\) => \{\s*'use strict';\s*/, '').replace(/\s*\}\)\(\);\s*$/, '');
-const context = { window, document, THREE: { MeshLambertMaterial: class {} }, location: { hostname: 'localhost', href: 'http://localhost/' }, URL, setTimeout: () => 0, console };
+let elapsedMs = 0;
+class TestClock extends Date {
+  static now() { return 10_000 + elapsedMs; }
+}
+const context = {
+  window, document, THREE: { MeshLambertMaterial: class {} }, location: { hostname: 'localhost', href: 'http://localhost/' },
+  Date: TestClock, performance: { now: () => elapsedMs }, URL, setTimeout: () => 0, console,
+};
 runInNewContext(source + `
 window.poseTest = {
   ready: loading,
@@ -34,10 +41,13 @@ window.poseTest = {
   npc(id, beat, seat) {
     return npcTechniquePose(seat, { motion: poses[id], elapsed: beat });
   },
+  remotePresence: rememberMotion,
+  ownerNpc: (state, seat) => npcTechniquePose(seat, motionFrame(state, Date.now())),
+  tempo: value => adoptTempo(value, performance.now()),
 };
 `, context);
 
-const { ready, player, npc } = window.poseTest;
+const { ready, player, npc, remotePresence, ownerNpc, tempo } = window.poseTest;
 await ready;
 const seats = [
   { x: 0, z: 1.3, phase: 0 },
@@ -78,3 +88,150 @@ for (const [id, motion] of techniques) {
   assert.ok(Math.max(...hips) - Math.min(...hips) > .05, id + ' keeps the lateral weight shift');
   console.log(id + ' — ' + motion.frames.length + ' frames at ' + seats.length + ' seats');
 }
+
+const offbeat = 'call-offbeat-strike';
+const hop = 'call-offbeat-hop';
+const quick = 'call-quick-swing';
+const presets = window.mygoWotagei.catalog().filter(action => action.category === 'call');
+assert.deepEqual(Array.from(presets, action => [action.id, action.label, action.hold]), [
+  [offbeat, '里打', true], [hop, '里跳', true], [quick, '快挥', true],
+]);
+document.documentElement.lang = 'ja';
+assert.deepEqual(Array.from(window.mygoWotagei.catalog().filter(action => action.category === 'call'),
+  action => action.label), ['裏打ち', '裏跳び', '速振り']);
+document.documentElement.lang = 'zh';
+
+const actions = window.mygoWotagei;
+const self = () => actions.pose(elapsedMs, 0, 0, 0);
+const feet = () => self().points[10][1];
+const peer = (id = 'player') => actions.peerPose(id, 0, 0, 0);
+const relay = (motion, sourceOffset = 0, playerId = 'player') => {
+  const skew = 3000;
+  actions.peerAct(playerId, 'wmotion', {
+    motion: { ...motion, at: motion.at + skew, start: motion.start + skew },
+    snow: TestClock.now() + skew, sourceAt: motion.at + sourceOffset,
+  });
+};
+
+tempo(120);
+for (const [id, hitAfter] of [[offbeat, 200], [quick, 100]]) {
+  const start = elapsedMs;
+  assert.equal(actions.pressTechnique(id), true);
+  const rest = self();
+  elapsedMs += hitAfter;
+  const hit = self();
+  for (const joint of [4, 5]) {
+    assert.ok(hit.points[joint][2] < rest.points[joint][2] - .07, id + ' reaches forward');
+    assert.ok(hit.points[joint][1] > hit.points[joint - 4][1], id + ' strikes above the shoulders');
+  }
+  close(hit.points[10][1], rest.points[10][1], id + ' stays grounded');
+  assert.ok(Math.abs(hit.hip[1] - 1.10) < .002, id + ' keeps the standing hip height');
+  assert.ok(Math.abs(hit.chest[1] - 1.68) < .002, id + ' keeps the standing chest height');
+  elapsedMs = start + 480;
+  assert.deepEqual(self(), rest, id + ' returns before the next beat');
+  elapsedMs = start + 500 + hitAfter;
+  assert.deepEqual(self(), id === offbeat ? rest : hit, id + ' follows its cadence on beat two');
+  elapsedMs = start + 1000 + hitAfter;
+  assert.deepEqual(self(), hit, id + ' strikes on beat three');
+  elapsedMs = start + 2000 + hitAfter;
+  assert.deepEqual(self(), hit, id + ' keeps repeating while held');
+  assert.equal(actions.pressTechnique(id), false, id + ' rejects a repeated press');
+  const held = actions.roomPresence().motion;
+  remotePresence('player', held);
+  assert.deepEqual(peer(), hit, id + ' a late join receives the held pose');
+  assert.equal(actions.releaseTechnique(id), true);
+  const released = actions.roomPresence().motion;
+  assert.equal(released.releasedAfter, 2000 + hitAfter);
+  relay(released);
+  remotePresence('player', held);
+  assert.deepEqual(self(), hit, id + ' release starts from the current strike');
+  elapsedMs += 50;
+  const returning = self();
+  assert.ok(returning.points[4][2] > hit.points[4][2], id + ' returns on release');
+  assert.deepEqual(peer(), returning, id + ' an older presence cannot restore the hold');
+  const origin = { x: 0, z: 0, phase: .17 };
+  assert.deepEqual(ownerNpc(released, origin), returning,
+    id + ' circle NPC uses the same transition without a BPM offset');
+  elapsedMs += 200;
+  assert.equal(self(), null);
+  assert.equal(peer(), null);
+}
+
+assert.equal(actions.pressTechnique(hop), true);
+const grounded = feet();
+elapsedMs += 220;
+const lifted = feet();
+assert.ok(lifted > grounded + .3, 'the hop raises both feet');
+const oldHold = actions.roomPresence().motion;
+const clockOffset = 30_000;
+remotePresence('player', { ...oldHold, at: oldHold.at + clockOffset, start: oldHold.start + clockOffset });
+assert.equal(actions.releaseTechnique(hop), true);
+close(feet(), lifted, 'quick landing starts from the exact release height');
+const releasedHop = actions.roomPresence().motion;
+relay(releasedHop, clockOffset);
+elapsedMs += 75;
+assert.ok(feet() < lifted && feet() > grounded, 'quick landing descends without snapping');
+assert.deepEqual(peer(), self(), 'a rebased release wins over the earlier source-clock state');
+elapsedMs += 51;
+close(feet(), grounded, 'early release lands within 125 ms');
+elapsedMs += 80;
+assert.equal(self(), null);
+assert.equal(peer(), null);
+
+assert.equal(actions.pressTechnique(hop), true);
+const hopRest = self();
+elapsedMs += 200;
+const firstHop = self();
+assert.ok(firstHop.points[4][1] > firstHop.points[0][1] + .3, 'sticks go up with the first hop');
+elapsedMs += 250;
+close(feet(), grounded, 'a held hop lands before the next beat');
+elapsedMs += 250;
+assert.deepEqual(self(), hopRest, 'holding rests for beat two');
+elapsedMs += 500;
+assert.deepEqual(self(), firstHop, 'holding repeats the hop on beat three');
+assert.equal(actions.pressTechnique(quick), true);
+assert.equal(actions.releaseTechnique(hop), false, 'releasing a prior action cannot end the new one');
+elapsedMs += 100;
+const swing = self();
+elapsedMs += 500;
+assert.deepEqual(self(), swing, 'the new action remains held after a stale release');
+actions.stopTechnique();
+assert.equal(self(), null);
+
+assert.equal(actions.pressTechnique(hop), true);
+elapsedMs += 200;
+const atChange = self();
+tempo(200);
+const newTempo = actions.roomPresence().motion;
+assert.equal(newTempo.bpm, 200, 'held action publishes the new tempo');
+assert.deepEqual(self(), atChange, 'retiming holds the current pose');
+relay(newTempo, 0, 'tempo-player');
+assert.deepEqual(peer('tempo-player'), atChange, 'the observer preserves its beat on retiming too');
+elapsedMs += 300;
+assert.deepEqual(self(), hopRest, 'the resting beat starts at the new tempo');
+tempo(150);
+assert.deepEqual(self(), hopRest, 'retiming preserves the full two-beat phase during the rest');
+elapsedMs += 400;
+close(feet(), atChange.points[10][1], 'beat three hops at the new tempo');
+assert.equal(actions.releaseTechnique(hop), true);
+const frozen = actions.roomPresence().motion;
+tempo(120);
+assert.equal(actions.roomPresence().motion, frozen, 'tempo changes leave the release trajectory intact');
+elapsedMs += 126;
+close(feet(), grounded, 'release while fast lands before the next held beat');
+elapsedMs += 300;
+assert.equal(self(), null, 'released action never starts another stroke');
+
+for (const id of [offbeat, hop]) {
+  assert.equal(actions.pressTechnique(id), true);
+  const neutral = self();
+  elapsedMs += 700;
+  assert.deepEqual(self(), neutral, id + ' is at rest on beat two');
+  assert.equal(actions.releaseTechnique(id), true);
+  const playerId = 'resting-' + id;
+  relay(actions.roomPresence().motion, 0, playerId);
+  elapsedMs += 500;
+  assert.equal(self(), null, id + ' cannot repeat after release on the resting beat');
+  assert.equal(peer(playerId), null, id + ' does not repeat for an observer after the release');
+}
+console.log('Call presets — one- and two-beat cadence, standing pose, continuous retiming and release, late-join poses');

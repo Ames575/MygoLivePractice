@@ -1,0 +1,193 @@
+.action-config-dialog {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0 auto auto 0;
+  margin: max(14px, env(safe-area-inset-top)) 12px 0;
+  width: min(630px, calc(100vw - 24px));
+  max-height: min(74vh, 660px);
+  max-height: min(74dvh, 660px);
+  padding: 0;
+  border: 1px solid #354353;
+  border-radius: 14px;
+  background: #101422;
+  color: var(--text);
+  box-shadow: 0 14px 55px #0008;
+  font: inherit;
+}
+
+.action-config-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.action-config-dialog::backdrop {
+  background: rgb(4 7 14 / 54%);
+}
+
+.action-config-dialog header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 14px 10px;
+}
+
+.action-config-dialog h2 {
+  flex: 1;
+  margin: 0;
+  font-size: clamp(16px, 3vw, 20px);
+  line-height: 1.25;
+}
+
+.action-config-dialog button {
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.action-config-reset,
+.action-config-close,
+.action-config-categories button,
+.action-config-key {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #1c2233;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.action-config-close {
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 19px;
+  line-height: 1;
+}
+
+.action-config-categories {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.action-config-categories button[aria-pressed="true"],
+.action-config-key[aria-pressed="true"] {
+  border-color: var(--cy);
+  background: #223346;
+  color: #c8edff;
+}
+
+.action-config-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 0 14px 10px;
+}
+
+.action-config-column-headings,
+.action-config-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(76px, 115px) 65px;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-config-column-headings {
+  padding: 10px 0 4px;
+  color: var(--mute);
+  font-size: 11px;
+  text-align: center;
+}
+
+.action-config-column-headings h3 {
+  margin: 0;
+  color: var(--cy);
+  font-size: 13px;
+  text-align: left;
+}
+
+.action-config-row {
+  min-height: 42px;
+  border-bottom: 1px solid rgb(155 205 235 / 12%);
+}
+
+.action-config-row button {
+  min-height: 33px;
+}
+
+.action-config-run {
+  min-width: 0;
+  padding: 5px 2px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.action-config-run:is(:hover, :focus-visible) {
+  color: var(--cy);
+}
+
+.action-config-key {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.action-config-key.unbound,
+.action-config-key:disabled {
+  color: var(--mute);
+}
+
+.action-config-pin {
+  justify-self: center;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--cy);
+  cursor: pointer;
+}
+
+.action-config-status {
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: #c8edff;
+  font-size: 12px;
+}
+
+#actionConfigShortcuts:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-height: 112px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#actionConfigShortcuts button {
+  min-height: 36px;
+  border-radius: 999px;
+  background: #0e0a1a;
+  touch-action: none;
+}
+
+#pad .action-config-hidden {
+  display: none !important;
+}
+
+@media (max-width: 460px) {
+  .action-config-dialog {
+    max-height: min(82dvh, 660px);
+  }
+
+  .action-config-column-headings,
+  .action-config-row {
+    grid-template-columns: minmax(0, 1fr) 76px 54px;
+    gap: 5px;
+  }
+
+  .action-config-list {
+    padding-inline: 10px;
+  }
+}

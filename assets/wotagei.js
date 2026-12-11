@@ -15,6 +15,26 @@ const DOUBLE_TAP_MS = 320;
 const HINT_KEY = 'mygo.wotagei.bpm-hint-seen';
 const BODY_SCALE = .59;
 const DEPTH = [0, 0, -.08, -.115, -.16, -.215, .025, .025, -.075, -.075, 0, 0];
+const CALL_FLIGHT_BEATS = .8;
+const CALL_LANDING_MS = 125;
+const RETRACTED_ARMS = [.43, -.59, -.18, .27, -.72, -.36];
+const CALL_POSES = {
+  'call-offbeat-strike': {
+    label: '里打', labelJa: '裏打ち', category: 'call',
+    repeatBeats: 2, reachBeat: .36, retractBeat: .55, restBeat: .93, returnMs: 165,
+    ready: RETRACTED_ARMS, strike: [.38, -1.05, -.36, .33, -1.26, -.76],
+  },
+  'call-offbeat-hop': {
+    label: '里跳', labelJa: '裏跳び', category: 'call', jump: true,
+    repeatBeats: 2, reachBeat: .34, retractBeat: .65, restBeat: .95, returnMs: 165,
+    ready: RETRACTED_ARMS, strike: [.35, -1.28, -.21, .32, -1.64, -.50],
+  },
+  'call-quick-swing': {
+    label: '快挥', labelJa: '速振り', category: 'call',
+    repeatBeats: 1, reachBeat: .19, retractBeat: .25, restBeat: .54, returnMs: 125,
+    ready: [.42, -.76, -.19, .33, -1.07, -.38], strike: [.38, -.93, -.38, .34, -1.17, -.76],
+  },
+};
 
 const toggle = document.querySelector('#wotageiToggle');
 const actions = document.querySelector('#wotageiActions');
@@ -76,7 +96,7 @@ const stageTempo = window.mygoStageTempo ?? {
       tempoInput.value = String(next);
       tempoInput.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
-      bpm = next;
+      adoptTempo(next, performance.now());
     }
     updateActions();
   },
@@ -87,10 +107,21 @@ let hintSeen = false;
 try { hintSeen = localStorage.getItem(HINT_KEY) === '1'; } catch {}
 const intervals = [];
 
+function adoptTempo(next, now) {
+  if (bpm === next) return;
+  advance(now);
+  bpm = next;
+  if (active?.category === 'call') {
+    if (active.releasedAfter != null) return;
+    // Preserve progress through the repeat interval when the tempo changes.
+    active.pressedAt = now - (now - active.pressedAt) * active.bpm / next;
+    active.bpm = next;
+  }
+  if (active) publishMotion(now);
+}
+
 tempoInput?.addEventListener('input', () => {
-  advance(performance.now());
-  bpm = Number(tempoInput.value) || bpm;
-  if (active) publishMotion();
+  adoptTempo(Number(tempoInput.value) || bpm, performance.now());
   updateActions();
 });
 
@@ -99,7 +130,17 @@ function japanese() {
 }
 
 function name(id) {
-  return names[id]?.[japanese() ? 1 : 0] ?? poses?.[id]?.label ?? id;
+  const ja = japanese();
+  const motion = (poses ?? CALL_POSES)[id];
+  return names[id]?.[ja ? 1 : 0] ?? (ja ? motion?.labelJa : undefined) ?? motion?.label ?? id;
+}
+
+function catalog() {
+  return Object.entries(poses ?? CALL_POSES)
+    .filter(([id]) => !OAD_IDS.includes(id))
+    .map(([id, motion]) => ({
+      id, label: name(id), category: motion.category ?? 'wotagei', hold: motion.category === 'call',
+    }));
 }
 
 function setStatus(message) {
@@ -124,7 +165,7 @@ function updateActions() {
   if (hint.textContent !== hintText) hint.textContent = hintText;
   tempo.title = ja ? 'タップで BPM 測定、左右ドラッグで調整' : '点按打拍测 BPM，按住左右滑动调速';
   tempo.textContent = bpm + ' BPM';
-  beats.value = active ? active.beats + ' 拍' : '— 拍';
+  beats.value = active?.beats ? active.beats + ' 拍' : '— 拍';
   beats.setAttribute('aria-label', ja ? '現在の技の拍数' : '当前技拍数');
   if (oad) {
     oad.disabled = !OAD_IDS.every(id => poses?.[id]);
@@ -160,11 +201,16 @@ function start(id) {
 
 function advance(now) {
   if (!active || now <= lastUpdate) return;
-  elapsedBeats += (now - lastUpdate) * bpm / 60_000;
+  if (active.category === 'call') {
+    if (active.releasedAfter == null || now - active.pressedAt < active.releasedAfter + active.returnMs) return;
+    elapsedBeats = 0;
+  } else {
+    elapsedBeats += (now - lastUpdate) * bpm / 60_000;
+    lastUpdate = now;
+    if (elapsedBeats < active.beats) return;
+    elapsedBeats -= active.beats;
+  }
   lastUpdate = now;
-  if (elapsedBeats < active.beats) return;
-
-  elapsedBeats -= active.beats;
   active = undefined;
   if (!circleEnabled) broadcast('wote', {});
   if (queued) {
@@ -213,6 +259,7 @@ function addExtraButtons(motions) {
 }
 
 function showExtras(open) {
+  if (!open) releaseMenuCalls();
   extras.hidden = !open;
   more.setAttribute('aria-expanded', String(open));
 }
@@ -226,15 +273,17 @@ async function loadPoses() {
         return {};
       }),
     ]);
-    poses = { ...core, ...extra };
+    poses = { ...core, ...extra, ...CALL_POSES };
     addExtraButtons(Object.fromEntries(Object.entries(poses).filter(([id]) => !CORE_IDS.has(id))));
     for (const [id, motion] of Object.entries(poses)) {
+      if (motion.category === 'call') continue;
       motion.turns = id === 'extra-印度舞';
       if (!motion.reviewed) motion.frames = cleanTracking(motion.frames, motion.turns);
     }
     const id = requested;
     requested = undefined;
-    if (id) selectTechnique(id);
+    if (queued && !Object.hasOwn(poses, queued)) queued = undefined;
+    if (id && Object.hasOwn(poses, id)) selectTechnique(id);
   } catch (error) {
     requested = undefined;
     queued = undefined;
@@ -243,6 +292,7 @@ async function loadPoses() {
   } finally {
     loading = undefined;
     updateActions();
+    if (poses) window.dispatchEvent?.(new Event('mygo:techniquesloaded'));
   }
 }
 
@@ -386,28 +436,89 @@ function projectPose(points2d, x, elevation, z, root, yaw = 0) {
 function techniquePose(motion, elapsed, x, elevation, z, turns = motion.turns) {
   const { frames, beats, root } = motion;
   const frame = elapsed / beats * (frames.length - 1);
-  const first = frames[Math.floor(frame)], next = frames[Math.ceil(frame)];
+  const floor = Math.floor(frame), ceil = Math.ceil(frame);
+  const first = frames[floor], next = frames[ceil];
   const weight = frame % 1;
-  const points2d = first.map((point, joint) =>
+  const points = first.map((point, joint) =>
     point.map((v, axis) => v + (next[joint][axis] - v) * weight));
   const yaw = turns ? turnAngle(frames, frame) : 0;
-  return projectPose(points2d, x, elevation, z, root, yaw);
+  return projectPose(points, x, elevation, z, root, yaw);
+}
+
+function callPose(motion, elapsed, releasedAfter, tempo, x, elevation, z) {
+  const heldFor = Math.min(elapsed, releasedAfter ?? elapsed);
+  const returnFor = releasedAfter == null ? 0 : Math.max(0, elapsed - releasedAfter);
+  const beatMs = 60_000 / tempo;
+  const phase = (heldFor / beatMs) % motion.repeatBeats;
+  const retract = smooth((phase - motion.retractBeat) / (motion.restBeat - motion.retractBeat));
+  const reach = smooth(phase / motion.reachBeat) * (1 - retract) * (1 - smooth(returnFor / motion.returnMs));
+  const [elbowX, elbowY, elbowZ, wristX, wristY, wristZ] =
+    motion.ready.map((value, axis) => value + (motion.strike[axis] - value) * reach);
+  // Match the normal avatar's standing hip and chest, with the feet anchored.
+  const armOffset = -.663;
+  const points = [
+    [.32, -1.613, 0], [-.32, -1.613, 0],
+    [elbowX, elbowY + armOffset, elbowZ], [-elbowX, elbowY + armOffset, elbowZ],
+    [wristX, wristY + armOffset, wristZ], [-wristX, wristY + armOffset, wristZ],
+    [.21, -.63, 0], [-.21, -.63, 0],
+    [.20, .26, 0], [-.20, .26, 0],
+    [.23, 1.15, .02], [-.23, 1.15, .02],
+  ];
+  let lift = 0;
+  if (motion.jump && phase < CALL_FLIGHT_BEATS) {
+    const flight = phase / CALL_FLIGHT_BEATS;
+    const remaining = (CALL_FLIGHT_BEATS - phase) * beatMs;
+    const landingTime = Math.min(CALL_LANDING_MS, remaining * .75);
+    const landing = clamp01(returnFor / landingTime);
+    lift = 1.44 * flight * (1 - flight) * (1 - landing * landing);
+  }
+  return projectPose(points, x, elevation + lift, z);
 }
 
 function pose(now, x, elevation, z) {
   advance(now);
+  if (active?.category === 'call') {
+    return callPose(active, Math.max(0, now - active.pressedAt), active.releasedAfter, active.bpm, x, elevation, z);
+  }
   return active ? techniquePose(active, elapsedBeats, x, elevation, z) : null;
 }
 
-actions.addEventListener('click', event => {
-  const button = event.target.closest('[data-technique]');
-  if (!button) return;
-  const id = button.dataset.technique;
+function pressTechnique(id) {
+  if (!Object.hasOwn(CALL_POSES, id) || (active?.id === id && active.releasedAfter == null)) return false;
+  const now = performance.now();
+  active = { id, ...CALL_POSES[id], pressedAt: now, bpm };
+  requested = undefined;
+  queued = undefined;
+  elapsedBeats = 0;
+  lastUpdate = now;
+  lastTechniqueTap = { id: null, at: 0 };
+  publishMotion(now);
+  updateActions();
+  return true;
+}
+
+function releaseTechnique(id) {
+  if (active?.category !== 'call' || active.id !== id || active.releasedAfter != null) return false;
+  const now = performance.now();
+  active.releasedAfter = Math.max(0, now - active.pressedAt);
+  publishMotion(now);
+  updateActions();
+  return true;
+}
+
+function triggerTechnique(id) {
+  if (Object.hasOwn(CALL_POSES, id)) {
+    if (!pressTechnique(id)) return false;
+    const pressed = active;
+    setTimeout(() => { if (active === pressed) releaseTechnique(id); }, 180);
+    return true;
+  }
+  if (typeof id !== 'string' || !id || (poses && !Object.hasOwn(poses, id))) return false;
   if (id === GRAB_ID) {
     lastTechniqueTap = { id: null, at: 0 };
     if (active && active.id !== id) interruptTechnique(id);
     else selectTechnique(id);
-    return;
+    return true;
   }
   const now = performance.now();
   if (lastTechniqueTap.id === id && now - lastTechniqueTap.at < DOUBLE_TAP_MS) {
@@ -417,7 +528,78 @@ actions.addEventListener('click', event => {
     lastTechniqueTap = { id, at: now };
     selectTechnique(id);
   }
+  return true;
+}
+
+actions.addEventListener('click', event => {
+  const button = event.target.closest('[data-technique]');
+  if (!button) return;
+  const id = button.dataset.technique;
+  if (!Object.hasOwn(CALL_POSES, id)) {
+    triggerTechnique(id);
+  } else if (event.detail === 0) {
+    const source = Symbol();
+    if (beginMenuCall(id, source)) setTimeout(() => endMenuCall(source), 180);
+  }
 });
+
+const menuCallInputs = new Map();
+
+function beginMenuCall(id, source) {
+  if (menuCallInputs.has(source)) return false;
+  const controls = window.mygoActionControls;
+  if (controls) {
+    const action = 'technique:' + id;
+    if (!controls.press(action, source)) return false;
+    menuCallInputs.set(source, () => controls.release(action, source));
+  } else {
+    if (!pressTechnique(id)) return false;
+    const pressed = active;
+    menuCallInputs.set(source, () => { if (active === pressed) releaseTechnique(id); });
+  }
+  return true;
+}
+
+function startMenuCall(event, source) {
+  const button = event.target.closest('[data-technique]');
+  const id = button?.dataset.technique;
+  if (!Object.hasOwn(CALL_POSES, id)) return null;
+  event.preventDefault();
+  return !event.repeat && beginMenuCall(id, source) ? button : null;
+}
+
+function endMenuCall(source) {
+  const finish = menuCallInputs.get(source);
+  if (!finish) return;
+  menuCallInputs.delete(source);
+  finish();
+}
+
+function releaseMenuCalls() {
+  for (const source of menuCallInputs.keys()) endMenuCall(source);
+}
+
+actions.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  const button = startMenuCall(event, 'wotagei-pointer-' + event.pointerId);
+  if (button && event.isTrusted) button.setPointerCapture(event.pointerId);
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  actions.addEventListener(type, event => endMenuCall('wotagei-pointer-' + event.pointerId));
+}
+actions.addEventListener('keydown', event => {
+  if (event.code === 'Space' || event.code === 'Enter') startMenuCall(event, 'wotagei-key-' + event.code);
+});
+window.addEventListener('keyup', event => endMenuCall('wotagei-key-' + event.code));
+function releaseCallOnBlur() {
+  releaseMenuCalls();
+  if (active?.category === 'call') releaseTechnique(active.id);
+}
+window.addEventListener('blur', releaseCallOnBlur);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseCallOnBlur();
+});
+
 function stopTechnique() {
   const had = !!(active || queued || requested);
   active = undefined;
@@ -455,11 +637,7 @@ function setTempoValue(value) {
   const next = Math.max(80, Math.min(220, Math.round(value)));
   tempoEntered = true;
   stageTempo.setFromBeat(next);
-  if (bpm !== next) {
-    advance(performance.now());
-    bpm = next;
-    if (active) publishMotion();
-  }
+  adoptTempo(next, performance.now());
   hint.hidden = true;
   updateActions();
 }
@@ -484,8 +662,7 @@ tempo.addEventListener('pointerup', event => {
 });
 tempo.addEventListener('pointercancel', () => { tempoDrag = null; });
 window.addEventListener('mygo:stage-tempo', ({detail}) => {
-  advance(detail.now);
-  bpm = detail.value;
+  adoptTempo(detail.value, detail.now);
   tempoEntered = true;
   hint.hidden = true;
   if (detail.source !== 'beat') {
@@ -506,11 +683,14 @@ const remoteTechniques = new Map();
 let localMotion = null;
 let motionVersion = 0;
 
-function publishMotion() {
+function publishMotion(phaseTime = performance.now()) {
   const now = Date.now();
+  const call = active?.category === 'call' ? active : null;
   localMotion = { at: motionVersion = Math.max(motionVersion + 1, now),
     id: active?.id || null,
-    start: now - elapsedBeats * 60_000 / bpm, bpm,
+    start: now - (call ? Math.max(0, phaseTime - call.pressedAt) : elapsedBeats * 60_000 / bpm),
+    bpm: call?.bpm ?? bpm,
+    ...(call?.releasedAfter != null ? { releasedAfter: call.releasedAfter } : {}),
     next: active ? queued : undefined,
     circleId: roomRound?.owner === selfPid() ? roomRound.id : undefined };
   if (!circleEnabled) return;
@@ -519,12 +699,12 @@ function publishMotion() {
   window.__syncPres?.();
 }
 
-function rememberMotion(pid, motion) {
+function rememberMotion(pid, motion, sourceAt = motion?.at) {
   if (!motion || !Number.isFinite(motion.at) || !Number.isFinite(motion.start)
     || !(motion.bpm >= 45 && motion.bpm <= 300)) return;
   const previous = remoteTechniques.get(pid);
-  if (previous && !previous.legacy && previous.at >= motion.at) return;
-  remoteTechniques.set(pid, motion);
+  if (previous && !previous.motion.legacy && previous.sourceAt >= sourceAt) return;
+  remoteTechniques.set(pid, { motion, sourceAt });
   acceptCircleMotion(pid, motion);
 }
 
@@ -534,7 +714,8 @@ function peerAct(pid, kind, act) {
     const serverNow = act.snow;
     if (motion && Number.isFinite(serverNow) && Number.isFinite(motion.at)) {
       const skew = serverNow - Date.now();
-      rememberMotion(pid, { ...motion, at: motion.at - skew, start: motion.start - skew });
+      rememberMotion(pid, { ...motion, at: motion.at - skew, start: motion.start - skew },
+        Number.isFinite(act.sourceAt) ? act.sourceAt : motion.at - skew);
     } else if (motion) {
       rememberMotion(pid, motion);
     }
@@ -542,7 +723,7 @@ function peerAct(pid, kind, act) {
   else if (kind === 'wot' && !remoteTechniques.has(pid)) {
     const now = Date.now();
     rememberMotion(pid, { id: act.i, at: now, start: now, bpm: act.v || bpm, legacy: true });
-  } else if (kind === 'wote' && remoteTechniques.get(pid)?.legacy) remoteTechniques.delete(pid);
+  } else if (kind === 'wote' && remoteTechniques.get(pid)?.motion.legacy) remoteTechniques.delete(pid);
   else if (kind === 'cstate' && serverAuthority) {
     if (pid === 'server') applyRound(act.round, { fromServer: true, serverNow: act.now });
   } else if (kind === 'cdeny' && serverAuthority) {
@@ -562,9 +743,15 @@ function peerAct(pid, kind, act) {
 }
 
 function motionFrame(state, now) {
-  let motion = poses?.[state?.id];
+  let motion = CALL_POSES[state?.id] ?? poses?.[state?.id];
   if (!motion) return null;
-  let elapsed = Math.max(0, now - state.start) * state.bpm / 60_000;
+  let elapsed = Math.max(0, now - state.start);
+  if (motion.category === 'call') {
+    const releasedAfter = state.releasedAfter;
+    return releasedAfter == null || elapsed < releasedAfter + motion.returnMs
+      ? { motion, elapsed, releasedAfter, tempo: state.bpm } : null;
+  }
+  elapsed *= state.bpm / 60_000;
   if (elapsed >= motion.beats) {
     elapsed -= motion.beats;
     motion = poses[state.next];
@@ -573,7 +760,10 @@ function motionFrame(state, now) {
 }
 
 function peerPose(pid, x, elevation, z) {
-  const playing = motionFrame(remoteTechniques.get(pid), Date.now());
+  const playing = motionFrame(remoteTechniques.get(pid)?.motion, Date.now());
+  if (playing?.motion.category === 'call') {
+    return callPose(playing.motion, playing.elapsed, playing.releasedAfter, playing.tempo, x, elevation, z);
+  }
   return playing ? techniquePose(playing.motion, playing.elapsed, x, elevation, z) : null;
 }
 
@@ -1001,6 +1191,9 @@ function idlePose(npc, now) {
 function npcTechniquePose(npc, playing) {
   if (!playing) return null;
   const { motion, elapsed } = playing;
+  if (motion.category === 'call') {
+    return callPose(motion, elapsed, playing.releasedAfter, playing.tempo, npc.x, 0, npc.z);
+  }
   let position = (elapsed + npc.phase) % motion.beats;
   if (position < 0) position += motion.beats;
   // The circle still controls the NPC’s facing, independent of the recorded yaw.
@@ -1492,7 +1685,7 @@ function closeCircle() {
 }
 
 function playerMotion(pid) {
-  return pid === selfPid() ? localMotion : remoteTechniques.get(pid);
+  return pid === selfPid() ? localMotion : remoteTechniques.get(pid)?.motion;
 }
 
 function newerOwnerMotion(round, motion) {
@@ -1675,7 +1868,12 @@ function circleCenter() { return session.active ? circle.center : null; }
 
 window.__circle = circle;
 window.__session = session;
-window.mygoWotagei = { tapBeat: acceptTap, stopTechnique, pose, peerPose, peerAct, circleSeat, circleCenter, circleCameraOn, toggleCircleCamera, arriveCircle, crowdPlace, circleSway, toggleCircleSway, refreshCircleLayout:layoutCircle, beforeRender, roomRoster, roomPresence, roomDisconnected, leaveRoom, useServerCircle };
+window.mygoWotagei = {
+  catalog, triggerTechnique, pressTechnique, releaseTechnique, tapBeat: acceptTap, stopTechnique, pose, peerPose, peerAct,
+  circleSeat, circleCenter, circleCameraOn, toggleCircleCamera, activateCircleButton, arriveCircle,
+  crowdPlace, circleSway, toggleCircleSway, refreshCircleLayout: layoutCircle,
+  beforeRender, roomRoster, roomPresence, roomDisconnected, leaveRoom, useServerCircle,
+};
 updateActions();
 circleLabel();
 updateInviteLocale();
