@@ -2990,13 +2990,23 @@ function _onWsMsg(raw){
 function _onRoomAction(act){
   if(!act||!act.f||act.f===u.myPid)return;
   if(act.k==="sf"){
-    const rider=u.peers.get(act.f);
+    const rider=u.peers.get(act.f), now=_();
     if(rider){
       const prev=rider.surf;
       if(act.ph===0)rider.surf=null;
       else{
-        rider.surf={x:+act.x||0,z:+act.z||0,y:+act.y||0,yw:+act.yw||0,ro:+act.ro||0,ph:act.ph|0,m:!!act.m,ts:_()};
-        if(!prev||prev.ph!==act.ph||act.ph===1&&(_()-prev.ts)>.4)rider.surfSnap=!0;
+        const nx=+act.x||0,nz=+act.z||0,nro=+act.ro||0,nyw=+act.yw||0;
+        rider.sv=null;
+        if(prev&&prev.ph===act.ph){
+          const d=now-prev.ts;
+          if(d>.03){
+            const cl=(v,m)=>Math.max(-m,Math.min(m,v));
+            rider.sv={x:cl((nx-prev.x)/d,4),z:cl((nz-prev.z)/d,4),
+                      ro:cl((nro-prev.ro)/d,14),yw:cl((nyw-prev.yw)/d,2)};
+          }
+        }
+        rider.surf={x:nx,z:nz,y:+act.y||0,yw:nyw,ro:nro,ph:act.ph|0,m:!!act.m,ts:now};
+        if(!prev)rider.surfSnap=!0;
       }
     }
     return;
@@ -3291,12 +3301,20 @@ function zi(t,e){
       else mode=age<.6?1:0;
     }
     if(mode===1){
-      if(c.surfSnap){ c.surfSnap=!1; s.x=su.x; s.z=su.z; }
-      const k=1-Math.exp(-e*14);
-      s.x+=(su.x-s.x)*k; s.z+=(su.z-s.z)*k;
+      // predicted pose: last packet plus its measured velocity, evaluated every frame
+      const dt=Math.min(.2,t-su.ts), sv=c.sv;
+      const px=su.x+(sv?sv.x*dt:0), pz=su.z+(sv?sv.z*dt:0);
+      if(c.surfSnap){ c.surfSnap=!1; s.x=px; s.z=pz; }
+      else{
+        const k=1-Math.exp(-e*22);
+        s.x+=(px-s.x)*k; s.z+=(pz-s.z)*k;
+      }
       // no packets arrive while falling, so let the peer drop on its own
       s.y=su.ph===2?Math.max(0,s.y-3.4*e):su.y;
-      s.surfOn=1; s.surfYaw=su.yw; s.surfRoll=su.ro; s.surfTop=su.y; s.landOn=0;
+      s.surfOn=1;
+      s.surfYaw=su.yw+(sv?sv.yw*dt:0);
+      s.surfRoll=su.ro+(sv?sv.ro*dt:0);
+      s.surfTop=su.y; s.landOn=0;
     }else if(mode===2){
       s.x=su.x; s.z=su.z; s.y=0;
       s.surfOn=0; s.landOn=1; s.landT=Math.min(1.633,t-su.ts); s.landZ=su.z;
