@@ -42,13 +42,15 @@ CIRCLE_CAPABILITIES = frozenset({CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY})
 CAPABILITIES = frozenset(
     {
         "action_batch", "roster_delta", MEDIA_CAPABILITY, DOUYU_CAPABILITY, VOICE_CAPABILITY,
-        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY,
+        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY, "circle_wall_consent",
     }
 )
 CIRCLE_MAX = 19
 CIRCLE_ACK_LIMIT = 32
 CIRCLE_REQUEST_MEMORY = 128
-CIRCLE_OPS = frozenset({"open", "join", "arrived", "leave", "add", "dissolve", "swayStart", "swayTap", "swayJoin", "swayLeave", "swayStop"})
+WALL_MIN_SCATTER_MS = 1700
+WALL_SCATTER_MS = 3000
+CIRCLE_OPS = frozenset({"open", "join", "arrived", "leave", "add", "dissolve", "swayStart", "swayTap", "swayJoin", "swayLeave", "swayStop", "wallStart", "wallStop", "wallJoin", "wallLeave"})
 SWAY_BASE_SPEED = 5.2
 SWAY_MIN_SPEED = 4.6
 SWAY_MAX_SPEED = 14.5
@@ -137,6 +139,48 @@ def _circle_sway(value):
     )
 
 
+def _wall_member(member, opened_at):
+    if not isinstance(member, dict) or set(member) != {"pid", "at", "slotAt", "leftAt", "returnMs"}:
+        return False
+    return (
+        _identifier(member["pid"])
+        and _number(member["at"]) and _number(member["slotAt"])
+        and opened_at <= member["slotAt"] <= member["at"]
+        and (
+            (member["leftAt"] is None and member["returnMs"] is None)
+            or (_number(member["leftAt"]) and member["leftAt"] >= member["at"] and
+                type(member["returnMs"]) is int and WALL_MIN_SCATTER_MS <= member["returnMs"] <= WALL_SCATTER_MS)
+        )
+    )
+
+
+def _wall_scatter_ms(round_state, now):
+    seats = sum(pid not in round_state.get("walking", []) for pid in round_state["members"])
+    size = seats + sum(at <= now for at in round_state["spawns"])
+    radius = max(1.6, min(4, (size + 2) * .23) * .9)
+    scale = (radius - 1.6) / 2
+    return round(WALL_MIN_SCATTER_MS + (WALL_SCATTER_MS - WALL_MIN_SCATTER_MS) * scale)
+
+
+def _circle_wall(value):
+    if value is None:
+        return True
+    if not isinstance(value, dict) or set(value) != {"id", "at", "members", "stopAt", "scatterMs"}:
+        return False
+    return (
+        _identifier(value["id"])
+        and _number(value["at"])
+        and isinstance(value["members"], list) and 1 <= len(value["members"]) <= MAX_CONNECTIONS
+        and all(_wall_member(member, value["at"]) for member in value["members"])
+        and len({member["pid"] for member in value["members"]}) == len(value["members"])
+        and (
+            (value["stopAt"] is None and value["scatterMs"] is None)
+            or (_number(value["stopAt"]) and value["stopAt"] >= value["at"] and
+                type(value["scatterMs"]) is int and WALL_MIN_SCATTER_MS <= value["scatterMs"] <= WALL_SCATTER_MS)
+        )
+    )
+
+
 def _circle_round(value):
     if value is None:
         return True
@@ -151,14 +195,14 @@ def _circle_round(value):
     if value.get("id") is None:
         return set(value) <= fields
 
-    fields |= {"owner", "name", "members", "count", "spawns", "arrivals", "run", "runOwner", "baseline", "walking", "sway"}
+    fields |= {"owner", "name", "members", "count", "spawns", "arrivals", "run", "runOwner", "baseline", "walking", "sway", "wall"}
     if set(value) - fields or not all(_identifier(value.get(key)) for key in ("id", "owner", "name", "runOwner")):
         return False
     for key in ("members", "walking"):
         members = value.get(key, [])
         if not isinstance(members, list) or len(members) > MAX_CONNECTIONS or not all(map(_identifier, members)):
             return False
-    if not _circle_sway(value.get("sway")):
+    if not _circle_sway(value.get("sway")) or not _circle_wall(value.get("wall")):
         return False
     count, spawns, arrivals = value.get("count"), value.get("spawns"), value.get("arrivals", [])
     if type(count) is not int or not 0 <= count <= 19 or not isinstance(spawns, list):
@@ -832,6 +876,15 @@ class RoomRelay:
             self._circle_close(topic, room, request)
             return
         updated = {**round_state, "members": members, "walking": walking}
+        wall = round_state.get("wall")
+        if wall is not None:
+            now = now_ms()
+            duration = _wall_scatter_ms(round_state, now)
+            updated["wall"] = {**wall, "members": [
+                {**member, "leftAt": max(now, member["at"]), "returnMs": duration}
+                if member["pid"] not in members and member["leftAt"] is None else member
+                for member in wall["members"]
+            ]}
         sway = round_state.get("sway")
         if sway is not None:
             updated["sway"] = (
@@ -911,6 +964,49 @@ class RoomRelay:
             self._circle_deny(topic, room, peer, "stale_circle", request)
             return
         members = list(round_state.get("members") or [])
+        if op in {"wallStart", "wallStop", "wallJoin", "wallLeave"}:
+            seated = [member for member in members if member not in round_state["walking"]]
+            if pid not in seated:
+                self._circle_deny(topic, room, peer, "not_member", request)
+                return
+            if op in {"wallStart", "wallStop"} and pid != round_state["owner"]:
+                self._circle_deny(topic, room, peer, "not_owner", request)
+                return
+            wall = round_state.get("wall")
+            now = now_ms()
+            active = wall is not None and (wall["stopAt"] is None or now < wall["stopAt"] + wall["scatterMs"])
+            if op == "wallStart":
+                if len(seated) + round_state["count"] < 2:
+                    self._circle_deny(topic, room, peer, "wall_empty", request)
+                    return
+                if not active:
+                    wall = {"id": request, "at": now, "stopAt": None, "scatterMs": None,
+                            "members": [{"pid": pid, "at": now, "slotAt": now, "leftAt": None, "returnMs": None}]}
+            elif active and wall["id"] == act.get("wallId"):
+                now = max(now, wall["at"])
+                if op == "wallStop" and wall["stopAt"] is None:
+                    wall = {**wall, "stopAt": now, "scatterMs": _wall_scatter_ms(round_state, now)}
+                elif op in {"wallJoin", "wallLeave"}:
+                    roster = list(wall["members"])
+                    index = next((i for i, member in enumerate(roster) if member["pid"] == pid), None)
+                    entry = roster[index] if index is not None else None
+                    if op == "wallJoin" and wall["stopAt"] is None and (entry is None or entry["leftAt"] is not None):
+                        if index is None:
+                            index = next((i for i, member in enumerate(roster) if member["pid"] not in members), None)
+                        slot_at = roster[index]["slotAt"] if index is not None else now
+                        new_entry = {"pid": pid, "at": max(now, slot_at), "slotAt": slot_at,
+                                     "leftAt": None, "returnMs": None}
+                        if index is None:
+                            roster.append(new_entry)
+                        else:
+                            roster[index] = new_entry
+                        wall = {**wall, "members": roster}
+                    elif op == "wallLeave" and entry is not None and entry["leftAt"] is None:
+                        roster[index] = {**entry, "leftAt": max(now, entry["at"]),
+                                         "returnMs": _wall_scatter_ms(round_state, now)}
+                        wall = {**wall, "members": roster}
+            self._circle_commit(topic, room, {**round_state, "wall": wall}, request)
+            return
         if op.startswith("sway"):
             if pid not in members or pid in (round_state.get("walking") or []):
                 self._circle_deny(topic, room, peer, "not_member", request)

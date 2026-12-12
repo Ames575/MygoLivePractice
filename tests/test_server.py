@@ -298,6 +298,70 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await self.next_event(guest, "presence_state", ROOM)
         return host, guest
 
+    async def test_circle_wall_is_shared_and_scatter_is_idempotent(self):
+        host, guest = await self.open_room()
+
+        async def state_for_both():
+            first = (await self.wait_circle(host, "cstate"))["round"]
+            second = (await self.wait_circle(guest, "cstate"))["round"]
+            self.assertEqual(first, second)
+            return first
+
+        await self.intent(host, "open", "open-wall", name="Host")
+        await state_for_both()
+        await self.intent(host, "wallStart", "empty-wall", id="open-wall")
+        self.assertEqual((await self.wait_circle(host, "cdeny"))["reason"], "wall_empty")
+        await self.intent(guest, "wallStart", "outsider-wall", id="open-wall")
+        self.assertEqual((await self.wait_circle(guest, "cdeny"))["reason"], "not_member")
+
+        await self.intent(guest, "join", "join-wall", id="open-wall")
+        await state_for_both()
+        await self.intent(guest, "wallStart", "guest-wall", id="open-wall")
+        self.assertEqual((await self.wait_circle(guest, "cdeny"))["reason"], "not_owner")
+        await self.intent(host, "wallStart", "wall-1", id="open-wall")
+        started = (await state_for_both())["wall"]
+        self.assertEqual([entry["pid"] for entry in started["members"]], ["phost"])
+        self.assertNotIn("bpm", started)
+        self.assertIsNone(started["stopAt"])
+
+        late = await self.connect()
+        await self.join_circle(late, "plate")
+        await self.track_player(late, "plate", "Late")
+        self.assertEqual((await self.wait_circle(late, "cstate"))["round"]["wall"], started)
+
+        await self.intent(guest, "wallStop", "guest-stop", id="open-wall", wallId="wall-1")
+        self.assertEqual((await self.wait_circle(guest, "cdeny"))["reason"], "not_owner")
+        await self.intent(host, "wallStop", "wrong-wall", id="open-wall", wallId="older")
+        self.assertEqual((await state_for_both())["wall"], started)
+
+        await self.intent(guest, "wallJoin", "guest-opts-in", id="open-wall", wallId="wall-1")
+        joined = (await state_for_both())["wall"]
+        self.assertEqual([entry["pid"] for entry in joined["members"]], ["phost", "pguest"])
+        self.assertIsNone(joined["members"][1]["leftAt"])
+        await self.intent(guest, "wallLeave", "guest-opts-out", id="open-wall", wallId="wall-1")
+        left = (await state_for_both())["wall"]
+        self.assertIsNone(left["stopAt"])
+        self.assertIsNone(left["members"][0]["leftAt"])
+        self.assertIsNotNone(left["members"][1]["leftAt"])
+        await self.intent(guest, "wallJoin", "guest-rejoins", id="open-wall", wallId="wall-1")
+        rejoined = (await state_for_both())["wall"]
+        self.assertIsNone(rejoined["members"][1]["leftAt"])
+        self.assertEqual(rejoined["members"][1]["slotAt"], joined["members"][1]["slotAt"])
+        await self.intent(host, "wallStop", "stop-wall", id="open-wall", wallId="wall-1")
+        stopped = await state_for_both()
+        self.assertGreaterEqual(stopped["wall"]["stopAt"], started["at"])
+        self.assertEqual(stopped["wall"]["scatterMs"], 1700)
+        await self.intent(host, "wallStop", "stop-wall", id="open-wall", wallId="wall-1")
+        self.assertEqual((await self.wait_circle(host, "cstate"))["round"], stopped)
+        await self.intent(guest, "wallLeave", "guest-leaves-during-scatter", id="open-wall", wallId="wall-1")
+        guest_left = (await state_for_both())["wall"]
+        self.assertEqual(guest_left["stopAt"], stopped["wall"]["stopAt"])
+        self.assertIsNotNone(guest_left["members"][1]["leftAt"])
+        await self.intent(host, "wallStart", "too-early", id="open-wall")
+        self.assertEqual((await state_for_both())["wall"], guest_left)
+        await self.intent(host, "dissolve", "dissolve-wall", id="open-wall")
+        self.assertNotIn("wall", await state_for_both())
+
     async def test_circle_sway_consent_late_arrival_and_stop(self):
         host, guest = await self.open_room()
         await self.intent(host, "open", "open-1", name="Host")

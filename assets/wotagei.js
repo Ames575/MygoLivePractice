@@ -775,6 +775,7 @@ function peerPose(pid, x, elevation, z) {
 const circleEnabled = true;
 const circleButton = circleEnabled ? document.createElement('button') : null;
 const dissolveButton = circleEnabled ? document.createElement('button') : null;
+const wallButton = circleEnabled ? document.createElement('button') : null;
 if (circleButton) {
   circleButton.id = 'wotageiCircle';
   circleButton.type = 'button';
@@ -791,6 +792,14 @@ if (circleButton) {
     else closeCircle();
   });
   circleButton.insertAdjacentElement('afterend', dissolveButton);
+  // 死墙：只有开圈后才显示；点一下开始冲，再点一下举 X 散开（3 秒）
+  wallButton.type = 'button';
+  wallButton.id = 'wotageiWall';
+  wallButton.textContent = '死墙';
+  wallButton.title = '死墙：点一下开始撞，再点一下举 X 散开';
+  wallButton.hidden = true;
+  wallButton.addEventListener('click', toggleDeathwall);
+  dissolveButton.insertAdjacentElement('afterend', wallButton);
 }
 
 const NEUTRAL_POSE = [
@@ -802,6 +811,179 @@ const circle = {
   on: false, npcs: [], radius: 1.8, center: { x: 0, z: 2.6 },
   seats: new Map(), swayActors: new Map(), swayApproach: new Map(), seatedCount: 0,
 };
+
+const wallMove = () => window.CrowdMoves?.deathwall;
+let soloWall = null;
+let renderedWallId;
+let relayWallConsent = false;
+const wallStarts = new Map();
+let wallSlots;
+
+function currentWall() {
+  return window.__inRoom?.() ? roomRound?.wall : soloWall;
+}
+
+function deathwallPhase(wall, now = Date.now()) {
+  if (!wall) return 'idle';
+  if (wall.stopAt == null) return 'running';
+  return now < wall.stopAt + (wall.scatterMs ?? 3000) ? 'scattering' : 'idle';
+}
+
+function deathwallRunning() { return deathwallPhase(currentWall()) !== 'idle'; }
+
+function seatedWallMembers(round) {
+  return round.members.filter(pid => !round.walking?.includes(pid));
+}
+
+function wallScatterMs(round, now) {
+  const size = seatedWallMembers(round).length + round.spawns.filter(at => at <= now).length;
+  return wallMove().scatterDuration(ringRadius(size));
+}
+
+function wallParticipating(pid = selfPid()) {
+  const wall = currentWall();
+  return deathwallPhase(wall) !== 'idle' && !!wall.members?.some(m => m.pid === pid && m.leftAt == null);
+}
+
+function wallControlsAvailable() { return !window.__inRoom?.() || relayWallConsent; }
+
+function wallOp() {
+  const pid = selfPid();
+  if (!wallControlsAvailable() || !session.active || !session.members.has(pid) || !wallMove() || roomRound?.walking?.includes(pid)) return null;
+  const phase = deathwallPhase(currentWall());
+  if (session.initiator === pid) return phase === 'idle' ? 'wallStart' : phase === 'running' ? 'wallStop' : null;
+  if (wallParticipating(pid)) return 'wallLeave';
+  return phase === 'running' ? 'wallJoin' : null;
+}
+
+function changeWall(round, pid, op, request, target, now = Date.now()) {
+  const wall = round.wall;
+  const phase = deathwallPhase(wall, now);
+  if (op === 'wallStart') {
+    if (phase !== 'idle' || round.owner !== pid || round.count + seatedWallMembers(round).length < 2) return wall;
+    return { id: request, at: now, members: [{ pid, at: now, slotAt: now, leftAt: null, returnMs: null }],
+      stopAt: null, scatterMs: null };
+  }
+  if (phase === 'idle' || wall.id !== target) return wall;
+  if (op === 'wallStop') {
+    return phase === 'running' && round.owner === pid
+      ? { ...wall, stopAt: now, scatterMs: wallScatterMs(round, now) } : wall;
+  }
+  const members = [...wall.members];
+  const index = members.findIndex(entry => entry.pid === pid);
+  const member = members[index];
+  if (op === 'wallJoin' && phase === 'running' && (!member || member.leftAt != null)) {
+    const place = index >= 0 ? index : members.findIndex(entry => !round.members.includes(entry.pid));
+    const joined = { pid, at: now, slotAt: members[place]?.slotAt ?? now, leftAt: null, returnMs: null };
+    if (place < 0) members.push(joined);
+    else members[place] = joined;
+    return { ...wall, members };
+  }
+  if (op === 'wallLeave' && member && member.leftAt == null) {
+    members[index] = { ...member, leftAt: now, returnMs: wallScatterMs(round, now) };
+    return { ...wall, members };
+  }
+  return wall;
+}
+
+function wallAfterMembersLeave(round, members, now = Date.now()) {
+  const wall = round.wall;
+  if (!wall || deathwallPhase(wall, now) === 'idle') return wall;
+  const returnMs = wallScatterMs(round, now);
+  return { ...wall, members: wall.members.map(member => member.leftAt == null && !members.includes(member.pid)
+    ? { ...member, leftAt: now, returnMs } : member) };
+}
+
+function toggleDeathwall() {
+  const op = wallOp();
+  if (!op) return;
+  const wall = currentWall();
+  if (window.__inRoom?.()) {
+    sendCircle(op, op === 'wallStart' ? undefined : { wallId: wall.id });
+  } else {
+    soloWall = changeWall({
+      wall, owner: session.initiator, count: circle.npcs.length, members: [...session.members],
+      spawns: circle.npcs.map(npc => npc.plan.at),
+    }, selfPid(), op, makeRequestId(), wall?.id);
+    refreshDeathwall();
+    circleLabel();
+  }
+}
+
+function refreshDeathwall() {
+  const wall = currentWall();
+  if (wall?.id !== renderedWallId) {
+    renderedWallId = wall?.id;
+    wallStarts.clear();
+    wallSlots = undefined;
+  }
+}
+
+function deathwallSlots(wall, move) {
+  const key = JSON.stringify([circle.npcs.length, wall.members.map(m => [m.pid, m.slotAt])]);
+  if (wallSlots?.key === key) return wallSlots.seats;
+  const opening = 1 + circle.npcs.filter(npc => npc.plan.at <= wall.at).length;
+  const extent = ringRadius(opening);
+  const entries = wall.members.map((member, index) => ({
+    key: member.pid, order: index === 0 ? -1 : 1000 + index, at: member.slotAt - wall.at,
+    angle: -Math.PI / 2 + index * 2.399963, extent, distance: extent,
+  }));
+  circle.npcs.forEach(({ key: npcKey, plan }, index) => {
+    const radius = ringRadius(Math.max(opening, index + 2));
+    const z = plan.z - ringZ(radius);
+    entries.push({
+      key: npcKey, order: index + 1, at: Math.max(0, plan.at - wall.at),
+      angle: Math.atan2(z, plan.x), extent: radius,
+      distance: plan.finish > wall.at ? Math.hypot(plan.x, z) : radius,
+    });
+  });
+  // Guests reserve a place at their first opt-in. Keep that reservation on
+  // exit so established players and NPCs do not switch paths mid-jump.
+  entries.sort((a, b) => a.at - b.at || a.order - b.order);
+  const slots = move.assign(entries);
+  const seats = new Map(entries.map((entry, index) => [entry.key, { index, slot: slots[index] }]));
+  wallSlots = { key, seats };
+  return seats;
+}
+
+function deathwallActor(key, readyAt, now, anchor, seat, stopAt, scatterMs, returnToSeat = true) {
+  const wall = currentWall();
+  const move = wallMove();
+  if (!move || !seat) return null;
+  const origin = wallStarts.get(key);
+  if (stopAt != null && now >= stopAt + scatterMs) {
+    // A suspended tab can skip the whole return. Guests who chose to leave
+    // can start surfing immediately, so their release must not teleport them.
+    return wallStarts.delete(key) && returnToSeat ? seat : null;
+  }
+  const at = Math.max(wall.at, readyAt);
+  if ((stopAt ?? now) < at) return null;
+  const place = deathwallSlots(wall, move).get(key);
+  if (!place) return null;
+  if (origin?.at !== at) wallStarts.set(key, { at, anchor });
+  const actor = { ...place, at: at - wall.at, origin: wallStarts.get(key).anchor };
+  const ring = circle.center;
+  const action = stopAt == null
+    ? move.sample(actor, ring, now - wall.at)
+    : move.scatter(actor, ring, stopAt - wall.at, now - stopAt, seat, scatterMs);
+  const pose = window.CrowdMoves.pose({ ...action, yaw: 0 });
+  return { ...action, pose: { ...pose, wall: true, armRaise: action.armRaise ?? 0 } };
+}
+
+function playerDeathwall(pid, x, z, facing) {
+  const wall = currentWall();
+  if (!wall || !session.members.has(pid) || roomRound?.walking?.includes(pid)) return null;
+  const member = wall.members.find(entry => entry.pid === pid);
+  if (!member) return null;
+  const left = member.leftAt != null && (wall.stopAt == null || member.leftAt < wall.stopAt);
+  const seat = circle.seats.get(pid);
+  return deathwallActor(pid, member.at, Date.now(), { x, z, yaw: facing },
+    seat && { ...seat, yaw: seat.facing },
+    left ? member.leftAt : wall.stopAt, left ? member.returnMs : wall.scatterMs, member.leftAt == null);
+}
+
+window.__deathwallRunning = deathwallRunning;
+window.__deathwallParticipating = wallParticipating;
 const session = { active: false, initiator: null, members: new Set(), npcCount: 0 };
 let soloSway = null;
 const selfPid = () => window.__myPid || 'me';
@@ -810,6 +992,8 @@ const myName = () => (document.querySelector('#meName')?.value || '').trim() || 
 const circleCss = document.createElement('style');
 circleCss.textContent = [
   '#wotageiDissolve[hidden]{display:none}',
+  '#wotageiWall[hidden]{display:none}',
+  '#wotageiWall:disabled{opacity:.45;cursor:not-allowed}',
   '#wotageiCircle[aria-pressed="true"]{border-color:#77bbdd;color:#77bbdd;box-shadow:inset 0 -2px #77bbdd}',
   '#circleInvite{position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:80;display:none;',
   'background:rgba(14,10,26,.96);border:1px solid #77bbdd;border-radius:12px;padding:12px 16px;',
@@ -1206,14 +1390,37 @@ function drawNpcs(now) {
   const dt = Math.max(0, Math.min(.05, (now - lastNpcFrame) / 1000));
   lastNpcFrame = now;
   const wallTime = Date.now();
+  const phase = deathwallPhase(currentWall(), wallTime);
+  if (wallButton.dataset.phase !== phase) circleLabel();
   if (!circle.npcs.length) return;
   const playing = motionFrame(window.__inRoom?.() ? circleMotion() : localMotion, wallTime);
-  for (const npc of circle.npcs) {
+  const wall = currentWall();
+  for (let index = 0; index < circle.npcs.length; index++) {
+    const npc = circle.npcs[index];
     const { plan } = npc;
-    const sway = circleSway(npc.key);
+    const sway = phase === 'idle' ? circleSway(npc.key) : null;
     if (sway && npc.target) npc.target = sway;
     if (wallTime < plan.at) {
       npc.rig.meshes.forEach(mesh => { mesh.visible = false; });
+      continue;
+    }
+
+    const seat = npc.target ?? ringPoint(npc.gateAngle ?? plan.angle, circle.radius, circle.center.z);
+    const anchor = npc.shown ? { x: npc.x, z: npc.z, yaw: npc.facing }
+      : wallTime >= plan.finish ? { ...seat, yaw: seat.facing }
+        : { x: plan.x, z: plan.z, yaw: heading(seat.x - plan.x, seat.z - plan.z) };
+    const action = wall && deathwallActor(npc.key, plan.at,
+      wallTime, anchor, { ...seat, yaw: seat.facing }, wall.stopAt, wall.scatterMs);
+    if (action) {
+      npc.x = action.x;
+      npc.z = action.z;
+      npc.facing = action.yaw;
+    }
+    if (action?.pose) {
+      npc.shown = true;
+      npc.body.forEach(mesh => { mesh.visible = true; });
+      window.__circleActors.draw(npc, session.initiator, now, dt, action.pose, null, true,
+        session.initiator, npcTechniquePose(npc, playing));
       continue;
     }
 
@@ -1293,6 +1500,21 @@ function circleLabel() {
   }
   dissolveButton.textContent = ja ? '解散' : '解散';
   dissolveButton.hidden = !session.active || session.initiator !== selfPid();
+  const phase = deathwallPhase(currentWall());
+  const op = wallOp();
+  const eligible = circle.npcs.length + seatedWallMembers({ members: [...session.members], walking: roomRound?.walking }).length > 1;
+  const owner = session.initiator === selfPid();
+  wallButton.dataset.phase = phase;
+  wallButton.hidden = !wallControlsAvailable() || !session.active || !member || (!owner && phase === 'idle');
+  wallButton.disabled = !op || (op === 'wallStart' && !eligible);
+  wallButton.setAttribute('aria-pressed', String(wallParticipating()));
+  wallButton.textContent = {
+    wallStop: ja ? '終了' : '停止',
+    wallJoin: ja ? 'デスウォールに参加' : '加入死墙',
+    wallLeave: ja ? 'デスウォールから退出' : '退出死墙',
+    wallStart: ja ? 'デスウォール' : '死墙',
+  }[op] ?? (phase === 'scattering' ? (ja ? '散開中' : '散开中') : (ja ? 'デスウォール' : '死墙'));
+  wallButton.title = wallButton.textContent;
   circleButton.textContent = label;
   circleButton.setAttribute('aria-pressed', String(member));
   circleButton.title = !session.active
@@ -1370,13 +1592,37 @@ function newerRound(a, b) {
 // The relay speaks its own clock. Convert the times it sends into this
 // machine's clock once, so spawns, entrance durations and the leader motion all
 // share one time base with Date.now() below.
+function validWallSnapshot(wall) {
+  return Number.isFinite(wall.at) && (wall.stopAt == null
+    || (Number.isFinite(wall.stopAt) && Number.isFinite(wall.scatterMs)))
+    && Array.isArray(wall.members) && wall.members.length > 0
+    && wall.members.every(member => member && typeof member.pid === 'string'
+      && Number.isFinite(member.at) && Number.isFinite(member.slotAt)
+      && (member.leftAt == null || (Number.isFinite(member.leftAt) && Number.isFinite(member.returnMs))));
+}
+
 function localizeRound(round, serverNowOverride) {
+  // Older relays send a list of player IDs. Keep the enclosing circle
+  // snapshot, but do not interpret an incompatible wall as live motion.
+  if (round?.wall && !validWallSnapshot(round.wall)) round = { ...round, wall: null };
   const serverNow = Number.isFinite(serverNowOverride) ? serverNowOverride : round?.now;
   if (!round || !Number.isFinite(serverNow)) return round;
   const skew = serverNow - Date.now();
   const shift = value => (Number.isFinite(value) ? value - skew : value);
   const out = { ...round };
   delete out.now;
+  if (round.wall) {
+    // Keep the existing offset for this wall across snapshots: unrelated
+    // room updates must not move an animation that is already playing.
+    const previous = !needServerSync && roomRound?.wall?.id === round.wall.id ? roomRound.wall : null;
+    const at = previous?.at ?? shift(round.wall.at);
+    const stopAt = round.wall.stopAt == null ? null : at + round.wall.stopAt - round.wall.at;
+    const members = round.wall.members.map(member => ({
+      ...member, at: at + member.at - round.wall.at, slotAt: at + member.slotAt - round.wall.at,
+      leftAt: member.leftAt == null ? null : at + member.leftAt - round.wall.at,
+    }));
+    out.wall = { ...round.wall, at, stopAt, members };
+  }
   if (round.sway) out.sway = { ...round.sway, at: shift(round.sway.at), tick: shift(round.sway.tick), lastTap: shift(round.sway.lastTap), until: shift(round.sway.until) };
   if (Array.isArray(round.spawns)) out.spawns = round.spawns.map(shift);
   if (Array.isArray(round.arrivals)) {
@@ -1415,6 +1661,7 @@ function applyRound(round, options = {}) {
     if (circle.on) hideInvite();
     else if (round.id !== previousId) showInvite(round.name);
     syncNpcs(session.npcCount, round.spawns, round.arrivals);
+    refreshDeathwall();
     circleLabel();
   }
   if (!serverAuthority) window.__syncPres?.();
@@ -1436,6 +1683,7 @@ function isAuthority() { return !serverAuthority && roomReady && !recoveringRoom
 // no browser keeps a competing copy of the session.
 function useServerCircle(capabilities) {
   serverAuthority = Array.isArray(capabilities) && capabilities.includes('circle_v2');
+  relayWallConsent = Array.isArray(capabilities) && capabilities.includes('circle_wall_consent');
   if (serverAuthority) recoveringRoom = false;
 }
 
@@ -1446,8 +1694,9 @@ function rejectCircleIntent(request, reason) {
   const message = {
     circle_exists: ja ? 'このルームではすでにサークルが作られています' : '这个房间已经开了圈',
     stale_circle: ja ? 'サークルが切り替わりました。再度参加してください' : '圈已更换，请重新加入',
-    not_owner: ja ? 'NPC追加・解散はサークル主のみ操作できます' : '只有圈主可以加人或解散',
+    not_owner: ja ? 'この操作はサークル主が行います' : '只有圈主可以执行此操作',
     not_member: ja ? 'サークルに参加していません' : '你不在圈里',
+    wall_empty: ja ? '先に NPC を追加するか、誰かを招待してください' : '圈里只有你：先加 NPC 或等人进来',
     circle_full: ja ? 'サークルは満員です' : '圈里已经满员',
     invalid_intent: ja ? '無効なサークル操作です' : '开圈操作无效',
   }[reason];
@@ -1472,6 +1721,10 @@ function reduceCircle(pid, act) {
   if (!round?.id || act.id !== round.id) return;
   if (act.op === 'dissolve' && pid === round.owner) {
     commit({ id: null });
+  } else if (['wallStart', 'wallStop', 'wallJoin', 'wallLeave'].includes(act.op)) {
+    if (!seatedWallMembers(round).includes(pid)) return commit(round);
+    const wall = changeWall(round, pid, act.op, act.request, act.wallId);
+    commit(wall === round.wall ? round : { ...round, wall });
   } else if (act.op === 'add' && pid === round.owner && round.count < CIRCLE_MAX) {
     const now = Date.now();
     const at = Math.max(now + 115, (round.spawns.at(-1) ?? 0) + NPC_START_INTERVAL);
@@ -1500,7 +1753,7 @@ function reconcileMembers(members, commit = commitRound) {
   const owner = ordered.includes(round.owner) ? round.owner : ordered[0];
   const baseline = owner === round.owner ? round.baseline : playerMotion(owner)?.at ?? 0;
   const walking = round.walking?.filter(pid => pid !== owner && ordered.includes(pid));
-  commit({ ...round, members: ordered, owner, baseline, walking });
+  commit({ ...round, members: ordered, owner, baseline, walking, wall: wallAfterMembersLeave(round, ordered) });
 }
 
 function roomRoster(entries) {
@@ -1621,10 +1874,10 @@ function flushCircleIntent() {
   if ((roomRound?.rev ?? 0) === rev) intentTimer = setTimeout(flushCircleIntent, 500);
 }
 
-function sendCircle(op) {
+function sendCircle(op, fields = {}) {
   if (op === 'swayTap' ? circleIntents.filter(intent=>intent.op===op).length >= 8 : op !== 'add' && circleIntents.some(intent => intent.op === op)) return;
   const intent = { op, id: roomRound?.id, name: op === 'open' ? myName() : undefined,
-    walk: op === 'join', request: makeRequestId() };
+    walk: op === 'join', request: makeRequestId(), ...fields };
   circleIntents.push(intent);
   if (circleIntents.length === 1) flushCircleIntent();
 }
@@ -1677,6 +1930,10 @@ function closeCircle() {
   session.members.clear();
   session.npcCount = 0;
   circle.on = false;
+  soloWall = null;
+  renderedWallId = undefined;
+  wallStarts.clear();
+  wallSlots = undefined;
   setLocalCameraRound(null);
   soloSway = null;
   syncNpcs(0);
@@ -1860,7 +2117,7 @@ function beforeRender(camera, defaultFov, now, normalLabel, allowCircleCamera = 
 
 function circleSeat(pid) {
   const seat = circle.seats.get(pid);
-  const land = circleSway(pid) ?? circle.swayApproach.get(pid);
+  const land = wallParticipating(pid) ? null : circleSway(pid) ?? circle.swayApproach.get(pid);
   return seat && land ? { ...seat, x:land.x, z:land.z } : seat;
 }
 
@@ -1869,6 +2126,7 @@ function circleCenter() { return session.active ? circle.center : null; }
 window.__circle = circle;
 window.__session = session;
 window.mygoWotagei = {
+  playerDeathwall, wallParticipating,
   catalog, triggerTechnique, pressTechnique, releaseTechnique, tapBeat: acceptTap, stopTechnique, pose, peerPose, peerAct,
   circleSeat, circleCenter, circleCameraOn, toggleCircleCamera, activateCircleButton, arriveCircle,
   crowdPlace, circleSway, toggleCircleSway, refreshCircleLayout: layoutCircle,
