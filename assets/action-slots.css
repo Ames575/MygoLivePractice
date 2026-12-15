@@ -1,0 +1,145 @@
+/* The five game controls keep the game's original media-query heights. */
+#big {grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr);flex:none}
+#big .sideCol,#big .sideCol button,#big .sideCol b {min-width:0}
+#big .sideCol button {width:100%;flex:none;overflow:hidden}
+#big .sideCol button b {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#big .sideCol .longAction b,#actionConfigDialog #layoutSides button.longAction {
+  white-space:normal;font-size:12px;line-height:1.2;letter-spacing:0;overflow-wrap:anywhere;
+  text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
+}
+#big .sideCol button span {flex:none}
+#big .sideCol .swapped,#layoutPark,#chips [hidden],#actionConfigDialog [hidden] {display:none!important}
+#big #bUL.up,#big #bUR.up {transform:none}
+#pad {touch-action:pan-y}
+#chips {flex:none;min-width:0;max-height:min(42dvh,248px);overflow-y:auto;scrollbar-width:thin;
+  scrollbar-color:#55708c transparent;touch-action:pan-y;overscroll-behavior:contain;align-content:flex-start}
+#chips:empty {display:none}
+#chips button {max-width:100%;touch-action:pan-y}
+#chips button.on[data-action^="technique:"],#big button.on[data-action^="technique:"] {background:var(--hot);color:#10141d;border-color:#fff}
+#chips button.queued,#big button.queued {border-color:var(--cy)}
+#chips button[data-action="stop-technique"] {border-color:var(--hot)}
+#actionConfigDialog {
+  --edge:#344358;--key:#77d0f7;--fg:#edf5ff;--sub:#99afc8;
+  position:fixed;inset:0 auto auto 0;
+  margin:max(12px,env(safe-area-inset-top)) 12px;
+  width:min(912px,calc(100vw - 24px));height:min(588px,calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  max-height:none;max-width:none;box-sizing:border-box;padding:0;border:1px solid var(--edge);border-radius:16px;
+  background:#0c1422;color:var(--fg);box-shadow:0 18px 74px #0009;font:inherit;
+  overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  overscroll-behavior:contain;
+}
+#actionConfigDialog[open] {display:flex;flex-direction:column}
+#actionConfigDialog::backdrop {background:#0307108a}
+#actionConfigDialog :is(button,input) {color:inherit;font-family:inherit;line-height:1.25}
+#actionConfigDialog button {background:none;border:none;cursor:pointer;font-size:13px;font-weight:600;padding:0;touch-action:manipulation}
+#actionConfigDialog button:focus-visible {outline:2px solid var(--key);outline-offset:-2px}
+#actionConfigDialog button svg,#actionConfigDialog svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;flex:none}
+.editBar {display:flex;align-items:center;gap:8px;padding:14px 18px;flex:none;border-bottom:1px solid #293549}
+.editBar h2 {font-size:18px;line-height:1.25;letter-spacing:.02em;margin:0;flex:1}
+#actionConfigDialog .editBar button {height:34px;padding:0 15px;border:1px solid var(--edge);border-radius:9px;background:#1b283b}
+#actionConfigDialog #layoutReset {border-color:transparent;background:none;color:var(--sub);padding:0 8px}
+#actionConfigDialog #layoutSave {color:#061b2a;background:var(--key);border-color:var(--key)}
+#actionConfigDialog .editBar button:hover {filter:brightness(1.18)}
+.editorBody {flex:1;min-height:0;display:grid;grid-template-columns: minmax(283px,35%) minmax(0,1fr)}
+#layoutCatalog,#layoutBoard {min-height:0;min-width:0;display:flex;flex-direction:column}
+#layoutCatalog {border-right:1px solid #2b3950;padding-top:14px;background:#101b2c}
+.layoutFilter {display:flex;align-items:center;gap:8px;margin:0 14px 11px;padding:0 10px;color:var(--sub);border-radius:9px;border:1px solid #35465e;background:#0a1220}
+.layoutFilter:focus-within {border-color:var(--key)}
+#actionConfigDialog #layoutSearch {flex:1;min-width:0;height:35px;border:0;background:none;padding:0;outline:none;color:var(--fg);font-size:14px;user-select:text;-webkit-user-select:text}
+#layoutSearch::placeholder {color:#879db7}
+#layoutTabs {padding:0 12px 10px;display:flex;gap:3px;overflow-x:auto;flex:none;scrollbar-width:none;border-bottom:1px solid #293549}
+#actionConfigDialog #layoutTabs button {color:var(--sub);border:1px solid transparent;border-radius:7px;min-height:29px;padding:0 6px;font-size:12px;white-space:nowrap}
+#actionConfigDialog #layoutTabs button[aria-pressed=true] {color:#a5e3ff;background:#1d3a51;border-color:#407899}
+#actionLibrary,#layoutUpper,#touchKeys {overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#41526b transparent;touch-action:pan-y}
+#actionLibrary {min-height:0;flex:1;padding:3px 10px 10px}
+.libRow {display:flex;align-items:center;gap:4px;min-height:41px;padding:0 6px 0 0;border-bottom:1px solid #263348}
+#actionConfigDialog .libItem {display:flex;align-items:center;align-self:stretch;gap:9px;padding:5px 6px;text-align:left;min-width:0;flex:1;border-radius:6px;font-size:13px}
+#actionConfigDialog .libItem[disabled] {cursor:default;color:var(--sub)}
+.libItem .grip {height:15px;width:10px;flex:none;background:radial-gradient(circle,#7691af 1.1px,transparent 1.35px) 0 0/5px 5px}
+#actionConfigDialog .libRun {color:var(--sub);font-size:12px;flex:none;width:28px;height:32px;touch-action:none}
+#actionConfigDialog .libRun:hover,#actionConfigDialog .libRun.on {color:var(--key)}
+.libItem .placed {margin-left:auto;color:var(--key);font-size:12px}
+#actionConfigDialog .libKey {background:#1a293c;border:1px solid #3b4d64;color:#c8ddf2;min-width:45px;max-width:85px;border-radius:7px;padding:4px 7px;font-size:12px;min-height:27px}
+#actionConfigDialog .libKey.unset {background:transparent;color:#8798ae}
+#actionConfigDialog .libKey.listening {color:var(--key);border-color:var(--key)}
+#actionConfigDialog .libItem:not([disabled]):hover,#actionConfigDialog .libKey:hover,#actionConfigDialog .libItem.selected {background:#203851;color:#adE6ff}
+#actionLibrary p {font-size:13px;text-align:center;margin:17px 0;color:var(--sub)}
+#layoutBoard {padding:20px;gap:12px;background:linear-gradient(160deg,#10223777,transparent 60%)}
+#layoutBoard h3 {display:flex;align-items:center;gap:9px;font-size:14px;margin:0;line-height:20px;font-weight:650}
+#layoutCount {font-size:12px;line-height:20px;min-width:22px;border-radius:8px;background:#223349;color:#bad1e8;text-align:center;padding:0 4px}
+#layoutUpper {display:flex;flex-flow:row wrap;align-content:center;align-content:safe center;align-items:center;justify-content:center;
+  gap:7px;min-height:0;flex:1;padding:15px 12px;border:1px dashed #405670;border-radius:14px;background:#091320}
+.editChip,#actionConfigDialog #layoutAdd,#dragChip {display:inline-flex;align-items:center;
+  height:34px;max-width:100%;border-radius:999px;border:1px solid #3a4c63;background:#192538;color:var(--fg);white-space:nowrap}
+#actionConfigDialog .editChip button {font-size:12px;min-height:100%;line-height:1.15;white-space:nowrap}
+#actionConfigDialog .editChip .previewAction {overflow:hidden;text-overflow:ellipsis;padding:0 3px 0 12px}
+#actionConfigDialog .editChip .removeAction {color:var(--sub);padding:0 9px 0 3px;font-size:16px;flex:none}
+#actionConfigDialog .editChip .removeAction:hover {color:var(--hot)}
+#actionConfigDialog #layoutAdd {border:1px dashed #5d9fc7;background:#16324a83;color:var(--key);font-size:20px;justify-content:center;min-width:49px}
+#layoutBottom {margin-top:5px}
+#layoutSides {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr);grid-template-rows:42px 42px;gap:6px 8px;margin-top:10px}
+#layoutSides [data-side="1"]{grid-area:2/1}
+#layoutSides [data-side="2"]{grid-area:1/3}
+#layoutSides [data-side="3"]{grid-area:2/3}
+#actionConfigDialog #layoutSides button,#layoutJump {background:#172338;border:1px solid #40536f;border-radius:11px;
+  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+#layoutJump {display:flex;flex-direction:column;align-items:center;justify-content:center;grid-area:1/2/3/3;gap:4px;
+  color:#ffd8df;background:#281d2d;border-color:var(--hot);font-size:17px;font-weight:700}
+#layoutJump svg {color:var(--hot)}
+#actionConfigDialog .editChip.selected,#actionConfigDialog #layoutSides button.selected,#actionConfigDialog .over,#actionConfigDialog #layoutSides button.over,#actionConfigDialog #layoutAdd.over {
+  background:#1c435b;color:#c6eaff;border-color:#7bd6ff;box-shadow:0 0 0 1px #68d1ff inset}
+#actionConfigDialog [data-action]:not([disabled]) {touch-action:none;cursor:grab}
+#actionConfigDialog .dragging {opacity:.35}
+#dragChip {pointer-events:none;position:fixed;transform:translate(-50%,-50%);padding:0 14px;font-weight:700;font-size:13px;z-index:10;background:#9fdfff;color:#092036;border-color:#ddf5ff;box-shadow:0 4px 16px #0009}
+#layoutStatus {position:absolute;bottom:10px;left:50%;transform:translateX(-50%);padding:8px 14px;
+  font-size:13px;color:#fff;border:1px solid #46667e;background:#193247;border-radius:10px;
+  white-space:nowrap;max-width:96%;pointer-events:none;z-index:3;box-shadow:0 3px 12px #0005}
+#touchKeys {position:absolute;bottom:0;left:0;width:100%;max-height:45%;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;
+  background:#111e31;border-top:1px solid var(--edge);padding:12px 9px;box-shadow:0 -8px 30px #0006}
+#actionConfigDialog #touchKeys button {font-size:14px;width:10%;min-width:30px;border:1px solid var(--edge);background:#1b2a40;border-radius:8px;height:33px}
+#actionConfigDialog #touchKeys button.wideKey {width:auto;padding-inline:10px}
+#touchKeys button:disabled {opacity:.33}
+#actionConfigDialog:has(#touchKeys:not([hidden])) #layoutStatus {bottom:auto;top:8px}
+@media(max-width:720px) and (orientation:portrait) {
+  .editorBody {grid-template-columns:100%;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+  #layoutCatalog {border:0;border-bottom:1px solid #35465e;padding-top:9px}
+  #layoutBoard {padding:9px 11px 11px;gap:6px}
+  #layoutBoard h3 {font-size:12px}
+  #layoutTabs {flex-wrap:nowrap;overflow:auto;scrollbar-width:none;padding:0 9px 7px}
+  #layoutTabs button {white-space:nowrap}
+  .layoutFilter {margin:0 10px 6px}
+  #layoutUpper {align-content:flex-start;gap:5px;padding:7px 5px}
+  #layoutBottom {margin-top:0}
+  #layoutSides {grid-template-rows:36px 36px;margin-top:6px;gap:5px}
+  #actionConfigDialog #layoutSides button {font-size:12px}
+  #actionConfigDialog .editChip,#actionConfigDialog #layoutAdd {height:31px}
+  #actionConfigDialog #layoutAdd {background:#17344e}
+  #actionConfigDialog #layoutSearch {font-size:16px;height:32px}
+}
+@media(max-width:720px) {
+  .editBar {padding:10px;gap:4px}
+  .editBar h2 {font-size:15px;white-space:nowrap}
+  #actionConfigDialog .editBar button,#actionConfigDialog #layoutReset {padding-inline:8px;font-size:12px;height:31px}
+  #actionConfigDialog {margin:max(7px,env(safe-area-inset-top)) 7px;width:calc(100vw - 14px);height:calc(100dvh - 14px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+}
+@media (max-height:470px) {
+  #layoutBoard {padding:9px;gap:4px}
+  #layoutBottom,#layoutSides {margin-top:3px}
+  #layoutSides {grid-template-rows:32px 32px}
+  #layoutUpper {padding:7px;gap:5px;align-content:flex-start}
+  #layoutCatalog {padding-top:7px}
+  .layoutFilter {margin-bottom:5px}
+  .editBar {padding-block:6px}
+  #chips {max-height:34dvh;gap:4px}
+  #chips button {font-size:11px;padding:3px 7px;min-height:30px}
+}
+@media(max-width:550px) and (max-height:670px) {
+  #chips button {font-size:11px;padding:4px 7px;min-height:31px}
+  #chips {gap:4px;max-height:40dvh}
+  #big .sideCol button b {font-size:12px}
+}
+@media(pointer:coarse){
+  #actionConfigDialog #actionLibrary .libItem {touch-action:pan-y;padding:0;gap:3px}
+  #actionConfigDialog .libItem .grip {touch-action:none;width:28px;height:38px;background:none;display:grid;place-items:center}
+  #actionConfigDialog .grip::before {content:"";width:12px;height:18px;background:radial-gradient(circle,#8ba6c2 1.3px,transparent 1.5px) 0 0/6px 6px}
+}

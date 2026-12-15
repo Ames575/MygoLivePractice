@@ -9,11 +9,18 @@ const makeElement = () => ({
   addEventListener() {}, append() {}, appendChild() {}, insertAdjacentElement() {}, setAttribute() {}, querySelectorAll: () => [],
   classList: { toggle() {}, add() {}, remove() {} },
 });
+const menuIds = [];
+const extraMenu = { ...makeElement(), append(button) { menuIds.push(button.dataset.technique); } };
+const menuStatus = makeElement();
 const window = { addEventListener() {} };
 const document = {
   body: makeElement(), head: makeElement(), documentElement: { lang: 'zh' },
   currentScript: { src: asset('wotagei.js').href },
-  addEventListener() {}, createElement: makeElement, getElementById: makeElement, querySelector: makeElement,
+  addEventListener() {}, createElement: makeElement, getElementById: makeElement, querySelector(selector) {
+    if (selector === '#wotageiExtras') return extraMenu;
+    if (selector === '#wotageiStatus') return menuStatus;
+    return makeElement();
+  },
 };
 runInNewContext(readFileSync(asset('wotagei-public-poses.js'), 'utf8'), { window });
 runInNewContext(readFileSync(asset('wotagei-extra-poses.js'), 'utf8'), { window });
@@ -96,6 +103,10 @@ const presets = window.mygoWotagei.catalog().filter(action => action.category ==
 assert.deepEqual(Array.from(presets, action => [action.id, action.label, action.hold]), [
   [offbeat, '里打', true], [hop, '里跳', true], [quick, '快挥', true],
 ]);
+assert.ok(menuIds.includes('extra-村正式诸刃'), 'extra techniques remain in the menu');
+for (const { id } of presets) {
+  assert.ok(!menuIds.includes(id), id + ' belongs only to the call controls');
+}
 document.documentElement.lang = 'ja';
 assert.deepEqual(Array.from(window.mygoWotagei.catalog().filter(action => action.category === 'call'),
   action => action.label), ['裏打ち', '裏跳び', '速振り']);
@@ -117,6 +128,7 @@ tempo(120);
 for (const [id, hitAfter] of [[offbeat, 200], [quick, 100]]) {
   const start = elapsedMs;
   assert.equal(actions.pressTechnique(id), true);
+  assert.equal(menuStatus.value, '', 'a held call does not appear in the technique menu');
   const rest = self();
   elapsedMs += hitAfter;
   const hit = self();

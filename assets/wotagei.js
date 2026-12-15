@@ -129,8 +129,7 @@ function japanese() {
   return document.documentElement.lang === 'ja';
 }
 
-function name(id) {
-  const ja = japanese();
+function name(id, ja = japanese()) {
   const motion = (poses ?? CALL_POSES)[id];
   return names[id]?.[ja ? 1 : 0] ?? (ja ? motion?.labelJa : undefined) ?? motion?.label ?? id;
 }
@@ -139,7 +138,7 @@ function catalog() {
   return Object.entries(poses ?? CALL_POSES)
     .filter(([id]) => !OAD_IDS.includes(id))
     .map(([id, motion]) => ({
-      id, label: name(id), category: motion.category ?? 'wotagei', hold: motion.category === 'call',
+      id, label: name(id), zh: name(id, false), ja: name(id, true), category: motion.category ?? 'wotagei', hold: motion.category === 'call',
     }));
 }
 
@@ -149,6 +148,7 @@ function setStatus(message) {
 
 function updateActions() {
   const ja = japanese();
+  const playingTechnique = active && active.category !== 'call';
   for (const button of actions.querySelectorAll('[data-technique]')) {
     const id = button.dataset.technique;
     button.textContent = name(id);
@@ -172,14 +172,14 @@ function updateActions() {
     oad.setAttribute('aria-pressed', String(OAD_IDS.includes(active?.id)));
   }
   if (stopBtn) {
-    stopBtn.hidden = !(active || queued || requested);
+    stopBtn.hidden = !(playingTechnique || queued || requested);
     stopBtn.textContent = ja ? '停止' : '停止';
     stopBtn.title = ja ? '再生中の地下芸を停止' : '停止当前地下艺';
   }
   if (loadFailed) setStatus(ja ? '読込失敗・開き直して再試行' : '动作加载失败，重新打开可重试');
   else if (requested) setStatus(ja ? '読み込み中' : '加载中');
   else if (queued) setStatus((ja ? '次 ' : '接 ') + name(queued));
-  else if (active) setStatus((ja ? '再生中 ' : '正在打 ') + name(active.id));
+  else if (playingTechnique) setStatus((ja ? '再生中 ' : '正在打 ') + name(active.id));
   else setStatus('');
 }
 
@@ -248,6 +248,7 @@ function loadTechniqueBundle(key, path) {
 function addExtraButtons(motions) {
   extras.textContent = '';
   for (const [id, motion] of Object.entries(motions)) {
+    if (CORE_IDS.has(id) || motion.category === 'call') continue;
     const button = document.createElement('button');
     button.className = 'b';
     button.type = 'button';
@@ -259,7 +260,6 @@ function addExtraButtons(motions) {
 }
 
 function showExtras(open) {
-  if (!open) releaseMenuCalls();
   extras.hidden = !open;
   more.setAttribute('aria-expanded', String(open));
 }
@@ -274,7 +274,7 @@ async function loadPoses() {
       }),
     ]);
     poses = { ...core, ...extra, ...CALL_POSES };
-    addExtraButtons(Object.fromEntries(Object.entries(poses).filter(([id]) => !CORE_IDS.has(id))));
+    addExtraButtons(poses);
     for (const [id, motion] of Object.entries(poses)) {
       if (motion.category === 'call') continue;
       motion.turns = id === 'extra-印度舞';
@@ -533,66 +533,10 @@ function triggerTechnique(id) {
 
 actions.addEventListener('click', event => {
   const button = event.target.closest('[data-technique]');
-  if (!button) return;
-  const id = button.dataset.technique;
-  if (!Object.hasOwn(CALL_POSES, id)) {
-    triggerTechnique(id);
-  } else if (event.detail === 0) {
-    const source = Symbol();
-    if (beginMenuCall(id, source)) setTimeout(() => endMenuCall(source), 180);
-  }
+  if (button) triggerTechnique(button.dataset.technique);
 });
 
-const menuCallInputs = new Map();
-
-function beginMenuCall(id, source) {
-  if (menuCallInputs.has(source)) return false;
-  const controls = window.mygoActionControls;
-  if (controls) {
-    const action = 'technique:' + id;
-    if (!controls.press(action, source)) return false;
-    menuCallInputs.set(source, () => controls.release(action, source));
-  } else {
-    if (!pressTechnique(id)) return false;
-    const pressed = active;
-    menuCallInputs.set(source, () => { if (active === pressed) releaseTechnique(id); });
-  }
-  return true;
-}
-
-function startMenuCall(event, source) {
-  const button = event.target.closest('[data-technique]');
-  const id = button?.dataset.technique;
-  if (!Object.hasOwn(CALL_POSES, id)) return null;
-  event.preventDefault();
-  return !event.repeat && beginMenuCall(id, source) ? button : null;
-}
-
-function endMenuCall(source) {
-  const finish = menuCallInputs.get(source);
-  if (!finish) return;
-  menuCallInputs.delete(source);
-  finish();
-}
-
-function releaseMenuCalls() {
-  for (const source of menuCallInputs.keys()) endMenuCall(source);
-}
-
-actions.addEventListener('pointerdown', event => {
-  if (event.button !== 0) return;
-  const button = startMenuCall(event, 'wotagei-pointer-' + event.pointerId);
-  if (button && event.isTrusted) button.setPointerCapture(event.pointerId);
-});
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  actions.addEventListener(type, event => endMenuCall('wotagei-pointer-' + event.pointerId));
-}
-actions.addEventListener('keydown', event => {
-  if (event.code === 'Space' || event.code === 'Enter') startMenuCall(event, 'wotagei-key-' + event.code);
-});
-window.addEventListener('keyup', event => endMenuCall('wotagei-key-' + event.code));
 function releaseCallOnBlur() {
-  releaseMenuCalls();
   if (active?.category === 'call') releaseTechnique(active.id);
 }
 window.addEventListener('blur', releaseCallOnBlur);
@@ -693,6 +637,7 @@ function publishMotion(phaseTime = performance.now()) {
     ...(call?.releasedAfter != null ? { releasedAfter: call.releasedAfter } : {}),
     next: active ? queued : undefined,
     circleId: roomRound?.owner === selfPid() ? roomRound.id : undefined };
+  window.dispatchEvent?.(new Event('mygo:motionchange'));
   if (!circleEnabled) return;
   if (window.__inRoom?.()) broadcast('wmotion', { motion: localMotion });
   acceptCircleMotion(selfPid(), localMotion);

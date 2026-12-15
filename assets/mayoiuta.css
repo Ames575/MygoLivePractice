@@ -1,0 +1,17 @@
+#bar #modes[hidden],#bar #cam[hidden]{display:none}
+#bar #bgmBtn{white-space:nowrap}
+#bar #modes{display:flex;gap:0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+#bar #modes button{background:transparent;border:0;border-radius:0;padding-inline:10px}
+#bar #modes button[aria-pressed=true]{color:#0b1122;background:#a8ddff}
+@media(max-width:560px){#bar #modes button{padding-inline:7px}}
+body.concert #pad :is(#chips,#big) button:not(.on):not(.down):not(:active):not(:hover){background-color:rgba(7,12,28,.34);border-color:#e4f3ff4a;color:#f2f7ffcc;text-shadow:0 1px 4px #000}
+
+@media(max-width:560px){
+  #bar .grp:first-child{gap:4px}
+  #bar .grp:first-child>.b{padding-inline:6px}
+  #bar #cam kbd{display:none}
+}
+body .sheet.open{
+  top:var(--controls-bottom,56px);
+  max-height:calc(100dvh - var(--controls-bottom,56px) - 12px);
+}
