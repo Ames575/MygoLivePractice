@@ -21,7 +21,6 @@ async function launch(browser,name) {
   });
   await ctx.addInitScript(()=>{
     for (const k of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen']) localStorage.setItem(k,'1');
-    localStorage.setItem('masai.lang.v1','zh');
     const WS=window.WebSocket;
     window.WebSocket=new Proxy(WS,{construct(T,args){
       const u=new URL(args[0],location.href);
@@ -51,7 +50,7 @@ async function launch(browser,name) {
   await p.locator('#snCloseX').click();
   assert.equal(await p.locator('#chatBtn').isVisible(),false);
   assert.equal(await p.locator('.roomVoiceStrip').isVisible(),false);
-  for (const k of ['#roomBtn','#setBtn','#bgmBtn','#vidBtn','#langBtn','#fsBtn','#hudBtn','#bJ']) await p.locator(k).waitFor({state:'visible'});
+  for (const k of ['#roomBtn','#setBtn','#bgmBtn','#vidBtn','#fsBtn','#hudBtn','#bJ']) await p.locator(k).waitFor({state:'visible'});
   await p.click('#setBtn');await p.locator('#panel.open').waitFor();
   assert(await p.locator('#panel .tabs .tab').count()>=7);
   await p.click('#setBtn');

@@ -1,7 +1,6 @@
 const $ = id => document.getElementById(id);
 const ui = window.mygoActionControls;
 const engine = window.mygoWotagei;
-const choose = (zh,ja) => document.documentElement.lang === 'ja' ? ja : zh;
 const dialog = $('actionConfigDialog');
 const library = $('actionLibrary');
 const search = $('layoutSearch');
@@ -15,8 +14,8 @@ const normal = ['point','point-wave','clap','uo-spin','uo-break','peacock','fan'
   'item-left','item-right','glow-color','oshi','grip','headbang','shoulder','techniques','oad','circle','dissolve-circle','deathwall','lift','crowd-surf','photo'];
 const storage = 'mygo.action-layout.v2';
 const categories = {
-  all:['全部','すべて'], performance:['地下艺','地下芸'], call:['应援动作','応援'],
-  hands:['手部','手とペンライト'], movement:['基础','基本'], view:['视角与画面','視点と画面'], room:['房间与播放','ルームと再生']
+  all:'全部', performance:'地下艺', call:'应援动作',
+  hands:'手部', movement:'基础', view:'视角与画面', room:'房间与播放'
 };
 const category = item => item.category === 'call' || ['clap','uo-spin','uo-break','fan','arm-press','headbang','shoulder'].includes(item.id)
   ? 'call' : item.category;
@@ -27,7 +26,7 @@ const originals = new Map();
 const held = new Map();
 const keyNames = {BracketLeft:'[',BracketRight:']',Slash:'/',Comma:',',Period:'.',Backslash:'\\',Quote:"'",Semicolon:';',Equal:'=',Backquote:'`',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'};
 const keyText = code => keyNames[code] || code.replace(/^(Key|Digit)/,'').replace(/^Numpad/,'N');
-const name = id => {const item=items.get(id);return item ? choose(item.zh,item.ja) : id};
+const name = id => {const item=items.get(id);return item ? item.zh : id};
 const actionKey = id => [...ui.lookupKeys(id,keys),...(id==='photo'?ui.aliasesFor(id):[])].map(keyText).join(' / ');
 const make = (tag,cls,text) => {
   const el=document.createElement(tag);
@@ -182,7 +181,7 @@ function paintLibrary(){
   const activeIds=new Set([...draft.upper,...draft.sides,'jump']);
   const source=[...items.values()].sort((a,b)=>Number(b.id.startsWith('technique:'))-Number(a.id.startsWith('technique:')));
   for(const item of source){
-    if(query?![item.zh,item.ja].some(text=>text.toLocaleLowerCase().includes(query)):tab!=='all'&&category(item)!==tab)continue;
+    if(query?!item.zh.toLocaleLowerCase().includes(query):tab!=='all'&&category(item)!==tab)continue;
     const id=item.id;
     const row=make('div','libRow');
     const action=make('button','libItem');
@@ -195,16 +194,16 @@ function paintLibrary(){
     key.dataset.keyFor=id;
     key.classList.toggle('unset',!label);
     key.classList.toggle('listening',listening===id);
-    key.title=name(id)+choose(' 快捷键',' キー');
+    key.title=name(id)+' 快捷键';
     key.setAttribute('aria-label',key.title);
     const run=make('button','libRun','▶');
-    run.title=(item.hold?choose('按住','長押し '):choose('执行','実行 '))+name(id);
+    run.title=(item.hold?'按住':'执行')+name(id);
     run.setAttribute('aria-label',run.title);
     if(item.hold)bind(run,item);
     else run.addEventListener('click',()=>{dialog.close();ui.press(id,run)});
     row.append(action,run,key);next.append(row);
   }
-  if(!next.childNodes.length)next.append(make('p','',choose('没有匹配的动作','該当する動作なし')));
+  if(!next.childNodes.length)next.append(make('p','','没有匹配的动作'));
   for(const b of held.keys())if(library.contains(b))release(b);
   library.replaceChildren(next);
   for(const b of $('layoutTabs').children)b.setAttribute('aria-pressed',String(!query&&b.dataset.group===tab));
@@ -217,11 +216,11 @@ function paintBoard(){
     const group=make('span','editChip');
     const b=make('button','previewAction',name(id));b.dataset.action=id;
     const remove=make('button','removeAction','×');
-    remove.dataset.remove=id;remove.setAttribute('aria-label',choose('移除','削除 ')+name(id));
+    remove.dataset.remove=id;remove.setAttribute('aria-label','移除'+name(id));
     group.append(b,remove);upper.append(group);
   }
   const plus=make('button','','+');plus.id='layoutAdd';
-  plus.setAttribute('aria-label',choose('添加到上方','上に追加'));upper.append(plus);
+  plus.setAttribute('aria-label','添加到上方');upper.append(plus);
   for(const b of bottom.querySelectorAll('button'))b.remove();
   draft.sides.forEach((id,i)=>{
     const b=make('button',name(id).length>5?'longAction':'',name(id));
@@ -236,7 +235,7 @@ function addToTop(id,before){
     if(!before){
       const fallback=mainKeys[slot];
       if(id===fallback||draft.sides.includes(fallback)){
-        notify(choose('拖到上方已有按钮可交换','上のボタンと入れ替えてください'));return false;
+        notify('拖到上方已有按钮可交换');return false;
       }
       draft.upper=draft.upper.filter(action=>action!==fallback);
       draft.sides[slot]=fallback;
@@ -256,7 +255,7 @@ function place(id,target){
   if(!id||id==='jump'||!items.has(id)||!target)return;
   notify();
   if(target.id==='layoutJump'){
-    notify(choose('跳跃键已固定','ジャンプは固定されています'));return;
+    notify('跳跃键已固定');return;
   }
   const side=target.closest('[data-side]');
   let inserted=false;
@@ -287,8 +286,8 @@ function setBinding(code){
   if(!code||/^(Control|Alt|Shift|Meta)/.test(code))return;
   if(code==='Backspace'||code==='Delete')code='';
   const conflict=keyConflict(listening,code,keys);
-  if(conflict){notify(choose('快捷键已用于「','使用中「')+name(conflict)+'」');return}
-  if(code&&!ui.validKey(code)){notify(choose('此按键不可用','このキーは使用できません'));return}
+  if(conflict){notify('快捷键已用于「'+name(conflict)+'」');return}
+  if(code&&!ui.validKey(code)){notify('此按键不可用');return}
   keys.set(listening,code);
   cancelCapture();paintLibrary();
 }
@@ -305,11 +304,11 @@ function captureKey(id){
       const b=make('button','',c);b.dataset.code=code;
       b.disabled=!!keyConflict(id,code,keys);picker.append(b);
     }
-    for(const [code,label] of [['BracketLeft','['],['BracketRight',']'],['Backspace',choose('清除','解除')],['Escape',choose('取消','戻る')]]){
+    for(const [code,label] of [['BracketLeft','['],['BracketRight',']'],['Backspace','清除'],['Escape','取消']]){
       const b=make('button','wideKey',label);b.dataset.code=code;picker.append(b);
     }
     picker.hidden=false;
-  }else notify(choose('按下快捷键，退格清除','キーを押すか、Backspace で解除'));
+  }else notify('按下快捷键，退格清除');
 }
 function targetAt(x,y){
   const elem=document.elementFromPoint(x,y);
@@ -365,14 +364,14 @@ dialog.addEventListener('click',e=>{
     draft.upper=draft.upper.filter(x=>x!==b.dataset.remove);selected='';paintBoard();
   }else if(b.id==='layoutAdd'||(selected&&$('layoutBoard').contains(b)&&selected!==b.dataset.action)){
     if(selected)place(selected,b);
-    else {search.focus();notify(choose('先选择一个动作','先に動作を選んでください'))}
+    else {search.focus();notify('先选择一个动作')}
   }else if(b.dataset.action){
     selected=selected===b.dataset.action?'':b.dataset.action;updateSelection();
   }else if(b.id==='layoutReset'){
     selected='';draft=defaults();keys=new Map();search.value='';tab='all';paintBoard();
   }else if(b.id==='layoutSave'){
     live=draft;ui.commitKeys(keys);
-    try{localStorage.setItem(storage,JSON.stringify(live))}catch{window.__toast(choose('当前浏览器无法保存','保存できませんでした'))}
+    try{localStorage.setItem(storage,JSON.stringify(live))}catch{window.__toast('当前浏览器无法保存')}
     applyLayout();dialog.close();
   }else if(b.id==='layoutCancel')dialog.close();
 });
@@ -404,19 +403,17 @@ function hydrate(){
     }
   }
   live=loadLayout();
-  launch.textContent=choose('配置','操作設定');
-  for(const el of dialog.querySelectorAll('[data-i18n]'))el.textContent=choose(...el.dataset.i18n.split('|'));
-  search.placeholder=choose('搜索动作','動作を検索');search.setAttribute('aria-label',search.placeholder);
+  launch.textContent='配置';
+  search.placeholder='搜索动作';search.setAttribute('aria-label',search.placeholder);
   $('layoutTabs').replaceChildren();
-  for(const [group,labels] of Object.entries(categories)){
-    const b=make('button','',choose(...labels));b.dataset.group=group;$('layoutTabs').append(b);
+  for(const [group,label] of Object.entries(categories)){
+    const b=make('button','',label);b.dataset.group=group;$('layoutTabs').append(b);
   }
   applyLayout();
   if(dialog.open)paintBoard();
 }
 window.addEventListener('blur',()=>{endDrag();releaseAll()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){endDrag();releaseAll()}});
-window.addEventListener('langchange',hydrate);
 window.addEventListener('mygo:techniquesloaded',hydrate);
 window.addEventListener('mygo:motionchange',paintActive);
 hydrate();

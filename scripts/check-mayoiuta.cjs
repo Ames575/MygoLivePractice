@@ -89,7 +89,6 @@ async function inspect(){
   await p.route('**/*',r=>new URL(r.request().url()).origin===fixture.origin?r.continue():r.abort());
   await p.addInitScript(()=>{
    for(const k of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen'])localStorage.setItem(k,'1');
-   localStorage.setItem('masai.lang.v1','zh');
   });
   const shot=id=>p.screenshot({path:path.join(out,(chrome?'chrome-':'edge-')+id+'.png')});
   const step=()=>p.evaluate(async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)});
@@ -279,9 +278,6 @@ async function inspect(){
   await p.click('#memReset');await p.waitForFunction(()=>mayo.active);
   assert.deepEqual(await identity(),initial);
   await p.click('#setBtn');await step();
-  await p.click('#langBtn');await step();
-  assert.equal(await p.textContent('#normalMode'),'通常');
-  await p.click('#langBtn');await step();
   assert.equal(await p.textContent('#normalMode'),'普通');
   await menu(true);
   await p.setInputFiles('#bgmFileIn',{name:'local.mp3',mimeType:'audio/mpeg',buffer:mp3});
@@ -290,7 +286,7 @@ async function inspect(){
   await p.click('#bgmGo');await p.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.05);
   await ordinary();
   assert(await p.evaluate(()=>__getBgmTitle()==='local'&&bgmAudio.src.startsWith('blob:')));
-  console.log('Local MP3, lineup changes, controls and language passed');
+  console.log('Local MP3, lineup changes and controls passed');
   assert.deepEqual(errors,[]);
   console.log('OK');
  }finally{await browser.close()}

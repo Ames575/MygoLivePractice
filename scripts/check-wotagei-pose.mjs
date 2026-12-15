@@ -107,10 +107,6 @@ assert.ok(menuIds.includes('extra-村正式诸刃'), 'extra techniques remain in
 for (const { id } of presets) {
   assert.ok(!menuIds.includes(id), id + ' belongs only to the call controls');
 }
-document.documentElement.lang = 'ja';
-assert.deepEqual(Array.from(window.mygoWotagei.catalog().filter(action => action.category === 'call'),
-  action => action.label), ['裏打ち', '裏跳び', '速振り']);
-document.documentElement.lang = 'zh';
 
 const actions = window.mygoWotagei;
 const self = () => actions.pose(elapsedMs, 0, 0, 0);

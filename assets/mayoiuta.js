@@ -60,7 +60,7 @@ try{
  const viewSize=new T.Vector2();
  function controls(){
    modes.hidden=!hasTrack;
-   normal.textContent=window.__I18N?.lang==='ja'?'通常':'普通';
+   normal.textContent='普通';
    normal.setAttribute('aria-pressed',String(!performing));
    live.setAttribute('aria-pressed',String(performing));
    $('cam').hidden=performing;
@@ -118,7 +118,6 @@ try{
  }
  normal.onclick=()=>setMode(false);
  live.onclick=()=>setMode(true);
- window.addEventListener('langchange',controls);
  const api=window.mayo={draw,sample,cast,setMode,duration,
    get active(){return active},get camera(){return activeCamera},
    get performing(){return performing},get time(){return time}};
