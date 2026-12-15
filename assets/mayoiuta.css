@@ -1,3 +1,19 @@
+#view[aria-busy="true"]{
+  background:radial-gradient(ellipse at 50% 39%, #142845, #050a14 70%);
+}
+#view[aria-busy="true"] canvas{visibility:hidden}
+#view[aria-busy="true"]::after{
+  content:"";position:absolute;top:49%;left:50%;width:20px;height:20px;
+  margin:-11px;border:2px solid #77bbdd38;border-top-color:#9ce1ff;
+  border-radius:50%;animation:stage-wait .9s linear infinite;pointer-events:none
+}
+@keyframes stage-wait{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){#view[aria-busy="true"]::after{animation:none}}
+#stageRetry:not([hidden]){
+  position:fixed;left:50%;top:49%;transform:translate(-50%,-50%);
+  padding:10px 18px;background:var(--panel);color:var(--text);
+  border:1px solid var(--line);border-radius:22px;cursor:pointer
+}
 #bar #modes[hidden],#bar #cam[hidden]{display:none}
 #tomoriFist{
   position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);

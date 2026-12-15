@@ -8,13 +8,13 @@ from unittest.mock import AsyncMock, patch
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.admin import FixedRooms
-from server.app import SITE_ROOT, create_app
+from server.app import create_app
 from server.chat_store import ChatStore
 from server.media import now_ms
 
 
 ROOM = "realtime:live_room_media01"
-SONG_FILE = sorted(path.name for path in (SITE_ROOT / "music").glob("*.mp3"))[0]
+SONG_FILE = "迷星叫.mp3"
 SONG = {"file": SONG_FILE, "position": 12.5, "playing": True, "loop": False}
 VOD = {"type": "vod", "bv": "BV1Q541167Qg", "p": 2, "sec": 20, "dm": False}
 LIVE = {"type": "live", "room_id": "22603245"}
@@ -28,6 +28,12 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         await self.start_server()
 
     async def start_server(self, **options):
+        if "mayoiuta_dir" not in options:
+            # A room needs one published song, even in a clean checkout without audio.
+            concert = Path(self.enterContext(TemporaryDirectory()))
+            (concert / "mayoiuta.local.js").write_bytes(b"/* stage */")
+            (concert / SONG_FILE).write_bytes(b"ID3-0123456789")
+            options["mayoiuta_dir"] = concert
         self.client = TestClient(TestServer(create_app(**options)))
         self.addAsyncCleanup(self.client.close)
         await self.client.start_server()
@@ -127,6 +133,8 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
                 self.assertIn('"performance": "mayoiuta"', manifest)
                 self.assertIn(SONG_FILE, manifest)
+                for old in ("往欄印.mp3", "証命讃歌.mp3"):
+                    self.assertNotIn(old, manifest)
                 version = manifest.split('"version": "')[1].split('"')[0]
             async with self.client.get("/assets/mayoiuta.local.js?v=" + version) as response:
                 self.assertEqual(await response.read(), b"/* stage */")
@@ -139,7 +147,11 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 404)
             host = await self.join("host")
             await self.read(host, "room_media_state")
-            await self.set_media(host, "song", {**SONG, "file": "迷星叫.mp3"})
+            for old in ("往欄印.mp3", "証命讃歌.mp3"):
+                async with self.client.get("/music/" + old) as response:
+                    self.assertEqual(response.status, 404)
+                await self.set_media(host, "song", {**SONG, "file": old}, "invalid_media")
+            await self.set_media(host, "song", SONG)
             guest = await self.join("guest")
             self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], "迷星叫.mp3")
 

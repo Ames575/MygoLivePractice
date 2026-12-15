@@ -1,6 +1,6 @@
 // The set and musicians live across song changes. Only the choreography,
 // directed camera and lighting cues belong to a specific recording.
-// Until the local data finishes loading the original scene stays interactive.
+// Only installations without a concert in their manifest use the original scene.
 (async()=>{
 'use strict';
 // Avoid covering play, settings or room controls when the toolbar wraps.
@@ -12,11 +12,12 @@ const positionSheets=()=>{
 new ResizeObserver(positionSheets).observe(bar);
 window.addEventListener('resize',positionSheets);
 positionSheets();
-const track=window.BGM_LIST?.find(t=>t.performance==='mayoiuta');
-if(!track)return;
-const T=THREE,V=(...args)=>new T.Vector3(...args),$=id=>document.getElementById(id);
-const music=window.practiceMusic,modes=$('modes'),normal=$('normalMode'),live=$('liveMode');
 try{
+ if(!Array.isArray(window.BGM_LIST))throw new Error('Missing music manifest');
+ const track=window.BGM_LIST.find(t=>t.performance==='mayoiuta');
+ if(!track){window.__useOriginalStage=true;return}
+ const T=THREE,V=(...args)=>new T.Vector3(...args),$=id=>document.getElementById(id);
+ const music=window.practiceMusic,modes=$('modes'),normal=$('normalMode'),live=$('liveMode');
  await new Promise((resolve,reject)=>{
    const script=document.createElement('script');
    script.src='./assets/mayoiuta.local.js'+(track.version?'?v='+encodeURIComponent(track.version):'');
@@ -25,13 +26,15 @@ try{
  });
  const duration=window.liveDuration;
  // Per-tab preference, independent of the room host and temporary camera overrides.
- let time=0,practiceBeat=null,active=false,hasTrack=false,requested=true,performing=false,activeCamera=null;
+ let time=0,position=null,practiceBeat=null,active=false,hasTrack=false,requested=true,performing=false,activeCamera=null;
  const cast={},members=['Anon','Soyo','Tomori','Taki','Raana'],roles=['gt2','ba','vo','dr','gt1'];
  const floor=1.04,root=new T.Group(),cam=new T.PerspectiveCamera(38,1,.01,160);
  const offset=V(0,floor,-2.65),correctContacts=createMayoContacts(T);
  root.name='迷星叫';
- for(const id of members){
-  const c=cast[id]=await bandFactory.person(id);
+ // Decode independent textures concurrently. Keep rig order stable for the pose sampler.
+ const people=await Promise.all(members.map(id=>bandFactory.person(id)));
+ for(const [index,id] of members.entries()){
+  const c=cast[id]=people[index];
   c.mark=V(...liveMarks[id]);
   c.inv=new T.Matrix4();c.prop=gameProp(id);c.group.add(c.prop);
   if(id==='Taki'){
@@ -41,22 +44,7 @@ try{
   c.feet=V();c.ground=0;root.add(c.group);
  }
  await readyGameProps();
- // In the source, body, gear and camera all move when a cut is staged.
- // Keep feet close to their practice marks, preserving hip sway and jumps.
- function pose(t){
-  for(const c of Object.values(cast)){
-   c.mesh.position.set(0,0,0);
-   c.group.updateWorldMatrix(true,false);
-   c.inv.copy(c.group.matrixWorld).invert();
-  }
-  applyLivePose(t,cast);
-  for(const c of Object.values(cast)){
-   const [left,right]=c.markers;
-   c.feet.copy(left.v).lerp(right.v,.5).sub(c.mark);
-  }
-  correctContacts(cast,t);
- }
- pose(0);
+ const sampleMotion=createMayoMotion(T,cast,correctContacts);
  function place(c,m,concert){
   const p=c.group.position;
   if(concert)p.copy(c.mark).add(offset);
@@ -70,7 +58,6 @@ try{
  delete window.mayoSet;
 
  const viewSize=new T.Vector2();
- let previous=0;
  function controls(){
    modes.hidden=!hasTrack;
    normal.textContent=window.__I18N?.lang==='ja'?'通常':'普通';
@@ -96,20 +83,15 @@ try{
      performing=show;
      controls();
    }
-   const position=window.__biliOn?0:music.time;
-   time=hasTrack?T.MathUtils.clamp(position,0,duration):0;
-   practiceBeat=!hasTrack&&position>0?position/secondsPerBeat:null;
+   position=window.__biliOn||music.idle?null:music.time;
+   time=hasTrack&&position!==null?T.MathUtils.clamp(position,0,duration):0;
+   practiceBeat=!hasTrack&&position!==null?position/secondsPerBeat:null;
    return api;
  }
  function draw(renderer,scene,normalCamera,slots,ring,audience,player,clock){
    if(!root.parent)scene.add(root);
    if(active&&!window.__hideBand){
-     // Two lyric-free intervals with planted feet. Sample hands, instruments
-     // and sticks together. Pausing or seeking a song also moves its beat.
-     let poseTime=time;
-     if(practiceBeat!==null)poseTime=(897-19*Math.cos(practiceBeat*Math.PI/2))/60;
-     else if(!hasTrack)poseTime=(180-70*Math.cos(clock*1.15))/60;
-     if(previous!==poseTime){pose(poseTime);previous=poseTime}
+     sampleMotion(clock,position,practiceBeat);
      for(const m of slots){
        const c=cast[members[roles.indexOf(m.role)]];
        c.group.visible=m.g.visible;
@@ -142,6 +124,6 @@ try{
    get performing(){return performing},get time(){return time}};
 }catch(error){
  console.error(error);
- window.__toast?.(window.__I18N?.lang==='ja'?'通常ステージに戻りました':'演出资源未载入，已使用原舞台');
+ window.__stageLoadFailed?.();
 }
 })();

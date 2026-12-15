@@ -97,9 +97,25 @@ async function inspect(){
   const select=async i=>{
    await menu(true);await p.click('#bgmSel');await p.click('#bgmOption-'+i);
   };
-  await p.goto(fixture.href,{waitUntil:'domcontentloaded'});
-  await p.click('#snCloseX');
+  // Hold the data request open after the UI becomes interactive. No legacy
+  // canvas should be painted before the first complete five-person frame.
+  let release;
+  const hold=new Promise(resolve=>{release=resolve});
+  const dataRoute='**/assets/mayoiuta.local.js*';
+  await p.route(dataRoute,async route=>{await hold;await route.fallback()},{times:1});
+  try{
+   await p.goto(fixture.href,{waitUntil:'domcontentloaded'});
+   await p.click('#snCloseX');
+   await p.waitForSelector('script[src*="mayoiuta.local.js"]',{state:'attached'});
+   await step();
+   assert.equal(await p.getAttribute('#view','aria-busy'),'true');
+   assert.equal(await p.isVisible('#view canvas'),false);
+   await menu(true);await menu(false);
+   await shot('loading');
+  }finally{release()}
   await p.waitForFunction(()=>window.mayo?.active&&mayo.camera);
+  assert(await p.isVisible('#view canvas'));
+  assert.equal(await p.getAttribute('#view','aria-busy'),null);
   const identity=()=>p.evaluate(()=>{
    const stage=__scene.getObjectByName('迷星叫');
    if(!mayo.active||!stage?.visible||!stage.getObjectByName('Mayoiuta stage')?.visible)return null;
@@ -107,6 +123,23 @@ async function inspect(){
   });
   const initial=await identity();
   assert(initial?.length===6&&initial.every(Boolean));
+  const assertIdle=async reason=>{
+   await step();
+   const snapshot=()=>p.evaluate(()=>{
+    if(!practiceMusic.idle||mayo.time!==0||!tomoriFist.hidden)throw Error('Idle cue leaked into the song');
+    return Object.fromEntries(Object.entries(mayo.cast).map(([id,c])=>[id,c.byName.Head.matrixWorld.toArray()]));
+   });
+   const from=await snapshot();
+   await p.waitForTimeout(410);await step();
+   const to=await snapshot();
+   for(const id in from){
+    assert(to[id].every(Number.isFinite));
+    assert.notDeepEqual(to[id],from[id],reason+' static head '+id);
+   }
+   assert.deepEqual(await identity(),initial);
+   if(await p.evaluate(()=>mayo.performing))assert(await p.evaluate(cameraError)<.001);
+   console.log('Five idle poses verified on '+reason);
+  };
   const ordinary=async()=>{
    await step();
    assert.deepEqual(await identity(),initial);
@@ -123,6 +156,7 @@ async function inspect(){
   await assertMode(true);
   assert(await p.evaluate(cameraError)<.001,'Initial frame must use the concert camera');
   const concert=await p.evaluate(()=>mayo.camera.uuid);
+  await assertIdle('initial selection');
   await shot('default-concert');
   await p.click('#normalMode');await assertMode(false);
   const normal=await p.evaluate(()=>mayo.camera.uuid);
@@ -166,9 +200,10 @@ async function inspect(){
     return arm.gripG.visible&&arm.W.y-arm.S.y>.55&&!arm.finger.visible;
   });
   await seek(49.2);assert(!await fist.isVisible());
-  await seek(76.8);assert(!await fist.isVisible());
-  await seek(77.1);await fist.waitFor({state:'visible'});await shot('fist');
+  await seek(75.89);assert(!await fist.isVisible());
+  await seek(75.95);await fist.waitFor({state:'visible'});await shot('fist');
   await fist.click();await p.waitForTimeout(230);assert(await raised());
+  await seek(77.1);assert(await raised());
   await p.click('#normalMode');await assertMode(false);assert(await raised());
   await shot('fist-raised');
   await seek(79.8);assert(!await fist.isVisible());
@@ -198,11 +233,24 @@ async function inspect(){
   assert(await p.evaluate(videoWindow)<.01,'Video window remained open');
   await p.click('#normalMode');await step();
   assert.equal(await p.evaluate(()=>mayo.camera.uuid),normal);
-  await menu(true);await p.click('#bgmStop');await step();
-  await select(1);await ordinary();
+  await menu(true);await p.click('#bgmStop');await assertIdle('concert stop');
+  await p.locator('#bgmLoop').uncheck();
+  await seek(duration-.5);await p.click('#bgmPlay');
+  await p.waitForFunction(()=>bgmAudio.ended);
+  await assertIdle('natural end');
+  await seek(77.1);assert(await fist.isVisible());
+  await p.click('#bgmStop');await assertIdle('stop during fist cue');
+  // Exercise generic playback with a local import, independent of the built-in catalogue.
+  assert.deepEqual(await p.locator('#bgmOptions .bgmOption').allTextContents(),['迷星叫 (190 BPM)']);
+  const audio=await p.request.get(new URL('music/迷星叫.mp3',fixture).href);
+  assert.equal(audio.status(),200);
+  const mp3=await audio.body();
+  await p.setInputFiles('#bgmFileIn',{name:'practice.mp3',mimeType:'audio/mpeg',buffer:mp3});
+  await p.waitForFunction(()=>bgmSelectedLabel.textContent==='practice');
+  await ordinary();
   await p.click('#bgmGo');await p.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.15);
   await ordinary();
-  assert(await p.evaluate(()=>__getBgmTitle()==='往欄印'));
+  assert(await p.evaluate(()=>__getBgmTitle()==='practice'));
   await menu(false);await shot('other-song');
   await menu(true);await p.click('#bgmPlay');await p.waitForFunction(()=>bgmAudio.paused);
   const pose=()=>p.evaluate(()=>Object.values(mayo.cast).flatMap(c=>[
@@ -211,7 +259,7 @@ async function inspect(){
   await step();const held=await pose();await step();assert.deepEqual(await pose(),held);
   await p.evaluate(()=>{bgmAudio.currentTime=1.5});await p.waitForFunction(()=>!bgmAudio.seeking);
   await ordinary();assert.notDeepEqual(await pose(),held);
-  await p.click('#bgmStop');await ordinary();
+  await p.click('#bgmStop');await ordinary();await assertIdle('other song stop');
   await select(0);await menu(false);await assertMode(false);
   assert(await p.evaluate(()=>mayo.active&&mayo.time===0));
   assert.equal(await p.evaluate(()=>mayo.camera.uuid),normal);
@@ -236,7 +284,7 @@ async function inspect(){
   await p.click('#langBtn');await step();
   assert.equal(await p.textContent('#normalMode'),'普通');
   await menu(true);
-  await p.setInputFiles('#bgmFileIn',{name:'local.mp3',mimeType:'audio/mpeg',buffer:fs.readFileSync(path.join(__dirname,'../music/往欄印.mp3'))});
+  await p.setInputFiles('#bgmFileIn',{name:'local.mp3',mimeType:'audio/mpeg',buffer:mp3});
   await p.waitForFunction(()=>bgmSelectedLabel.textContent==='local');
   await ordinary();
   await p.click('#bgmGo');await p.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.05);
