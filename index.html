@@ -4956,9 +4956,9 @@ Ni(stage?.camera??G);
 右上「表示」でUIを隠せば画面録画に使える。`)}];let y=0,K=!0;function X(z){const H=document.getElementById(z);return H?H.getBoundingClientRect():null}function At(z,H){const q=Math.min(z.top,H.top),pt=Math.min(z.left,H.left),je=Math.max(z.right,H.right),Tn=Math.max(z.bottom,H.bottom);return{top:q,left:pt,right:je,bottom:Tn,width:je-pt,height:Tn-q}}function R(){const z=g[y];h.textContent=__T(z.title),d.textContent=__T(z.body),k.textContent=y+1+" / "+g.length,S.textContent=y===g.length-1?__T("とじる"):__T("次へ");let H=X(z.target);if(!H){w();return}if(z.also){const q=X(z.also);q&&(H=At(H,q))}s.style.top=H.top-6+"px",s.style.left=H.left-6+"px",s.style.width=H.width+12+"px",s.style.height=H.height+12+"px",K?f.setAttribute("data-first","1"):f.removeAttribute("data-first"),requestAnimationFrame(()=>{const q=f.getBoundingClientRect(),pt=innerWidth,je=innerHeight,ji=H.top-14-q.height>8?H.top-14-q.height:H.bottom+14,Ji=Math.max(8,Math.min(pt-q.width-8,H.left+H.width/2-q.width/2));f.style.top=Math.max(8,Math.min(je-q.height-8,ji))+"px",f.style.left=Ji+"px",K=!1})}function j(){o.hidden=!1,o.classList.add("show")}function Ut(){o.classList.remove("show"),o.hidden=!0;try{localStorage.setItem(t,"1")}catch{}}function l(){y=0,K=!0,c.hidden=!1,c.classList.add("show"),R(),addEventListener("resize",R),addEventListener("orientationchange",R)}function w(){c.classList.remove("show"),c.hidden=!0,removeEventListener("resize",R),removeEventListener("orientationchange",R);try{localStorage.setItem(e,"1")}catch{}}r("heroGo").addEventListener("click",()=>{v("onboarding",{step:"hero_start"}),Ut(),l()}),r("heroSkip").addEventListener("click",()=>{v("onboarding",{step:"hero_skip"}),Ut();try{localStorage.setItem(e,"1")}catch{}}),S.addEventListener("click",()=>{y<g.length-1?(y++,R()):(v("onboarding",{step:"tutorial_done"}),w())}),p.addEventListener("click",()=>{v("onboarding",{step:"tutorial_skip",at:y+1}),w()});const C=r("replayTut");C&&C.addEventListener("click",()=>{v("onboarding",{step:"tutorial_replay"}),r("panel").classList.remove("open"),r("setBtn").setAttribute("aria-expanded","false"),o.hidden=!1,o.classList.add("show")});addEventListener("langchange",()=>{!c.hidden&&R()});let O=!1,lt=!1;try{O=!!localStorage.getItem(t)}catch{}try{lt=!!localStorage.getItem(e)}catch{}const runAfterNotice=()=>{O?(lt||l(),!window.BGM_LIST?.some(t=>t.performance)&&setTimeout(()=>tt(__T("🎵 お気に入りの曲を流しながら、リズムに合わせて遊ぶのがおすすめです！"),__T("OK"),()=>{}),350)):(v("onboarding",{step:"hero_shown"}),j())};const sn=r("siteNotice");if(sn){const qrBox=r("snQrBox"),donBtn=r("snDonateBtn"),entBtn=r("snEnterBtn"),clsBtn=r("snCloseX"),cpBtn=r("snQqCopy"),adCpBtn=r("snAdQqCopy"),reBtn=r("reopenNotice");let firstClosed=!1;const copyNum=(num,okMsg,failMsg)=>{const ok=()=>tt(__T(okMsg)),fail=()=>tt(__T(failMsg)),fb=()=>{try{const ta=document.createElement("textarea");ta.value=num;ta.style.cssText="position:fixed;opacity:0;left:-9999px";document.body.appendChild(ta);ta.select();const s=document.execCommand("copy");ta.remove();s?ok():fail()}catch{fail()}};navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(num).then(ok,fb):fb()};const setQr=on=>{if(!qrBox||!donBtn)return;qrBox.hidden=!on;donBtn.classList.toggle("open",on);donBtn.setAttribute("aria-expanded",on?"true":"false");if(on)requestAnimationFrame(()=>{try{qrBox.scrollIntoView({behavior:"smooth",block:"nearest"})}catch{}})};const openSn=()=>{setQr(!1);sn.hidden=!1;sn.classList.add("show")};const closeSn=()=>{if(sn.hidden)return;sn.classList.remove("show");sn.hidden=!0;setQr(!1);if(!firstClosed){firstClosed=!0;runAfterNotice()}};donBtn&&donBtn.addEventListener("click",()=>setQr(qrBox.hidden));entBtn&&entBtn.addEventListener("click",closeSn);clsBtn&&clsBtn.addEventListener("click",closeSn);sn.addEventListener("click",ev=>{if(ev.target===sn)closeSn()});cpBtn&&cpBtn.addEventListener("click",()=>copyNum("1131867016","グループ番号をコピーしました：1131867016","コピーできませんでした（1131867016）"));adCpBtn&&adCpBtn.addEventListener("click",()=>copyNum("2407363930","QQ番号をコピーしました：2407363930","コピーできませんでした（2407363930）"));reBtn&&reBtn.addEventListener("click",()=>{r("panel").classList.remove("open");r("setBtn").setAttribute("aria-expanded","false");openSn()});addEventListener("keydown",ev=>{if(!sn.hidden&&ev.key==="Escape"){ev.preventDefault();!qrBox.hidden?setQr(!1):closeSn()}})}else runAfterNotice()})()})();
 </script>
 
-<script src="./music/playlist.js"></script>
+<script src="./music/playlist.js?v=concert-1"></script>
 <script defer src="./assets/mayoiuta-stage.js"></script>
-<script defer src="./assets/mayoiuta.js"></script>
+<script defer src="./assets/mayoiuta.js?v=concert-1"></script>
 <script>
 (function(){
   const $ = id => document.getElementById(id);
@@ -5235,6 +5235,11 @@ Ni(stage?.camera??G);
     if (!options.hidden && !picker.contains(event.target)) closePicker();
   });
 
+  function trackUrl(track) {
+    const version = track.version ? "?v=" + encodeURIComponent(track.version) : "";
+    return "./music/" + encodeURIComponent(track.file) + version;
+  }
+
   function addManifestTracks(list) {
     if (!Array.isArray(list)) return;
     list.forEach(item => {
@@ -5245,7 +5250,8 @@ Ni(stage?.camera??G);
       if (tracks.some(t => t.key === key)) return;
       const title = (typeof item === "object" && item.title) ? item.title : file.replace(/\.mp3$/i, "");
       const bpm = (typeof item === "object" && Number.isFinite(+item.bpm)) ? +item.bpm : null;
-      tracks.push({ key, file, title, bpm, fileObj: null, shared: true, performance: item.performance });
+      tracks.push({ key, file, title, bpm, fileObj: null, shared: true,
+                    performance: item.performance, version: item.version });
     });
   }
 
@@ -5454,7 +5460,7 @@ Ni(stage?.camera??G);
       loadedKey = track.key;
       state = "loading";
       loadPct = -1;
-      audio.src = "./music/" + encodeURIComponent(track.file);
+      audio.src = trackUrl(track);
       audio.load();
     } else if (!song.playing || song.at > roomClock()) {
       audio.pause();
@@ -5640,7 +5646,7 @@ Ni(stage?.camera??G);
       } else if (isAsyncFetch) {
         // HTTP / GitHub Pages: stream ONLY this 1 selected MP3 completely into memory Blob before starting 5s countdown!
         abortCtrl = new AbortController();
-        const url = "./music/" + encodeURIComponent(tr.file);
+        const url = trackUrl(tr);
         const resp = await fetch(url, { signal: abortCtrl.signal });
         if (!resp.ok) throw new Error("http_" + resp.status);
         const total = +(resp.headers.get("content-length") || 0);
@@ -5674,7 +5680,7 @@ Ni(stage?.camera??G);
         await assignAndWaitReady(seq, blobUrl, prevBlob);
       } else {
         // file:// direct open: prime & load ONLY the 1 selected MP3 directly without SILENT_WAV swap
-        const localUrl = "./music/" + encodeURIComponent(tr.file);
+        const localUrl = trackUrl(tr);
         await assignAndWaitReady(seq, localUrl, prevBlob);
         if (!unlocked) {
           unlocked = true;

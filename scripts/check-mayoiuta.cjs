@@ -165,7 +165,7 @@ async function inspect(){
   await p.click('#langBtn');await step();
   assert.equal(await p.textContent('#normalMode'),'普通');
   await menu(true);
-  await p.setInputFiles('#bgmFileIn',{name:'local.mp3',mimeType:'audio/mpeg',buffer:fs.readFileSync(path.join(__dirname,'../music/迷星叫.mp3'))});
+  await p.setInputFiles('#bgmFileIn',{name:'local.mp3',mimeType:'audio/mpeg',buffer:fs.readFileSync(path.join(__dirname,'../music/往欄印.mp3'))});
   await p.waitForFunction(()=>bgmSelectedLabel.textContent==='local'&&!mayo.active);
   await p.click('#bgmGo');await p.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.05);
   assert(await p.evaluate(()=>__getBgmTitle()==='local'&&bgmAudio.src.startsWith('blob:')));

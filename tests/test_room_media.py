@@ -115,6 +115,44 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(state["now"], snapshot["now"])
         self.assertEqual(state, {"video": snapshot["video"], "now": state["now"]})
 
+    async def test_concert_installation_and_late_join(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "mayoiuta.local.js").write_bytes(b"/* stage */")
+            (path / "迷星叫.mp3").write_bytes(b"ID3-0123456789")
+            (path / "unlisted.mp3").write_bytes(b"private")
+            await self.start_server(mayoiuta_dir=path)
+            async with self.client.get("/music/playlist.js?v=concert-1") as response:
+                manifest = await response.text()
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertIn('"performance": "mayoiuta"', manifest)
+                self.assertIn(SONG_FILE, manifest)
+                version = manifest.split('"version": "')[1].split('"')[0]
+            async with self.client.get("/assets/mayoiuta.local.js?v=" + version) as response:
+                self.assertEqual(await response.read(), b"/* stage */")
+                self.assertIn("immutable", response.headers["Cache-Control"])
+            async with self.client.get("/music/迷星叫.mp3", headers={"Range": "bytes=4-6"}) as response:
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.headers["Content-Range"], "bytes 4-6/14")
+                self.assertEqual(await response.read(), b"012")
+            async with self.client.get("/music/unlisted.mp3") as response:
+                self.assertEqual(response.status, 404)
+            host = await self.join("host")
+            await self.read(host, "room_media_state")
+            await self.set_media(host, "song", {**SONG, "file": "迷星叫.mp3"})
+            guest = await self.join("guest")
+            self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], "迷星叫.mp3")
+
+    async def test_partial_concert_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "mayoiuta.local.js").write_bytes(b"/* stage */")
+            with self.assertRaisesRegex(ValueError, "迷星叫"):
+                create_app(mayoiuta_dir=path)
+            (path / "迷星叫.mp3").symlink_to(path / "mayoiuta.local.js")
+            with self.assertRaisesRegex(ValueError, "迷星叫"):
+                create_app(mayoiuta_dir=path)
+
     async def test_room_timeline_persists_for_late_join_reconnect_and_new_host(self):
         host = await self.join("host")
         state = await self.read(host, "room_media_state")

@@ -11,13 +11,14 @@ const positionSheets=()=>{
 new ResizeObserver(positionSheets).observe(bar);
 window.addEventListener('resize',positionSheets);
 positionSheets();
-if(!window.BGM_LIST?.some(t=>t.performance==='mayoiuta'))return;
+const track=window.BGM_LIST?.find(t=>t.performance==='mayoiuta');
+if(!track)return;
 const T=THREE,V=(...args)=>new T.Vector3(...args),$=id=>document.getElementById(id);
 const music=window.practiceMusic,modes=$('modes'),normal=$('normalMode'),live=$('liveMode');
 try{
  await new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='./assets/mayoiuta.local.js';
+   script.src='./assets/mayoiuta.local.js'+(track.version?'?v='+encodeURIComponent(track.version):'');
    script.onload=resolve;script.onerror=()=>reject(new Error('Missing Mayoiuta performance data'));
    document.head.appendChild(script);
  });

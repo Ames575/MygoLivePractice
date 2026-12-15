@@ -31,6 +31,8 @@ def main():
     parser.add_argument("logo", type=Path, help="MyGO WebP logo")
     parser.add_argument("fflate", type=Path, help="Directory containing fflate.min.js and fflate-LICENSE")
     parser.add_argument("--timeline", type=Path)
+    parser.add_argument("--output-dir", type=Path,
+                        help="Build a server installation outside the checkout, without editing the playlist")
     args = parser.parse_args()
     timeline = args.timeline or args.source.parent.parent / "work/timeline/timelines.json"
     cues = dict(lights(json.loads(timeline.read_text())["mv_scene_489"]["tracks"]))
@@ -56,16 +58,19 @@ def main():
           #endif
           vec3 src=diffuseColor.rgb;""")
     data = {"logo": base64.b64encode(args.logo.read_bytes()).decode("ascii"), "lights": cues}
-    js = root / "assets/mayoiuta.local.js"
-    mp3 = root / "music/迷星叫.mp3"
-    manifest = root / "music/playlist.js"
-    current = manifest.read_text()
-    entry = {"file": mp3.name, "title": "迷星叫", "bpm": 190, "performance": "mayoiuta"}
-    header, sep, tracks = current.partition("window.BGM_LIST = ")
-    if not sep:
-        raise ValueError("Missing BGM_LIST")
-    playlist = [entry] + [s for s in json.loads(tracks.strip().rstrip(";"))
-                          if (s.get("file") if isinstance(s, dict) else s) != mp3.name]
+    if args.output_dir:
+        args.output_dir.mkdir(parents=True, exist_ok=False)
+    js = (args.output_dir or root / "assets") / "mayoiuta.local.js"
+    mp3 = (args.output_dir or root / "music") / "迷星叫.mp3"
+    if not args.output_dir:
+        manifest = root / "music/playlist.js"
+        current = manifest.read_text()
+        entry = {"file": mp3.name, "title": "迷星叫", "bpm": 190, "performance": "mayoiuta"}
+        header, sep, tracks = current.partition("window.BGM_LIST = ")
+        if not sep:
+            raise ValueError("Missing BGM_LIST")
+        playlist = [entry] + [s for s in json.loads(tracks.strip().rstrip(";"))
+                              if (s.get("file") if isinstance(s, dict) else s) != mp3.name]
 
     # The MP3 ends early. Keep the last 5.92 seconds of movement, including
     # on guests and when looping, using the existing shared media clock.
@@ -83,7 +88,8 @@ def main():
         print(";window.mayoSet=" + json.dumps(data) + ";", file=output)
     js.with_suffix(".tmp").replace(js)
     mp3.with_suffix(".tmp").replace(mp3)
-    manifest.write_text(header + sep + json.dumps(playlist, indent=2, ensure_ascii=False) + ";\n")
+    if not args.output_dir:
+        manifest.write_text(header + sep + json.dumps(playlist, indent=2, ensure_ascii=False) + ";\n")
     print(f"Installed {mp3.name} ({js.stat().st_size:,} bytes of performance data)")
 
 

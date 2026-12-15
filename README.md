@@ -10,12 +10,25 @@
 
 切换到其他歌曲、使用自定义人数或打开背景视频时，模拟器恢复原来的舞台和视角。恢复五人默认配置并关闭视频后即可使用《迷星叫》的两种模式。左上角「配置」保留跳跃键和四个侧键的位置，可拖动动作、调整上方椭圆按键并修改快捷键。
 
-未导入素材时，模拟器使用原有歌单和舞台。运行 `scripts/import-mayoiuta.py` 会将曲目加入本地 `music/playlist.js`。请勿将生成的曲目条目单独提交。脚本会复制输入页面中的 JavaScript 到播放器，只应导入可信来源的文件。需要 Python、带 libmp3lame 的 FFmpeg、交接的 HTML 和时间轴、WebP 字标，以及含 `fflate.min.js` 和 `fflate-LICENSE` 的目录。运行前请确认素材使用范围。模型和音频仅在本地生成，不随 Git 提交。导入命令应在服务启动前执行，以便房间曲目列表包含新文件。
+### 服务器安装
+
+服务端一次安装演出包和音频，浏览器从同一站点加载，访客无需手动导入。资源会公开提供给所有访问者，请只发布获准分发的素材。导入工具会复制输入页面中的 JavaScript，只能使用可信来源。
+
+在构建机上准备 Python 3.12、带 libmp3lame 的 FFmpeg、原生 489 预览 HTML、时间轴 JSON、WebP 字标以及含 `fflate.min.js` 与 `fflate-LICENSE` 的目录。为每次更新指定一个尚未创建的输出目录。
 
 ```sh
-python3 -B scripts/import-mayoiuta.py "$SOURCE" "$LOGO" "$VENDOR" --timeline "$TIMELINE"
-python3 -B -m server.app --host 127.0.0.1 --port 18768
+python3 -B scripts/import-mayoiuta.py "$SOURCE" "$LOGO" "$VENDOR" --timeline "$TIMELINE" --output-dir "$OUTPUT"
 ```
+
+将生成的 `mayoiuta.local.js` 和 `迷星叫.mp3` 一起安装到代码发布目录以外的只读版本目录。给服务进程配置 `MYGO_MAYOIUTA_DIR` 指向该目录，在发布时重启。服务启动时校验两份文件，将曲目加入播放器和房间白名单。歌单随请求重新获取，资源按内容哈希缓存。升级代码保留该设置，更新素材时切换到新目录，回退时可指回上一版。
+
+### 本机验证
+
+```sh
+MYGO_MAYOIUTA_DIR="$OUTPUT" python3 -B -m server.app --host 127.0.0.1 --port 18768
+```
+
+不配置该变量时使用仓库中的歌单和资源。若仅需静态页面，本机导入时省略 `--output-dir` 可将资源生成到项目内并写入本地 `music/playlist.js`。不要单独提交本地歌单项。
 
 游戏直接使用原有 Three.js 场景、渲染器和音频进度。导入时为末尾镜头补足静音至 6229 帧，60 帧每秒。不透明材质输出完整不透明度，遮罩和混合材质继续使用原贴图透明度。视频接管期间保留音乐进度。
 
