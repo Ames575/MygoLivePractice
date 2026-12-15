@@ -64,9 +64,10 @@ window.buildMayoStage=async function(T,parent,offset,marks,data){
      gl_FragColor=vec4(col,1.);
    }`
  });
- quad(floorMaterial,0,-.005,-3.9,22,12.5);
- cuboid(solid(0x101c30),0,-.533,-3.9,22,1.045,12.5);
- cuboid(solid(0x6299b3),0,-.066,2.353,21.95,.018,.015);
+ const deck=new T.Group();deck.name='Stage deck';studio.add(deck);
+ deck.add(quad(floorMaterial,0,-.005,-3.9,22,12.5),
+          cuboid(solid(0x101c30),0,-.533,-3.9,22,1.045,12.5),
+          cuboid(solid(0x6299b3),0,-.066,2.353,21.95,.018,.015));
  const top=solid(0x293c58),base=solid(0x101b2e),edge=solid(0x6bbdd1),dim=solid(0x344967);
  const platforms=[];
  const riser=Math.max(0,marks.Soyo[1],marks.Taki[1]);
@@ -77,6 +78,7 @@ window.buildMayoStage=async function(T,parent,offset,marks,data){
    platforms.push(cuboid(top,0,riser-.023,rearZ+1.45,8.6,.024,.01));
    platforms.push(cuboid(edge,0,riser-.055,rearZ+1.45,8.6,.009,.011));
    for(let i=-5;i<=5;i++)platforms.push(cuboid(dim,i*.8,(riser-.074)/2,rearZ+1.45,.008,riser-.07,.01));
+   deck.add(...platforms);
  }
  const back={value:.65},face={value:.78};
  const led=new T.ShaderMaterial({uniforms:{back},vertexShader:`
@@ -150,28 +152,29 @@ window.buildMayoStage=async function(T,parent,offset,marks,data){
    fragmentShader:`varying float e;varying float v;uniform vec3 color;
     void main(){gl_FragColor=vec4(color,.135*pow(e,2.)*v*v);}
    `});
+ const rig=new T.Group();rig.name='Stage lights';studio.add(rig);
  const lamps=solid(0xc6ecff),spots=[],sills=[];
  for(let k=-5;k<=5;k++){
    const x=k*1.46,y=2.17,z=-5.81,shade=[0x73dfff,0x89adfa,0xe7f6ff,0x7e9fff][(k+5)%4];
-   cuboid(dim,x,y+.065,z,.33,.24,.17);
-   cuboid(lamps,x,y,z+.1,.202,.028,.04);
+   rig.add(cuboid(dim,x,y+.065,z,.33,.24,.17),cuboid(lamps,x,y,z+.1,.202,.028,.04));
    const halo=glow(x,y,z+.16,2.25,shade,.56);
    const axis=vector(-.16*x+.15*Math.sin(k*2.1),-1,.35).normalize();
    const lamp=mesh(cone,beam(shade),x,y,z+.18);
+   rig.add(halo,lamp);
    lamp.position.addScaledVector(axis,3.75);lamp.quaternion.setFromUnitVectors(up,axis.negate());
    spots.push({lamp,halo,x,base:vector(x,y,z+.18),color:new T.Color(shade)});
  }
- cuboid(dim,0,2.29,-5.9,18,.052,.055);
+ rig.add(cuboid(dim,0,2.29,-5.9,18,.052,.055));
  for(let j=-6;j<=6;j++){
     const x=j*1.9;
-    cuboid(edge,x,.094,-6.824,1.83,.014,.031);
+    rig.add(cuboid(edge,x,.094,-6.824,1.83,.014,.031));
     sills.push(glow(x,.055,-6.79,.84,0x59c9ff,.28));
  }
  // Subtle shards of light at the back of the studio, always behind the performers.
  let seed=489,rand=()=>((seed=seed*16807%2147483647)/2147483647);
  const dots=[];
  for(let j=0;j<520;j++)dots.push((rand()-.5)*18,rand()*5.3,-5-rand()*1.9);
- studio.add(new T.Points(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(dots,3)),new T.PointsMaterial({color:0xb9dbff,size:.014,transparent:true,opacity:.48,depthWrite:false})));
+ rig.add(...sills,new T.Points(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(dots,3)),new T.PointsMaterial({color:0xb9dbff,size:.014,transparent:true,opacity:.48,depthWrite:false})));
  const ambient=new T.HemisphereLight(0xfffaff,0x6b88b3,.63);
  scene.add(ambient);
  const keys=[];
@@ -199,8 +202,10 @@ window.buildMayoStage=async function(T,parent,offset,marks,data){
    return .25+fade*(pulse-.25);
  }
  const axis=vector(),accent=new T.Color(0xffe7cf);
- return function update(actors,time,concert){
-   const beat=time*190/60;
+ return function update(actors,time,concert,practiceBeat){
+   deck.visible=!(window.__biliOn&&window.__hideStage);
+   rig.visible=!(window.__biliOn&&window.__hideLights);
+   const beat=practiceBeat??time*190/60;
    const stage=envelope('StageLights',time,beat),rim=envelope('MonitorLights',time,beat);
    const side=envelope('SideTrussLights',time,beat),house=envelope('ArenaLights',time,beat);
    const front=envelope('FrontMonitor',time,beat);
@@ -223,8 +228,8 @@ window.buildMayoStage=async function(T,parent,offset,marks,data){
    platforms.forEach(o=>o.visible=concert);
    for(const c of Object.values(actors)){
      const sh=shadows[c.id];
-     for(const obj of sh)obj.visible=c.group.visible;
-     if(!c.group.visible)continue;
+     for(const obj of sh)obj.visible=c.group.visible&&deck.visible;
+     if(!sh[0].visible)continue;
      const height=concert?marks[c.id][1]:0;
      for(let i=0;i<2;i++){
        c.byName[(i?'R':'L')+'Foot'].getWorldPosition(ankle[i]).sub(offset);

@@ -133,8 +133,80 @@ async function assertMode(page,live) {
   assert.equal(await page.getAttribute('#normalMode','aria-pressed'),String(!live));
   assert.equal(await page.isVisible('#cam'),!live);
 }
+async function visibleStage(page) {
+  return page.evaluate(()=>{
+    const stage=__scene.getObjectByName('迷星叫');
+    if(!mayo.active||!stage?.visible)throw Error('Missing Mayoiuta stage');
+    return [stage.uuid,...['Anon','Soyo','Tomori','Taki','Raana'].map(id=>{
+      const {group,skins}=mayo.cast[id];
+      if(!group.visible||!stage.getObjectById(group.id)||!skins.some(s=>s.isSkinnedMesh&&s.visible))
+        throw Error('Missing visible model for '+id);
+      return [group.uuid, ...skins.map(s=>s.uuid)];
+    })];
+  });
+}
+async function assertOrdinary(page) {
+  assert.equal(await page.evaluate(()=>mayo.performing),false);
+  assert.equal(await page.evaluate(()=>mayo.time),0);
+  assert.equal(await page.isVisible('#modes'),false);
+  assert.equal(await page.isVisible('#cam'),true);
+}
+function peerFistRaised(expected) {
+  const own=__playerRig.limbs[1].gripG,point=new THREE.Vector3();
+  let raised=false;
+  __scene.traverseVisible(o=>{
+    if(o!==own&&o.name==='Tomori fist'&&o.getWorldPosition(point).y>1.8)raised=true;
+  });
+  return raised===expected;
+}
+async function fistCue(host,guest) {
+  const p=host.p,q=guest.p;
+  const duration=await p.locator('#bgmAudio').evaluate(a=>a.duration);
+  async function seek(seconds,visible) {
+    const value=Math.round(seconds/duration*1000);
+    await panel(p,'bgm',true);
+    await p.locator('#bgmSeek').fill(String(value));
+    await Promise.all([p,q].map(async page=>{
+      await page.waitForFunction(target=>{
+        const song=RoomMedia.state.song,a=document.querySelector('#bgmAudio');
+        return song&&!song.playing&&a.paused&&!a.seeking&&Math.abs(song.position-target)<.02&&
+          Math.abs(a.currentTime-target)<.05&&Math.abs(mayo.time-target)<.05;
+      },value*duration/1000);
+      await page.locator('#tomoriFist').waitFor({state:visible?'visible':'hidden'});
+      if(visible)assert.equal(await page.getAttribute('#tomoriFist','aria-pressed'),'false');
+      await page.waitForFunction(peerFistRaised,false);
+    }));
+    await panel(p,'bgm',false);
+  }
+  async function raise(actor,peer) {
+    const before=peer.received.length;
+    await actor.p.click('#tomoriFist');
+    await actor.p.waitForFunction(()=>{
+      const arm=__playerRig.limbs[1];
+      return document.querySelector('#tomoriFist').getAttribute('aria-pressed')==='true'&&
+        arm.gripG.visible&&arm.W.y-arm.S.y>.55;
+    });
+    await peer.p.waitForFunction(peerFistRaised,true);
+    assert.equal(peer.received.slice(before).filter(a=>a.f===actor.pid&&a.k==='fist').length,1);
+  }
+  await panel(p,'bgm',false);
+  await p.click('#liveMode');
+  await Promise.all([assertMode(p,true),assertMode(q,false)]);
+  await seek(49.4,false); // Tomori raises an open hand here.
+  await seek(77.4,true);
+  await raise(host,guest);
+  await raise(guest,host);
+  await seek(81,false);
+  await seek(77.4,true);
+  await raise(host,guest);
+  await seek(81,false);
+  await p.click('#normalMode');
+  await panel(p,'bgm',true);
+  console.log('Tomori fist cue, two-way gestures and replay passed');
+}
 async function song(host,guest) {
   const p=host.p,q=guest.p;
+  const stages=new Map();
   await panel(p,'bgm',true);
   if(baseline){await p.click('#bgmSel');await p.click('#bgmOption-0')}
   const title=await p.locator('#bgmSelectedLabel').textContent();
@@ -164,6 +236,18 @@ async function song(host,guest) {
     await jump(guest,host);
     await shot(host,'concert');
     await video(host);
+    // Exercise each client's background switch without contacting a video provider.
+    await Promise.all([p,q].map(async page=>{
+      stages.set(page,await visibleStage(page));
+      await page.evaluate(()=>window.__setBili3D(true,false,1,0,false,false));
+      await page.waitForFunction(()=>document.querySelector('#modes').hidden);
+      await assertOrdinary(page);
+      assert.deepEqual(await visibleStage(page),stages.get(page));
+      await page.evaluate(()=>window.__setBili3D(false,false,1,0,false,false));
+      await page.waitForFunction(()=>!document.querySelector('#modes').hidden&&mayo.time>.28);
+      await assertMode(page,page===p);
+      assert.deepEqual(await visibleStage(page),stages.get(page));
+    }));
     await p.click('#normalMode');
     await Promise.all([assertMode(p,false),assertMode(q,false)]);
     await chat(guest,host,'普通视角验证');
@@ -172,6 +256,7 @@ async function song(host,guest) {
   }
   await panel(p,'bgm',true);await p.click('#bgmPlay');
   for(const page of [p,q])await page.waitForFunction(()=>RoomMedia.state.song?.playing===false&&document.querySelector('#bgmAudio').paused);
+  if(!baseline)await fistCue(host,guest);
   await p.click('#bgmPlay');
   for(const page of [p,q])await page.waitForFunction(()=>RoomMedia.state.song?.playing===true&&!document.querySelector('#bgmAudio').paused);
   await p.click('#bgmStop');
@@ -186,10 +271,11 @@ async function song(host,guest) {
       await p.locator('#bgmOptions .bgmOption').filter({hasText:title}).click();
       await p.click('#bgmGo');
       await Promise.all([p,q].map(async page=>{
-        await page.waitForFunction(([s,x])=>RoomMedia.state.song?.file.includes(s)&&mayo.active===x&&document.querySelector('#modes').hidden!==x,[title,expected]);
+        await page.waitForFunction(([s,x])=>RoomMedia.state.song?.file.includes(s)&&document.querySelector('#modes').hidden!==x,[title,expected]);
         await page.waitForFunction(()=>{const a=document.querySelector('#bgmAudio');return !a.paused&&a.currentTime>.45&&a.duration>90},null,{timeout:16000});
+        assert.deepEqual(await visibleStage(page),stages.get(page));
         if(!expected) {
-          assert.equal(await page.isVisible('#cam'),true);
+          await assertOrdinary(page);
         } else {
           // On return, each player keeps their own choice across the song switch.
           await assertMode(page,page===p);

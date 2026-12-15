@@ -1,4 +1,12 @@
 #bar #modes[hidden],#bar #cam[hidden]{display:none}
+#tomoriFist{
+  position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);
+  min-height:44px;padding:0 20px;border-radius:999px;white-space:nowrap;touch-action:manipulation;
+  font:700 16px var(--disp);border:2px solid #a4e8ff;background:#0d2046ed;color:#fff;
+  box-shadow:0 0 22px #5acbff73,0 3px 10px #050c22b3;cursor:pointer
+}
+#tomoriFist[hidden]{display:none}
+#tomoriFist[aria-pressed=true]{background:#a4e8ff;color:#081735;box-shadow:0 0 30px #6fc5ffb3}
 #bar #bgmBtn{white-space:nowrap}
 #bar #modes{display:flex;gap:0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 #bar #modes button{background:transparent;border:0;border-radius:0;padding-inline:10px}
