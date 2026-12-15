@@ -3,3 +3,9 @@
 update_playlist.py
 .venv/
 __pycache__/
+
+# Locally supplied performance data and audio
+/assets/mayoiuta.local.js
+/assets/mayoiuta.local.tmp
+/music/迷星叫.mp3
+/music/迷星叫.tmp
