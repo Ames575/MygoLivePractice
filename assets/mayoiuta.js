@@ -45,7 +45,9 @@ try{
  }
  await readyGameProps();
  const fans=window.createAudienceAvatars?.(T,cast);
- if(fans&&/^(stage|tpp|fpp|oshi|wide|side)$/.test(new URLSearchParams(location.search).get('view')))requested=false;
+ const views=createMayoViews(T,cast,window.practiceViews);
+ requested=views.live;
+ let canChoose=false;
  const sampleMotion=createMayoMotion(T,cast,correctContacts);
  function place(c,m,concert){
   const p=c.group.position;
@@ -65,21 +67,23 @@ try{
    normal.textContent='普通';
    normal.setAttribute('aria-pressed',String(!performing));
    live.setAttribute('aria-pressed',String(performing));
-   $('cam').hidden=performing;
+   views.sync(canChoose,performing);
    document.body.classList.toggle('concert',performing);
  }
  function setMode(on){
    requested=!!on;
-   if(requested&&window.mygoWotagei?.circleCameraOn?.())window.mygoWotagei.toggleCircleCamera();
-   performing=hasTrack&&requested;
+   performing=hasTrack&&requested&&canChoose;
+   views.reset(requested);
    controls();
  }
  // Custom line-ups retain their own avatars on the same stage.
  function sample(slots,photo,secondsPerBeat){
    const enabled=slots.length===5&&roles.every(role=>slots.some(slot=>slot.role===role));
    const synced=enabled&&!window.__biliOn&&music.performance==='mayoiuta';
-   const show=synced&&requested&&!photo&&!window.mygoWotagei?.circleCameraOn?.();
-   if(enabled!==active||synced!==hasTrack||show!==performing){
+   const selectable=enabled&&!photo&&!window.__biliOn&&!window.__hideBand&&!window.mygoWotagei?.circleCameraOn?.();
+   const show=synced&&requested&&selectable;
+   if(enabled!==active||synced!==hasTrack||show!==performing||selectable!==canChoose){
+     canChoose=selectable;
      active=enabled;
      hasTrack=synced;
      performing=show;
@@ -92,36 +96,45 @@ try{
  }
  function draw(renderer,scene,normalCamera,slots,ring,audience,player,clock){
    if(!root.parent)scene.add(root);
+   // Directed cuts include staging offsets. Do not apply those jumps to manual cameras.
+   const directed=views.directed;
    if(active&&!window.__hideBand){
      sampleMotion(clock,position,practiceBeat);
      for(const m of slots){
        const c=cast[members[roles.indexOf(m.role)]];
        c.group.visible=m.g.visible;
        m.g.visible=false;
-       place(c,m,performing);
+       place(c,m,directed);
      }
    }else{
      for(const c of Object.values(cast))c.group.visible=false;
    }
-   const lightCues=lightStage(cast,time,performing,hasTrack?null:(practiceBeat??clock*.5));
-   if(performing){
-     ring.visible=false;
+   const lightCues=lightStage(cast,time,directed,hasTrack?null:(practiceBeat??clock*.5));
+   if(performing||views.member)ring.visible=false;
+   if(directed){
      cam.aspect=normalCamera.aspect;
      liveCamera(time,cam);cam.position.add(offset);cam.updateMatrixWorld();
      activeCamera=cam;
-   }else activeCamera=normalCamera;
-   audience.userData.clearView(performing?cam:null,player);
+   }else activeCamera=views.member?views.eyes(normalCamera.aspect,hasTrack?position:null):normalCamera;
+   audience.userData.clearView(directed?cam:null,player);
    fans?.draw(scene,activeCamera,audience,clock,lightCues);
    const {x:w,y:h}=renderer.getSize(viewSize);
    const dpr=Math.min(Math.max(devicePixelRatio,1.25),2,Math.sqrt(2640000/(w*h)));
    if(w&&h&&renderer.getPixelRatio()!==dpr)renderer.setPixelRatio(dpr);
    const fog=scene.fog.density;
    if(performing)scene.fog.density=.011;
-   try{renderer.render(scene,activeCamera)}finally{scene.fog.density=fog}
+   try{
+     views.hideHead();
+     renderer.render(scene,activeCamera);
+   }finally{
+     views.restoreHead();
+     scene.fog.density=fog;
+   }
  }
  normal.onclick=()=>setMode(false);
  live.onclick=()=>setMode(true);
- const api=window.mayo={draw,sample,cast,setMode,duration,fans,
+ const api=window.mayo={draw,sample,cast,setMode,duration,fans,views,
+   get ownCamera(){return views.directed||views.member},get view(){return views.key},
    get active(){return active},get camera(){return activeCamera},
    get performing(){return performing},get time(){return time}};
 }catch(error){

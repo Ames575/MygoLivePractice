@@ -138,6 +138,10 @@ fs.mkdirSync(dir,{recursive:true});
     await page.click('#tomoriFist');
     await page.waitForFunction(()=>{const l=__playerRig.limbs[1];return l.gripG.visible&&l.W.y-l.S.y>.55});
     await shot('concert-fist');await page.click('#normalMode');await page.waitForTimeout(160);await shot('wide-fist');
+    for(const key of ['tomori','anon','soyo','raana','taki']){
+      await page.click('#cam');
+      await page.waitForFunction(key=>mayo.view===key&&!mayo.performing,key);
+    }
     await nextCam('tpp-fist');await nextCam('fpp-fist');await nextCam('side-fist');await nextCam('stage-fist');
     const glError=await page.evaluate(()=>qaRenderer.getContext().getError());
     assert.equal(glError,0);

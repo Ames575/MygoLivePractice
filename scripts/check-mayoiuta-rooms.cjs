@@ -130,7 +130,7 @@ async function assertMode(page,live) {
   assert.equal(await page.evaluate(()=>mayo.performing),live);
   assert.equal(await page.getAttribute('#liveMode','aria-pressed'),String(live));
   assert.equal(await page.getAttribute('#normalMode','aria-pressed'),String(!live));
-  assert.equal(await page.isVisible('#cam'),!live);
+  assert.equal(await page.isVisible('#cam'),true);
 }
 async function visibleStage(page) {
   return page.evaluate(()=>{
@@ -157,6 +157,31 @@ function peerFistRaised(expected) {
     if(o!==own&&o.name==='Tomori fist'&&o.getWorldPosition(point).y>1.8)raised=true;
   });
   return raised===expected;
+}
+async function independentViews(p,q) {
+  // Both clients are paused at the same frame. Switching views must not seek or resume.
+  const position=await p.evaluate(()=>RoomMedia.state.song.position);
+  async function check(page,view) {
+    await page.waitForFunction(key=>mayo.view===key,view);
+    await assertMode(page,true);
+    assert(await page.evaluate(t=>{
+      const song=RoomMedia.state.song,a=document.querySelector('#bgmAudio');
+      return song&&!song.playing&&a.paused&&!a.seeking&&Math.abs(song.position-t)<.02&&
+        Math.abs(a.currentTime-t)<.05&&Math.abs(mayo.time-t)<.05;
+    },position));
+  }
+  await q.click('#liveMode');
+  await p.click('#cam');
+  await Promise.all([check(p,'tpp'),check(q,'auto')]);
+  for(const key of ['tpp','fpp','side','stage','oshi','wide','tomori','anon','soyo','raana','taki','auto']){
+    await q.keyboard.press('c');
+    await Promise.all([check(p,'tpp'),check(q,key)]);
+  }
+  await p.click('#liveMode');
+  await Promise.all([check(p,'auto'),check(q,'auto')]);
+  await q.click('#normalMode');
+  await Promise.all([assertMode(p,true),assertMode(q,false)]);
+  console.log('Independent concert cameras and shared paused position passed');
 }
 async function fistCue(host,guest) {
   const p=host.p,q=guest.p;
@@ -192,6 +217,7 @@ async function fistCue(host,guest) {
   await p.click('#liveMode');
   await Promise.all([assertMode(p,true),assertMode(q,false)]);
   await seek(49.4,false); // Tomori raises an open hand here.
+  await independentViews(p,q);
   await seek(75.7,false);
   await seek(76.1,true);
   await raise(host,guest);

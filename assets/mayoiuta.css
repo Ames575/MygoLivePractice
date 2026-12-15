@@ -37,6 +37,19 @@
 #tomoriFist[hidden]{display:none}
 #tomoriFist[aria-pressed=true]{background:#a4e8ff;color:#081735;box-shadow:0 0 30px #6fc5ffb3}
 #bar #bgmBtn{white-space:nowrap}
+#viewControl{display:flex;align-items:stretch;white-space:nowrap}
+#cam:has(+ #camPick:not([hidden])){border-radius:8px 0 0 8px}
+#camPick{
+  position:relative;width:30px;border:1px solid var(--line);border-left:none;
+  border-radius:0 8px 8px 0;background:#ffffff14
+}
+#camPick::before{
+  content:"";position:absolute;left:50%;top:45%;height:6px;width:6px;
+  border:solid var(--cy);border-width:0 2px 2px 0;transform:translate(-50%,-50%) rotate(45deg)
+}
+#camPick:is(:hover,:focus-within){background:#77bbdd36}
+#viewSelect{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+@media(max-width:560px){#bar #cam{padding-inline:6px}}
 #bar #modes{display:flex;gap:0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 #bar #modes button{background:transparent;border:0;border-radius:0;padding-inline:10px}
 #bar #modes button[aria-pressed=true]{color:#0b1122;background:#a8ddff}
