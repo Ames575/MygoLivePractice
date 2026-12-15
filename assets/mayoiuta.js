@@ -1,4 +1,5 @@
-// A performance is a view of the simulator's existing music player.
+// The set and musicians live across song changes. Only the choreography,
+// directed camera and lighting cues belong to a specific recording.
 // Until the local data finishes loading the original scene stays interactive.
 (async()=>{
 'use strict';
@@ -24,20 +25,20 @@ try{
  });
  const duration=window.liveDuration;
  // Per-tab preference, independent of the room host and temporary camera overrides.
- let time=0,active=false,requested=true,performing=false,activeCamera=null;
+ let time=0,practiceBeat=null,active=false,hasTrack=false,requested=true,performing=false,activeCamera=null;
  const cast={},members=['Anon','Soyo','Tomori','Taki','Raana'],roles=['gt2','ba','vo','dr','gt1'];
  const floor=1.04,root=new T.Group(),cam=new T.PerspectiveCamera(38,1,.01,160);
- const offset=V(0,floor,-2.65),heel={Tomori:-.026,Soyo:-.024,Anon:-.025,Raana:-.001,Taki:0};
+ const offset=V(0,floor,-2.65),correctContacts=createMayoContacts(T);
  root.name='迷星叫';
  for(const id of members){
   const c=cast[id]=await bandFactory.person(id);
-  c.mark=V(...liveMarks[id]);c.mark.y+=heel[id];
+  c.mark=V(...liveMarks[id]);
   c.inv=new T.Matrix4();c.prop=gameProp(id);c.group.add(c.prop);
   if(id==='Taki'){
    c.sticks=['Stick_R','Stick_L'].map(gameProp);
    c.group.add(...c.sticks);
   }
-  c.feet=V();c.anchor=V();root.add(c.group);
+  c.feet=V();c.ground=0;root.add(c.group);
  }
  await readyGameProps();
  // In the source, body, gear and camera all move when a cut is staged.
@@ -53,33 +54,25 @@ try{
    const [left,right]=c.markers;
    c.feet.copy(left.v).lerp(right.v,.5).sub(c.mark);
   }
+  correctContacts(cast,t);
  }
  pose(0);
- for(const c of Object.values(cast))c.anchor.copy(c.id==='Taki'?c.prop.position:c.feet);
- function place(c,m,concert,changed){
+ function place(c,m,concert){
   const p=c.group.position;
-  if(concert){p.copy(c.mark).add(offset);return}
-  p.set(m.cx,floor+heel[c.id],m.cz);
-  const origin=c.id==='Taki'?c.prop.position:c.feet;
-  p.x-=origin.x;p.z-=origin.z;
-  // The recording temporarily lifts two actors for close-ups. Keep the
-  // drum shells planted when adjusting the seated player and her sticks.
-  const f=time*60;
-  if(c.id==='Soyo'&&f>=3389&&f<3418)p.y-=Math.max(0,c.feet.y-c.anchor.y);
-  if(changed&&c.id==='Taki'&&f>=3016&&f<3043){
-   const dx=T.MathUtils.clamp(c.feet.x-origin.x-.25,0,.22);
-   const dy=T.MathUtils.clamp(c.feet.y-.116,0,.11);
-   c.mesh.position.set(-dx,-dy,0);
-   for(const stick of c.sticks)stick.position.add(c.mesh.position);
+  if(concert)p.copy(c.mark).add(offset);
+  else{
+   const origin=c.id==='Taki'?c.prop.position:c.feet;
+   p.set(m.cx-origin.x,floor,m.cz-origin.z);
   }
+  p.y+=c.ground;
  }
  const lightStage=await buildMayoStage(T,root,offset,liveMarks,window.mayoSet);
  delete window.mayoSet;
 
  const viewSize=new T.Vector2();
- let previous=-1,lastMode=null,initialDpr=1;
+ let previous=0;
  function controls(){
-   modes.hidden=!active;
+   modes.hidden=!hasTrack;
    normal.textContent=window.__I18N?.lang==='ja'?'通常':'普通';
    normal.setAttribute('aria-pressed',String(!performing));
    live.setAttribute('aria-pressed',String(performing));
@@ -89,40 +82,44 @@ try{
  function setMode(on){
    requested=!!on;
    if(requested&&window.mygoWotagei?.circleCameraOn?.())window.mygoWotagei.toggleCircleCamera();
-   performing=active&&requested;
+   performing=hasTrack&&requested;
    controls();
  }
- // Each frame the game restores its own band visibility and camera. Only
- // replace the five matching roles. Custom line-ups and videos keep their set.
- function sample(slots,photo,audience,renderer){
-   const enabled=music.performance==='mayoiuta'&&!window.__biliOn&&
-     slots.length===5&&roles.every(role=>slots.some(slot=>slot.role===role));
-   const show=enabled&&requested&&!photo&&!window.mygoWotagei?.circleCameraOn?.();
-   if(enabled!==active||show!==performing){
-     active=root.visible=enabled;
+ // Custom line-ups retain their own avatars on the same stage.
+ function sample(slots,photo,secondsPerBeat){
+   const enabled=slots.length===5&&roles.every(role=>slots.some(slot=>slot.role===role));
+   const synced=enabled&&!window.__biliOn&&music.performance==='mayoiuta';
+   const show=synced&&requested&&!photo&&!window.mygoWotagei?.circleCameraOn?.();
+   if(enabled!==active||synced!==hasTrack||show!==performing){
+     active=enabled;
+     hasTrack=synced;
      performing=show;
-     if(!active){
-       audience.userData.clearView(null);
-       renderer.setPixelRatio(initialDpr);
-       previous=-1;lastMode=null;
-     }
      controls();
    }
-   if(!active)return null;
-   time=T.MathUtils.clamp(music.time,0,duration);
+   const position=window.__biliOn?0:music.time;
+   time=hasTrack?T.MathUtils.clamp(position,0,duration):0;
+   practiceBeat=!hasTrack&&position>0?position/secondsPerBeat:null;
    return api;
  }
- function draw(renderer,scene,normalCamera,slots,ring,audience,player){
-   if(!root.parent){scene.add(root);initialDpr=renderer.getPixelRatio()}
-   const changed=previous!==time||lastMode!==performing;
-   if(changed){pose(time);previous=time;lastMode=performing}
-   for(const m of slots){
-     const c=cast[members[roles.indexOf(m.role)]];
-     c.group.visible=m.g.visible;
-     m.g.visible=false;
-     place(c,m,performing,changed);
+ function draw(renderer,scene,normalCamera,slots,ring,audience,player,clock){
+   if(!root.parent)scene.add(root);
+   if(active&&!window.__hideBand){
+     // Two lyric-free intervals with planted feet. Sample hands, instruments
+     // and sticks together. Pausing or seeking a song also moves its beat.
+     let poseTime=time;
+     if(practiceBeat!==null)poseTime=(897-19*Math.cos(practiceBeat*Math.PI/2))/60;
+     else if(!hasTrack)poseTime=(180-70*Math.cos(clock*1.15))/60;
+     if(previous!==poseTime){pose(poseTime);previous=poseTime}
+     for(const m of slots){
+       const c=cast[members[roles.indexOf(m.role)]];
+       c.group.visible=m.g.visible;
+       m.g.visible=false;
+       place(c,m,performing);
+     }
+   }else{
+     for(const c of Object.values(cast))c.group.visible=false;
    }
-   lightStage(cast,time,performing);
+   lightStage(cast,time,performing,hasTrack?null:(practiceBeat??clock*.5));
    if(performing){
      ring.visible=false;
      cam.aspect=normalCamera.aspect;

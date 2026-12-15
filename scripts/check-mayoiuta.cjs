@@ -16,6 +16,23 @@ function cameraError(){
  return Math.max(ref.position.distanceTo(mayo.camera.position),ref.quaternion.angleTo(mayo.camera.quaternion),
                  Math.abs(ref.fov-mayo.camera.fov));
 }
+// Inspect the rendered canvas before the compositor clears the drawing buffer.
+// The CSS video is behind the canvas and must have a transparent opening.
+function videoWindow(){
+ return new Promise(resolve=>{
+  const draw=mayo.draw;
+  mayo.draw=(...args)=>{
+   mayo.draw=draw;
+   draw(...args);
+   const gl=args[0].getContext(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+   const pixels=new Uint8Array(w*h*4);
+   gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   let clear=0;
+   for(let i=3;i<pixels.length;i+=4)if(pixels[i]===0)clear++;
+   resolve(clear/(w*h));
+  };
+ });
+}
 
 // A normal screenshot can hide zero alpha depending on the browser compositor.
 // Read back the same skinned meshes on an isolated layer, against sentinel pink.
@@ -83,6 +100,19 @@ async function inspect(){
   await p.goto(fixture.href,{waitUntil:'domcontentloaded'});
   await p.click('#snCloseX');
   await p.waitForFunction(()=>window.mayo?.active&&mayo.camera);
+  const identity=()=>p.evaluate(()=>{
+   const stage=__scene.getObjectByName('迷星叫');
+   if(!mayo.active||!stage?.visible||!stage.getObjectByName('Mayoiuta stage')?.visible)return null;
+   return [stage.uuid,...Object.values(mayo.cast).map(c=>c.group.visible&&c.group.uuid)];
+  });
+  const initial=await identity();
+  assert(initial?.length===6&&initial.every(Boolean));
+  const ordinary=async()=>{
+   await step();
+   assert.deepEqual(await identity(),initial);
+   assert(await p.evaluate(()=>!mayo.performing&&mayo.time===0&&document.getElementById('modes').hidden));
+   assert.equal(await p.evaluate(()=>mayo.camera.uuid),normal);
+  };
   const assertMode=async live=>{
    await step();
    assert.equal(await p.evaluate(()=>mayo.performing),live);
@@ -129,20 +159,59 @@ async function inspect(){
    assert(error<.001,'Camera drift at cut '+i);
   }
   console.log(cuts.length,'cuts matched on the media timeline');
+  // A raised open palm should not trigger Tomori's later closed fist.
+  const fist=p.locator('#tomoriFist');
+  const raised=()=>p.evaluate(()=>{
+    const arm=__playerRig.limbs.find(l=>l.s===1);
+    return arm.gripG.visible&&arm.W.y-arm.S.y>.55&&!arm.finger.visible;
+  });
+  await seek(49.2);assert(!await fist.isVisible());
+  await seek(76.8);assert(!await fist.isVisible());
+  await seek(77.1);await fist.waitFor({state:'visible'});await shot('fist');
+  await fist.click();await p.waitForTimeout(230);assert(await raised());
+  await p.click('#normalMode');await assertMode(false);assert(await raised());
+  await shot('fist-raised');
+  await seek(79.8);assert(!await fist.isVisible());
+  await seek(81);assert(!await raised());
+  await seek(77.1);assert.equal(await fist.getAttribute('aria-pressed'),'false');
+  await p.setViewportSize({width:390,height:844});await step();
+  const box=await fist.boundingBox(),chips=await p.locator('#chips').boundingBox();
+  assert(box.y>0&&box.x>=0&&box.x+box.width<=390&&box.y+box.height<chips.y);
+  await shot('fist-mobile');
+  await p.setViewportSize({width:1320,height:790});await p.click('#liveMode');await assertMode(true);
+  await seek(68.29);assert(!await fist.isVisible());
   for(const [id,t] of [['soyo',62.933],['raana',68.29]]){
    await seek(t);await shot(id);
   }
   // A media host drives this same setter when a background video opens.
   await p.evaluate(()=>window.__setBili3D(true,true,1,0,true,true));await step();
-  assert(await p.evaluate(()=>!mayo.active&&!mayo.performing&&!__scene.getObjectByName('迷星叫').visible));
+  assert(await p.evaluate(()=>mayo.active&&!mayo.performing&&mayo.time===0&&
+   !__scene.getObjectByName('Stage lights').visible&&!__scene.getObjectByName('Stage deck').visible&&
+   Object.values(mayo.cast).every(c=>!c.group.visible)));
+  const opening=await p.evaluate(videoWindow);
+  assert(opening>.12,'Missing transparent video window: '+opening);
+  await p.evaluate(()=>window.__setBili3D(true,false,1,0,false,false));await ordinary();
+  assert(await p.evaluate(()=>__scene.getObjectByName('Stage lights').visible&&__scene.getObjectByName('Stage deck').visible));
+  await shot('video-band');
   await p.evaluate(()=>window.__setBili3D(false,false,1,0,false,false));await step();
   assert(await p.evaluate(()=>mayo.performing&&__scene.getObjectByName('迷星叫').visible));
+  assert(await p.evaluate(videoWindow)<.01,'Video window remained open');
   await p.click('#normalMode');await step();
   assert.equal(await p.evaluate(()=>mayo.camera.uuid),normal);
   await menu(true);await p.click('#bgmStop');await step();
-  await select(1);await p.click('#bgmGo');await p.waitForFunction(()=>!mayo.active&&!bgmAudio.paused);
+  await select(1);await ordinary();
+  await p.click('#bgmGo');await p.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.15);
+  await ordinary();
   assert(await p.evaluate(()=>__getBgmTitle()==='往欄印'));
-  await shot('legacy');await menu(true);await p.click('#bgmStop');
+  await menu(false);await shot('other-song');
+  await menu(true);await p.click('#bgmPlay');await p.waitForFunction(()=>bgmAudio.paused);
+  const pose=()=>p.evaluate(()=>Object.values(mayo.cast).flatMap(c=>[
+    ...c.byName.Hips.position.toArray(),...c.path.flatMap(b=>b.quaternion.toArray())
+  ]));
+  await step();const held=await pose();await step();assert.deepEqual(await pose(),held);
+  await p.evaluate(()=>{bgmAudio.currentTime=1.5});await p.waitForFunction(()=>!bgmAudio.seeking);
+  await ordinary();assert.notDeepEqual(await pose(),held);
+  await p.click('#bgmStop');await ordinary();
   await select(0);await menu(false);await assertMode(false);
   assert(await p.evaluate(()=>mayo.active&&mayo.time===0));
   assert.equal(await p.evaluate(()=>mayo.camera.uuid),normal);
@@ -158,7 +227,9 @@ async function inspect(){
   await p.click('#setBtn');await p.click('#panel .tab[data-tab="mem"]');
   await p.click('#memDec');await p.waitForFunction(()=>!mayo.active);
   assert.equal(await p.textContent('#memNV'),'4');
+  assert(await p.evaluate(()=>__scene.getObjectByName('迷星叫').visible&&Object.values(mayo.cast).every(c=>!c.group.visible)));
   await p.click('#memReset');await p.waitForFunction(()=>mayo.active);
+  assert.deepEqual(await identity(),initial);
   await p.click('#setBtn');await step();
   await p.click('#langBtn');await step();
   assert.equal(await p.textContent('#normalMode'),'通常');
@@ -166,8 +237,10 @@ async function inspect(){
   assert.equal(await p.textContent('#normalMode'),'普通');
   await menu(true);
   await p.setInputFiles('#bgmFileIn',{name:'local.mp3',mimeType:'audio/mpeg',buffer:fs.readFileSync(path.join(__dirname,'../music/往欄印.mp3'))});
-  await p.waitForFunction(()=>bgmSelectedLabel.textContent==='local'&&!mayo.active);
+  await p.waitForFunction(()=>bgmSelectedLabel.textContent==='local');
+  await ordinary();
   await p.click('#bgmGo');await p.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.05);
+  await ordinary();
   assert(await p.evaluate(()=>__getBgmTitle()==='local'&&bgmAudio.src.startsWith('blob:')));
   console.log('Local MP3, lineup changes, controls and language passed');
   assert.deepEqual(errors,[]);
