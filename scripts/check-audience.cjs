@@ -22,7 +22,6 @@ fs.mkdirSync(dir,{recursive:true});
     await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():r.abort());
     await page.addInitScript(()=>{
       for(const k of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen'])localStorage.setItem(k,'1');
-      localStorage.setItem('masai.lang.v1','zh');
     });
     const shot=async s=>page.screenshot({path:dir+id+'-'+s+'.png'});
     const fps=async label=>{
@@ -60,6 +59,20 @@ fs.mkdirSync(dir,{recursive:true});
     await page.click('#normalMode');
     await page.waitForFunction(()=>!mayo.performing&&__playerRig.headM.visible&&qaAudience.visible);
     await fps('normal');await shot('normal');
+    const switcher=page.locator('#bar .grp:first-child #audienceAvatar');
+    assert(await switcher.isVisible());
+    const oshi=await page.textContent('#oshiName');
+    assert.equal(await switcher.textContent(),'高松灯');
+    for(const [name,id] of [['千早爱音','Anon'],['长崎爽世','Soyo'],['要乐奈','Raana'],['椎名立希','Taki'],['高松灯','Tomori']]){
+      await switcher.click();
+      // In this view the player's body occupies the first row of the joint palette.
+      await page.waitForFunction(id=>__scene.getObjectByName('MyGO audience').children.some(m=>
+        m.visible&&m.name.startsWith(id+' · ')&&/body_base_obj$/i.test(m.name)&&
+        m.geometry.attributes.fanInfo.getX(0)<1/256),id);
+      assert.equal(await switcher.textContent(),name);
+      assert.equal(await page.evaluate(()=>localStorage.getItem('masai.avatar.v1')),id.toLowerCase());
+      assert.equal(await page.textContent('#oshiName'),oshi);
+    }
     const pose=async()=>page.evaluate(()=>{
       const r=__playerRig,l=r.limbs[1];
       return {head:r.headM.visible,pen:r.pens[1].visible,hip:r.hip.y,wr:l.W.toArray(),sh:l.S.toArray(),cam:document.querySelector('#camName').textContent};

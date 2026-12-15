@@ -1,11 +1,48 @@
-// Audience preview. The original rigs still solve contacts, equipment and gameplay.
+// The original rigs still solve contacts, equipment and gameplay.
 // Each visible person gets a row of joint matrices, shared by all their mesh parts.
 window.createAudienceAvatars = function (T, cast) {
   'use strict';
   const V = (...args) => new T.Vector3(...args), Q = () => new T.Quaternion();
-  const ids = ['Tomori', 'Anon', 'Soyo', 'Raana', 'Taki'];
-  const choice = new URLSearchParams(location.search).get('avatar')?.toLowerCase();
-  const selected = ids.find(id => id.toLowerCase() === choice) || 'Tomori';
+  const members = {
+    Tomori: ['高松灯', '#77bbdd'], Anon: ['千早爱音', '#ff8899'],
+    Soyo: ['长崎爽世', '#ffdd88'], Raana: ['要乐奈', '#77dd77'], Taki: ['椎名立希', '#9999cc']
+  };
+  const ids = Object.keys(members);
+  const byKey = new Map(ids.map(id => [id.toLowerCase(), id]));
+  const me = window.__playerRig;
+  const button = document.getElementById('audienceAvatar');
+  const storageKey = 'masai.avatar.v1';
+  const linkKey = new URLSearchParams(location.search).get('avatar')?.toLowerCase();
+  let saved;
+  try { saved = localStorage.getItem(storageKey); } catch {}
+  me.avatar = byKey.has(linkKey) ? linkKey : byKey.has(saved) ? saved : undefined;
+
+  // Keep the player's costume independent of the performer they are cheering for.
+  let shown;
+  function showChoice(id) {
+    if (shown===id) return;
+    shown=id;
+    const [name,color] = members[id];
+    button.textContent=name;
+    button.style.setProperty('--member-color',color);
+    button.setAttribute('aria-label','切换角色，当前'+name);
+  }
+  showChoice(byKey.get(me.avatar) || ids[0]);
+  button.onclick = () => {
+    const next = ids[(ids.indexOf(shown)+1)%ids.length];
+    me.avatar=next.toLowerCase();
+    showChoice(next);
+    try { localStorage.setItem(storageKey,me.avatar); } catch {}
+    const url = new URL(location.href);
+    if (url.searchParams.has('avatar')) {
+      url.searchParams.set('avatar',me.avatar);
+      history.replaceState(history.state,'',url);
+    }
+    window.__syncPres?.();
+  };
+  button.hidden=false;
+  // A fast room join can finish before the local concert pack decodes.
+  if (me.avatar && window.__inRoom?.()) window.__syncPres?.();
   const sides = ['L', 'R'], digits = ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb'];
   const joints = ['Hips', 'Spine2', 'Head'];
   for (const side of sides) {
@@ -425,16 +462,18 @@ window.createAudienceAvatars = function (T, cast) {
       for (const l of rig.limbs) bodyParts.push(l.upper,l.fore,l.hand,l.gripG,l.finger,l.thigh,l.shin,l.foot);
       // Keep logical visibility and original joints for name tags, camera and effects.
       for (const part of bodyParts) part.traverse(m => m.layers.disable(0));
-      avatars.set(rig,{rig,id:selected,seed:1});
+      avatars.set(rig,{rig,fallback:ids[0],seed:1});
     }
     const avatar = avatars.get(rig);
     // Stable on both clients, including circle NPCs created after prior sessions.
     if (avatar.pid!==pid) {
       const seed = Array.from(String(pid)).reduce((h,c) => (h*31+c.charCodeAt(0))>>>0,0);
       avatar.pid=pid;
-      avatar.id=pid ? ids[seed%ids.length] : selected;
+      avatar.fallback=pid ? ids[seed%ids.length] : ids[0];
       avatar.seed=seed%127;
     }
+    avatar.id=byKey.get(rig.avatar) || avatar.fallback;
+    if (rig===me) showChoice(avatar.id);
     avatar.facing = facing || 0;
     tracked.add(avatar);
   }
@@ -483,7 +522,8 @@ window.createAudienceAvatars = function (T, cast) {
   }
 
   const hip = V(), chest = V(), knee = V(), end = V(), local = V(), step = V();
-  const frontRow = ids.filter(id => id!==selected);
+  // Changing your own avatar must not reshuffle the other seats.
+  const frontRow = ids.filter(id => id!==shown);
   const seats = [1,3,0,2,1,2,0,3,0];
   function drawExtra(i, state, crowd, clock) {
     const {o,x,z,jump,held} = state;

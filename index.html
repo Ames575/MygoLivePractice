@@ -502,7 +502,7 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
 .sheet .tabp[data-tab=help] .helpTopBtns .tutBtn { margin-bottom: 0; }
 </style>
 <link rel="stylesheet" href="./assets/wotagei.css?v=12">
-<link rel="stylesheet" href="./assets/mayoiuta.css?v=stage-3">
+<link rel="stylesheet" href="./assets/mayoiuta.css?v=stage-5">
 <link rel="stylesheet" href="./assets/action-slots.css?v=a7928748b876">
 <link rel="preload" as="script" href="./assets/wotagei-public-poses.js" fetchpriority="low">
 </head>
@@ -541,6 +541,7 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
       <button class="b" id="normalMode" type="button" aria-pressed="false">普通</button>
       <button class="b" id="liveMode" type="button" aria-pressed="true">演出</button>
     </div>
+    <button class="b" id="audienceAvatar" type="button" title="切换角色" aria-live="polite" hidden></button>
     <button class="b" id="vidBtn" type="button" aria-expanded="false" aria-controls="vidPanel">📺 背景视频</button>
     <a class="b" id="douyuWatch" target="_blank" rel="noopener noreferrer" hidden>斗鱼 ↗</a>
     <button class="b" id="cam" type="button">视角 <span id="camName">TPP 背后</span><kbd>C</kbd></button>
@@ -2517,7 +2518,7 @@ function _trackPresence(){
     u.ws.send(JSON.stringify({
       topic:u.topic,event:"presence",
       payload:{type:"presence",event:"track",payload:{
-        pid:u.myPid,n:et.name||__T("ゲスト"),c:et.color,
+        pid:u.myPid,n:et.name||__T("ゲスト"),c:et.color,avatar:ie.avatar,
         il:n.itemL|0,ir:n.itemR|0,pk:n.pkOn?1:0,pb:n.pkBri|0,cl:pc.l,cr:pc.r,o:n.oshiI|0,
         bk:n.wBack?1:0,lf:n.wLift?1:0,wv:n.wave?1:0,ut:n.uoType,us:n.uoSt===2?1:0,ua:n.uoSt===2?Math.round(Math.max(0,n.uoAge)):-1,
         ej:_photo.ejected?1:0,
@@ -2574,6 +2575,7 @@ function _syncPeersFromPres(){
       pid:String(pid),
       name:String(m.n||__T("ゲスト")).slice(0,12),
       color:/^#[0-9a-f]{6}$/i.test(m.c||"")?m.c:"#f4f1ff",
+      avatar:typeof m.avatar==="string"?m.avatar:null,
       il:Math.max(0,Math.min(2,m.il|0)),ir:Math.max(0,Math.min(2,m.ir|0)),
       pk:!!m.pk,pb:Math.max(200,Math.min(1600,+m.pb||900)),
       cl:m.cl||"#77bbdd",cr:m.cr||"#77bbdd",
@@ -2607,6 +2609,7 @@ function _syncPeersFromPres(){
     }
     p.name=item.name;
     p.rig.shirt.color.set(item.color);
+    p.rig.avatar=item.avatar;
     p.nmEl.textContent=item.name;
     p.tag.style.borderColor=item.color;
     p.S.itemL=item.il;p.S.itemR=item.ir;p.S.pkOn=item.pk;p.S.pkBri=item.pb;p.S.oshiI=item.o;
@@ -4875,7 +4878,7 @@ Ni(stage?.camera??G);
 <script defer src="./assets/mayoiuta-stage.js?v=stage-3"></script>
 <script defer src="./assets/mayoiuta-contact.js?v=stage-3"></script>
 <script defer src="./assets/mayoiuta-idle.js?v=3"></script>
-<script defer src="./assets/audience-avatars.js?v=1"></script>
+<script defer src="./assets/audience-avatars.js?v=3"></script>
 <script defer src="./assets/mayoiuta.js?v=stage-7" onerror="window.__stageLoadFailed?.()"></script>
 <script>
 (function(){
