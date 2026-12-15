@@ -150,7 +150,7 @@ async function inspect(){
    assert.equal(await p.evaluate(()=>mayo.performing),live);
    assert.equal(await p.getAttribute('#liveMode','aria-pressed'),String(live));
    assert.equal(await p.getAttribute('#normalMode','aria-pressed'),String(!live));
-   assert.equal(await p.isVisible('#cam'),!live);
+   assert.equal(await p.isVisible('#cam'),true);
   };
   await assertMode(true);
   assert(await p.evaluate(cameraError)<.001,'Initial frame must use the concert camera');
@@ -173,6 +173,13 @@ async function inspect(){
   assert.equal(await p.textContent('#bgmSelectedLabel'),'迷星叫');
   await p.click('#bgmGo');
   await p.waitForFunction(()=>!bgmAudio.paused&&mayo.time>.05);
+  const started=await p.evaluate(()=>bgmAudio.currentTime);
+  await p.click('#liveMode');await p.keyboard.press('c');await step();
+  assert.equal(await p.evaluate(()=>mayo.view),'tpp');
+  await p.selectOption('#viewSelect','taki');await step();
+  assert(await p.evaluate(t=>mayo.performing&&mayo.view==='taki'&&!bgmAudio.paused&&
+    bgmAudio.currentTime>t&&Math.abs(mayo.time-bgmAudio.currentTime)<.25,started));
+  await p.click('#normalMode');
   await menu(true);await p.click('#bgmPlay');await menu(false);
   const duration=await p.evaluate(()=>bgmAudio.duration);
   console.log('Media duration',duration);
@@ -184,6 +191,41 @@ async function inspect(){
   await assertMode(false);
   await p.click('#liveMode');await assertMode(true);
   assert.equal(await p.evaluate(()=>mayo.camera.uuid),concert);
+  await seek(25);
+  const eyes=['Tomori','Anon','Soyo','Raana','Taki'];
+  const poses=()=>p.evaluate(()=>Object.values(mayo.cast).map(c=>c.byName.Head.quaternion.toArray()));
+  const heldPose=await poses();
+  for(const key of ['tpp','fpp','side','stage','oshi','wide',...eyes.map(id=>id.toLowerCase()),'auto']){
+   await p.click('#cam');await step();
+   assert.equal(await p.evaluate(()=>mayo.view),key);
+   assert.equal(await p.inputValue('#viewSelect'),key);
+   assert(await p.evaluate(()=>mayo.performing&&bgmAudio.paused&&Math.abs(mayo.time-25)<.03));
+   assert.deepEqual(await poses(),heldPose);
+   const member=eyes.find(id=>id.toLowerCase()===key);
+   if(member){
+    const error=await p.evaluate(id=>{
+     const b=mayo.cast[id].byName,eye=b.LEye_0_1.getWorldPosition(new THREE.Vector3());
+     eye.lerp(b.REye_0_1.getWorldPosition(new THREE.Vector3()),.5);
+     return eye.distanceTo(mayo.camera.position);
+    },member);
+    assert(error<.04,member+' eye distance '+error);
+    assert.deepEqual(await identity(),initial);
+    await shot('eyes-'+key);
+   }else if(key!=='auto'){
+    assert.equal(await p.evaluate(()=>mayo.camera.uuid),normal);
+    assert.equal(await p.evaluate(()=>__playerRig.headM.visible),key!=='fpp');
+   }
+  }
+  assert(await p.evaluate(cameraError)<.001);
+  await p.selectOption('#viewSelect','anon');
+  await seek(57.52);
+  const beforeCut=await p.evaluate(()=>mayo.camera.position.toArray());
+  await seek(57.55);
+  assert(await p.evaluate(a=>mayo.camera.position.distanceTo(new THREE.Vector3(...a))<.25,beforeCut));
+  await p.click('#liveMode');await step();
+  assert.equal(await p.evaluate(()=>mayo.view),'auto');
+  assert(await p.evaluate(cameraError)<.001);
+  console.log('Concert camera cycle, playback, player FPP and five member viewpoints passed');
   const cuts=await p.evaluate(()=>liveCuts);
   assert.equal(cuts.length,57);
   for(const [i,t] of cuts.entries()){
@@ -222,6 +264,7 @@ async function inspect(){
   assert(await p.evaluate(()=>mayo.active&&!mayo.performing&&mayo.time===0&&
    !__scene.getObjectByName('Stage lights').visible&&!__scene.getObjectByName('Stage deck').visible&&
    Object.values(mayo.cast).every(c=>!c.group.visible)));
+  assert.equal(await p.evaluate(()=>mayo.view),'tpp');
   const opening=await p.evaluate(videoWindow);
   assert(opening>.12,'Missing transparent video window: '+opening);
   await p.evaluate(()=>window.__setBili3D(true,false,1,0,false,false));await ordinary();

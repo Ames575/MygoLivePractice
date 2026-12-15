@@ -28,6 +28,8 @@ window.buildCrowdLimbs=(group,count,bodies,heads,pens)=>{
  const zero=new T.Matrix4().makeScale(0,0,0),saved=new Map();
  const ray=V(),target=V(),centre=V();
  const meshes=[bodies,heads,pens,parts];
+ const points=[];
+ group.userData.avatars={points,hidden:saved,pens,original:[bodies,heads,parts],helpers:[]};
  function mask(i,hide){
   if(hide===saved.has(i))return;
   const row=saved.get(i)||[];
@@ -74,6 +76,9 @@ window.buildCrowdLimbs=(group,count,bodies,heads,pens)=>{
  return (i,o,x,z,jump,held)=>{
   // The game just supplied fresh transforms for this instance.
   saved.delete(i);
+  const state=points[i]||(points[i]={o});
+  state.x=x;state.z=z;state.jump=jump;state.held=held;
+  if(window.mayo?.fans)return;
   const h=o.h;
   const pen=pens.instanceMatrix.array,k=i*16;
   for(const s of [-1,1]){
