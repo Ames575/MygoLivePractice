@@ -238,5 +238,6 @@ window.buildMayoStage=async function(T,parent,offset,marks,data){
      }
      sh[0].position.set((ankle[0].x+ankle[1].x)*.5,height+.003,(ankle[0].z+ankle[1].z)*.5);
    }
+   return {house,front,rim,side,phase:beat*Math.PI/8};
  };
 };

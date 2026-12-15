@@ -44,6 +44,8 @@ try{
   c.feet=V();c.ground=0;root.add(c.group);
  }
  await readyGameProps();
+ const fans=window.createAudienceAvatars?.(T,cast);
+ if(fans&&/^(stage|tpp|fpp|oshi|wide|side)$/.test(new URLSearchParams(location.search).get('view')))requested=false;
  const sampleMotion=createMayoMotion(T,cast,correctContacts);
  function place(c,m,concert){
   const p=c.group.position;
@@ -101,7 +103,7 @@ try{
    }else{
      for(const c of Object.values(cast))c.group.visible=false;
    }
-   lightStage(cast,time,performing,hasTrack?null:(practiceBeat??clock*.5));
+   const lightCues=lightStage(cast,time,performing,hasTrack?null:(practiceBeat??clock*.5));
    if(performing){
      ring.visible=false;
      cam.aspect=normalCamera.aspect;
@@ -109,6 +111,7 @@ try{
      activeCamera=cam;
    }else activeCamera=normalCamera;
    audience.userData.clearView(performing?cam:null,player);
+   fans?.draw(scene,activeCamera,audience,clock,lightCues);
    const {x:w,y:h}=renderer.getSize(viewSize);
    const dpr=Math.min(Math.max(devicePixelRatio,1.25),2,Math.sqrt(2640000/(w*h)));
    if(w&&h&&renderer.getPixelRatio()!==dpr)renderer.setPixelRatio(dpr);
@@ -118,7 +121,7 @@ try{
  }
  normal.onclick=()=>setMode(false);
  live.onclick=()=>setMode(true);
- const api=window.mayo={draw,sample,cast,setMode,duration,
+ const api=window.mayo={draw,sample,cast,setMode,duration,fans,
    get active(){return active},get camera(){return activeCamera},
    get performing(){return performing},get time(){return time}};
 }catch(error){
