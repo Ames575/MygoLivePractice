@@ -193,7 +193,8 @@ async function fistCue(host,guest) {
   await p.click('#liveMode');
   await Promise.all([assertMode(p,true),assertMode(q,false)]);
   await seek(49.4,false); // Tomori raises an open hand here.
-  await seek(77.4,true);
+  await seek(75.7,false);
+  await seek(76.1,true);
   await raise(host,guest);
   await raise(guest,host);
   await seek(81,false);
@@ -261,31 +262,34 @@ async function song(host,guest) {
   for(const page of [p,q])await page.waitForFunction(()=>RoomMedia.state.song?.playing===true&&!document.querySelector('#bgmAudio').paused);
   await p.click('#bgmStop');
   for(const page of [p,q])await page.waitForFunction(()=>(!RoomMedia.state.song||(!RoomMedia.state.song.playing&&RoomMedia.state.song.position===0))&&document.querySelector('#bgmAudio').paused&&document.querySelector('#bgmAudio').currentTime<.15);
+  if(!baseline)await Promise.all([p,q].map(async page=>{
+    await page.waitForFunction(()=>practiceMusic.idle&&mayo.time===0);
+    const heads=()=>page.evaluate(()=>Object.values(mayo.cast).map(c=>c.byName.Neck.quaternion.toArray()));
+    const before=await heads();await page.waitForTimeout(400);
+    (await heads()).forEach((q,i)=>assert.notDeepEqual(q,before[i]));
+  }));
   await panel(p,'bgm',false);console.log('Synchronized playback / pause / resume / stop passed');
   if(!baseline&&process.argv.includes('--transfer')){
     await p.click('#liveMode');
     await Promise.all([assertMode(p,true),assertMode(q,false)]);
-    for(const [title,expected] of [['往欄印',false],['迷星叫',true]]){
-      await panel(p,'bgm',true);
-      await p.click('#bgmSel');
-      await p.locator('#bgmOptions .bgmOption').filter({hasText:title}).click();
-      await p.click('#bgmGo');
-      await Promise.all([p,q].map(async page=>{
-        await page.waitForFunction(([s,x])=>RoomMedia.state.song?.file.includes(s)&&document.querySelector('#modes').hidden!==x,[title,expected]);
-        await page.waitForFunction(()=>{const a=document.querySelector('#bgmAudio');return !a.paused&&a.currentTime>.45&&a.duration>90},null,{timeout:16000});
-        assert.deepEqual(await visibleStage(page),stages.get(page));
-        if(!expected) {
-          await assertOrdinary(page);
-        } else {
-          // On return, each player keeps their own choice across the song switch.
-          await assertMode(page,page===p);
-          await page.waitForFunction(()=>mayo.time>.28&&Math.abs(mayo.time-document.querySelector('#bgmAudio').currentTime)<.25);
-          assert.equal(await page.evaluate(()=>Object.values(mayo.cast).filter(c=>c.group.visible).length),5);
-        }
-      }));
-      await shot(host,expected?'back':'old-song');
-      console.log('Synced',title,'on both devices');
-    }
+    // Replaying the sole shared song must preserve both users' independent cameras.
+    await panel(p,'bgm',true);
+    await p.click('#bgmSel');
+    const options=p.locator('#bgmOptions .bgmOption');
+    assert.equal(await options.count(),1);
+    assert.match(await options.first().textContent(),/^迷星叫/);
+    await options.first().click();
+    await p.click('#bgmGo');
+    await Promise.all([p,q].map(async page=>{
+      await page.waitForFunction(()=>RoomMedia.state.song?.file==='迷星叫.mp3'&&RoomMedia.state.song.playing);
+      await page.waitForFunction(()=>{const a=document.querySelector('#bgmAudio');return !a.paused&&a.currentTime>.45&&a.duration>90},null,{timeout:16000});
+      assert.deepEqual(await visibleStage(page),stages.get(page));
+      await assertMode(page,page===p);
+      await page.waitForFunction(()=>mayo.time>.28&&Math.abs(mayo.time-document.querySelector('#bgmAudio').currentTime)<.25);
+      assert.equal(await page.evaluate(()=>Object.values(mayo.cast).filter(c=>c.group.visible).length),5);
+    }));
+    await shot(host,'back');
+    console.log('Synced replay on both devices');
     await leave(host);
     await q.waitForFunction(()=>RoomMedia.state.host&&document.querySelectorAll('#roomList li').length===1);
     await q.waitForFunction(()=>RoomMedia.state.song?.playing&&mayo.active&&mayo.time>1);

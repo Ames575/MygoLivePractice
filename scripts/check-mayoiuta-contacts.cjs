@@ -18,6 +18,7 @@ T.TextureLoader.prototype.load = function(url, done) {
 const directory = process.env.MYGO_MAYOIUTA_DIR || path.join(__dirname, '../assets');
 require(path.resolve(directory, 'mayoiuta.local.js'));
 require('../assets/mayoiuta-contact.js');
+require('../assets/mayoiuta-idle.js');
 
 const frames = 6229;
 const surfaces = {Soyo: .025, Anon: .029, Raana: .039}; // soundboard Z in metres
@@ -73,6 +74,43 @@ function stickHitsKit(stick, kit) {
   return ray.intersectObject(kit, true).length > 0;
 }
 
+// Exercise the exact sampler used by the stage, including transitions a
+// raw song-frame scan misses. Measure in the same space as the practice camera.
+function checkOpenings(cast, correct) {
+  const sample = createMayoMotion(T, cast, correct);
+  for (const bpm of [null, 80, 140, 220]) {
+    let before;
+    for (let f = -1; f <= (bpm ? 80 : 355); f++) {
+      const t = f / 60;
+      sample(4.1 + t, f < 0 ? null : t, f < 0 || !bpm ? null : t * bpm / 60);
+      const points = [], label = (bpm || 'concert') + ' frame ' + f;
+      for (const c of Object.values(cast)) {
+        const mark = c.sticks ? c.prop.position : c.feet;
+        c.group.position.set(-mark.x, c.ground, -mark.z);
+        c.group.updateMatrixWorld(true);
+        if (!c.sticks) checkFeet(c, label);
+        if (surfaces[c.id]) checkStrings(c, label);
+        for (const key of ['Head', 'LHand', 'RHand', 'LForeArm', 'RForeArm', 'LFoot', 'RFoot']) {
+          points.push(c.byName[key].getWorldPosition(new T.Vector3()));
+        }
+        points.push(c.prop.getWorldPosition(new T.Vector3()));
+        for (const stick of c.sticks || []) {
+          assert(!stickHitsKit(stick, c.prop), label + ' stick intersects kit');
+          points.push(new T.Vector3(0, 0, .324).applyMatrix4(stick.matrixWorld));
+        }
+      }
+      if (before) {
+        const step = Math.max(...points.map((p, i) => p.distanceTo(before[i])));
+        assert(Number.isFinite(step), label);
+        if (!f || (!bpm && f === 108)) assert(step < .005, label + ' transition ' + step);
+        if (!bpm && f < 108) assert(step < .02, label + ' opening ' + step);
+      }
+      before = points;
+    }
+  }
+  console.log('Idle, opening shot, first cut and practice starts passed');
+}
+
 async function run() {
   assert.equal(Math.round(liveDuration * 60), frames);
   const cast = {}, correct = createMayoContacts(T);
@@ -80,6 +118,7 @@ async function run() {
     const c = cast[id] = await bandFactory.person(id);
     c.mark = new T.Vector3(...liveMarks[id]);
     c.feet = new T.Vector3();
+    c.ground = 0;
     c.prop = gameProp(id);
     c.group.add(c.prop);
     c.pickingFrames = 0;
@@ -127,9 +166,11 @@ async function run() {
     assert(cast[id].pickingFrames > 100, id + ' missing picking poses');
     console.log(id, cast[id].pickingFrames, 'picking poses checked');
   }
-  // Single-frame glancing hits at cymbals and rims remain in the source.
+  // Count stick-frames, not unique strikes. This includes shafts through
+  // cymbals and rims as well as slight overlaps during otherwise valid hits.
   console.log(frames, 'frames, drumstick axis intersections (R/L)', contacts);
-  assert(contacts[0] <= 30 && contacts[1] <= 10, 'Too many drumstick intersections');
+  assert(contacts[0] <= 20 && contacts[1] <= 2, 'Too many drumstick intersections');
+  checkOpenings(cast, correct);
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

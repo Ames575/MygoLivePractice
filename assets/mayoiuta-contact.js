@@ -60,7 +60,7 @@ window.createMayoContacts = function (T) {
     const clamp = T.MathUtils.clamp,
       tip3 = vec(),
       face = vec().set(0, 0, 1);
-    function move(A, B, H, dx, dz, front = 0) {
+    function move(A, B, H, dx, dz, front = 0, dy = 0) {
       // Project the original elbow onto the two-bone solution circle, retaining
       // both segment lengths and the absolute wrist orientation (including pick).
       const read = (bone, pos, rot) => {
@@ -76,6 +76,7 @@ window.createMayoContacts = function (T) {
         r = b.distanceTo(h);
       target.copy(h);
       target.x += dx;
+      target.y += dy;
       target.z += dz;
       const cover = front
         ? smooth(h.y, 0, 0.1) * (1 - smooth(h.y, 0.29, 0.42)) * smooth(h.x, -0.19, -0.046)
@@ -131,10 +132,21 @@ window.createMayoContacts = function (T) {
       H.quaternion.multiplyQuaternions(lower.invert(), wrist);
       return target.x - h.x - dx;
     }
-    return (c) => {
+    return (c, f) => {
       const { LArm, LForeArm, LHand, LIndex3 } = c.byName;
       inv.copy(c.prop.matrix).invert().multiply(c.inv);
       LIndex3.updateWorldMatrix(true, false);
+      // Ease the one-frame bass lift together with the fretting wrist.
+      if (c.id === 'Soyo' && f > 512 && f < 521) {
+        const lift = 0.036 * (smooth(f, 512, 521) - clamp(f - 516, 0, 1));
+        u.set(0, lift, 0).applyQuaternion(delta.copy(c.prop.quaternion).invert());
+        move(LArm, LForeArm, LHand, u.x, u.z, 0, u.y);
+        c.prop.position.y += lift;
+        c.prop.updateMatrix();
+        updateStrap(c);
+        inv.copy(c.prop.matrix).invert().multiply(c.inv);
+        LIndex3.updateWorldMatrix(true, false);
+      }
       tip3.setFromMatrixPosition(LIndex3.matrixWorld).applyMatrix4(inv);
       // The distal index joint sits just above the strings. Outliers in the
       // original wrist targets put the fretting hand through or off the neck.
@@ -191,6 +203,40 @@ window.createMayoContacts = function (T) {
     invQ = new T.Quaternion(),
     tip = V(),
     grip = V();
+  // These short sections switch between two elbow bends for nearly
+  // identical hand targets. Interpolate the bend direction about the
+  // shoulder-to-wrist axis while keeping the original wrist and stick.
+  const elbowSpans = [
+    [340, 349, [-0.943, 0.011, 0.332], [-0.276, -0.927, -0.254]],
+    [484, 500, [-0.438, -0.358, -0.824], [-0.477, -0.867, -0.146]],
+    [560, 568, [-0.301, -0.851, -0.431], [-0.304, -0.919, -0.251]],
+  ];
+  function steadyElbow(c, frame) {
+    if (frame <= 340 || frame >= 568) return;
+    for (const [lo, hi, from, to] of elbowSpans) {
+      if (frame <= lo || frame >= hi) continue;
+      const t = (frame - lo) / (hi - lo);
+      const { RArm: arm, RForeArm: fore, RHand: hand } = c.byName;
+      const shoulder = arm.getWorldPosition(V());
+      const axis = hand.getWorldPosition(V()).sub(shoulder).normalize();
+      const current = fore.getWorldPosition(V()).sub(shoulder).projectOnPlane(axis).normalize();
+      const goal = V().fromArray(from).lerp(V().fromArray(to), t).projectOnPlane(axis).normalize();
+      const parent = arm.parent.getWorldQuaternion(new T.Quaternion());
+      const grip = hand.getWorldQuaternion(new T.Quaternion());
+      const turn = new T.Quaternion().setFromUnitVectors(current, goal);
+      arm.quaternion.premultiply(turn.multiply(parent).premultiply(parent.invert()));
+
+      // Retain the forearm's roll between the two original keyframes.
+      const offset = 3 + c.path.indexOf(fore) * 4;
+      const read = f => new T.Quaternion().fromArray(c.pose, c.stride * f + offset).normalize();
+      const ref = read(lo).slerp(read(hi), t);
+      const nominal = hand.position.clone().normalize().applyQuaternion(ref);
+      const actual = hand.position.clone().normalize().applyQuaternion(fore.quaternion);
+      fore.quaternion.setFromUnitVectors(nominal, actual).multiply(ref);
+      hand.quaternion.copy(fore.getWorldQuaternion(parent).invert().multiply(grip));
+    }
+  }
+
   function clearDrums(c) {
     for (let i = 0; i < 2; i++) {
       const stick = c.sticks[i],
@@ -318,9 +364,10 @@ window.createMayoContacts = function (T) {
       shift.y = -T.MathUtils.clamp(drummer.feet.y - 0.116, 0, 0.11);
       for (const stick of drummer.sticks) stick.position.add(shift);
     }
+    steadyElbow(drummer, t * 60);
     clearDrums(drummer);
     avoidMic(cast.Tomori, t * 60);
-    for (const c of [cast.Anon, cast.Soyo, cast.Raana]) guardPick(c);
+    for (const c of [cast.Anon, cast.Soyo, cast.Raana]) guardPick(c, t * 60);
     for (const c of [cast.Anon, cast.Soyo, cast.Raana, cast.Tomori]) plantFeet(c);
   };
 };
