@@ -36,6 +36,12 @@
 }
 #tomoriFist[hidden]{display:none}
 #tomoriFist[aria-pressed=true]{background:#a4e8ff;color:#081735;box-shadow:0 0 30px #6fc5ffb3}
+@media (prefers-reduced-motion:no-preference){
+  #tomoriFist.contact{animation:fist-contact .36s ease-out}
+  @keyframes fist-contact{
+    35%{transform:translateX(-50%) scale(1.1);box-shadow:0 0 0 6px #a4e8ff7a,0 0 28px #6fc5ff}
+  }
+}
 #bar #bgmBtn{white-space:nowrap}
 #viewControl{display:flex;align-items:stretch;white-space:nowrap}
 #cam:has(+ #camPick:not([hidden])){border-radius:8px 0 0 8px}

@@ -124,6 +124,55 @@ async function checkSeek(host, guest) {
   console.log('Synchronized seek', target, 'host auto, guest taki');
 }
 
+// A cue belongs to one player and one passage, even after a seek.
+async function checkBumps(host,guest) {
+  const pages=[host,guest];
+  const duration=await host.evaluate(()=>bgmAudio.duration);
+  async function seek(seconds,visible) {
+    await menu(host);
+    const value=Math.round(1000*seconds/duration);
+    await host.locator('#bgmSeek').fill(String(value));
+    await Promise.all(pages.map(async p=>{
+      await p.waitForFunction(t=>!bgmAudio.seeking&&bgmAudio.paused&&Math.abs(mayo.time-t)<.03,value*duration/1000);
+      await p.locator('#tomoriFist').waitFor({state:visible?'visible':'hidden'});
+    }));
+    await host.click('#bgmBtn');
+  }
+  function peerFist(expected) {
+    const own=__playerRig.limbs[1].gripG;
+    let found=false;
+    __scene.traverseVisible(o=>{
+      if(o!==own&&o.name==='Tomori fist')found=true;
+    });
+    return found===expected;
+  }
+  for(const [actor,peer,ready,meet,end] of [[host,guest,17.1,18.6,24],[guest,host,283.6,286,295]]){
+    await seek(ready,true);
+    for(const p of pages){
+      assert.match(await p.textContent('#tomoriFist'),/对拳/);
+      assert.equal(await p.getAttribute('#tomoriFist','aria-pressed'),'false');
+    }
+    await actor.click('#tomoriFist');
+    await actor.waitForFunction(()=>{
+      const l=__playerRig.limbs[1];
+      return l.gripG.visible&&l.gripG.name==='Tomori fist'&&Math.abs(l.W.z-l.S.z+.28)<.01;
+    });
+    await peer.waitForFunction(peerFist,true);
+    assert.equal(await peer.getAttribute('#tomoriFist','aria-pressed'),'false');
+    await seek(meet,true);
+    await actor.waitForFunction(()=>{
+      const l=__playerRig.limbs[1];
+      return l.W.z-l.S.z<-.48&&tomoriFist.classList.contains('contact');
+    });
+    await peer.waitForFunction(peerFist,true);
+    await actor.waitForFunction(peerFist,false);
+    await seek(end,false);
+    await peer.waitForFunction(peerFist,false);
+    assert.equal(await actor.getAttribute('#tomoriFist','aria-pressed'),'false');
+  }
+  console.log('Both forward fist cues, per-player feedback and release passed');
+}
+
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.EDGE_PATH || '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
@@ -141,6 +190,7 @@ async function checkSeek(host, guest) {
     await host.waitForFunction(() => document.querySelectorAll('#roomList li').length === 2);
     await play(host, pages, 'tanebi');
     await checkSeek(host, guest);
+    await checkBumps(host, guest);
     await stop(host, pages);
     await play(host, pages, 'mayoiuta');
     await stop(host, pages);
