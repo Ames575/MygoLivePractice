@@ -7,6 +7,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from .concert_assets import register_stage_assets
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -43,6 +45,9 @@ def register_concerts(
 ) -> frozenset[str]:
     """The optional second performance shares Mayoiuta's stage and character assets."""
     tracks = [_register_track(app, mayoiuta_dir, "mayoiuta", "迷星叫", 190)]
+    stage = register_stage_assets(app, mayoiuta_dir / "mayoiuta.local.js")
+    if stage:
+        tracks[0]["stage"] = stage
     if tanebi_dir:
         try:
             tracks.append(_register_track(app, tanebi_dir, "tanebi", "焚音打", 190))

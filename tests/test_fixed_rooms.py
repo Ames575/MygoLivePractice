@@ -1,12 +1,15 @@
 import asyncio
+import sqlite3
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from aiohttp import DummyCookieJar, WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.app import create_app
+from server.chat_store import ChatStore
 
 
 ADMIN_KEY = "test-fixed-room-only-secret-a2dfeaca9c2178edf776b4fe"
@@ -15,6 +18,9 @@ TOPIC = f"realtime:live_room_{FIXED['code']}"
 ORDINARY_CODE = "ordinary"
 ORDINARY_TOPIC = f"realtime:live_room_{ORDINARY_CODE}"
 VIDEO = {"type": "live", "room_id": "22603245"}
+DOUYU = {"type": "live", "room_id": "288016", "provider": "douyu"}
+VOD = {"type": "vod", "bv": "BV1Q541167Qg", "p": 2, "sec": 20, "dm": False}
+SONG = {"file": "迷星叫.mp3", "position": 0, "playing": True, "loop": False}
 OK = {"status": "ok", "response": {}}
 HOST_ONLY = {"status": "error", "response": {"reason": "host_only"}}
 INVALID_MODERATION = {"status": "error", "response": {"reason": "invalid_moderation"}}
@@ -26,10 +32,15 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.storage = Path(directory.name) / "rooms.json"
+        # Give the isolated server one shared song without needing the real concert.
+        self.concert = Path(directory.name) / "concert"
+        self.concert.mkdir()
+        (self.concert / "mayoiuta.local.js").write_bytes(b"/* stage */")
+        (self.concert / SONG["file"]).write_bytes(b"ID3-test")
         await self.start_server()
 
     async def start_server(self):
-        app = create_app(admin_key=ADMIN_KEY, fixed_rooms_path=self.storage)
+        app = create_app(admin_key=ADMIN_KEY, fixed_rooms_path=self.storage, mayoiuta_dir=self.concert)
         self.client = TestClient(TestServer(app), cookie_jar=DummyCookieJar())
         self.addAsyncCleanup(self.client.close)
         await self.client.start_server()
@@ -92,12 +103,12 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
                     pending.remove(event)
         return received
 
-    async def join(self, pid, cookie="", *, existing=True, refused=False):
+    async def join(self, pid, cookie="", *, existing=True, refused=False, track=True):
         ws = await self.client.ws_connect("/realtime", headers=self.headers(cookie))
         await self.send(ws, "phx_join", {
             "join_existing": existing,
             "config": {"presence": {"key": pid}},
-            "capabilities": ["room_media", "voice_v1"],
+            "capabilities": ["room_media", "voice_v1", "douyu_live"],
             "admin": True,
             "host": True,
             "persistent": True,
@@ -109,11 +120,19 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
             return None
         self.assertEqual(reply["status"], "ok")
         self.assertTrue(reply["response"]["voice_ticket"])
-        await self.send(ws, "presence", {"event": "track", "payload": {"n": pid, "admin": True}})
+        if track:
+            await self.send(ws, "presence", {"event": "track", "payload": {"n": pid, "admin": True}})
         return ws
 
+    async def set_media(self, ws, kind, media, expected):
+        await self.send(ws, "room_media", {"kind": kind, "media": media}, kind)
+        self.assertEqual(await self.event(ws, "phx_reply"), expected)
+
     async def set_video(self, ws, expected):
-        await self.send(ws, "room_media", {"kind": "video", "media": VIDEO}, "video")
+        await self.set_media(ws, "video", VIDEO, expected)
+
+    async def announce(self, ws, text, expected=OK, **fields):
+        await self.send(ws, "room_announcement", {"text": text, **fields}, "notice")
         self.assertEqual(await self.event(ws, "phx_reply"), expected)
 
     async def moderate(self, ws, action, pid, expected):
@@ -238,7 +257,195 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
         await self.start_server()
         self.assertEqual(await self.directory(), [])
 
-    async def test_admin_can_moderate_ordinary_room_without_taking_playback(self):
+    async def test_announcement_shared_without_touching_media_or_transferring_host(self):
+        self.topic = ORDINARY_TOPIC
+        host = await self.join("host", existing=False)
+        await self.set_media(host, "video", VOD, OK)
+        await self.set_media(host, "song", SONG, OK)
+        guest = await self.join("guest")
+        before = await self.event(guest, "room_media_state")
+        self.assertEqual(before["announcement"], "")
+        await self.announce(guest, "ignored", HOST_ONLY, host=True, admin=True)
+        admin = await self.join("admin", await self.login())
+        await self.announce(host, "  欢迎！\r\n请先试音  ", previous="")
+        shared = await self.event(guest, "room_media_state")
+        for key in ("host_id", "revision", "song", "video"):
+            self.assertEqual(shared[key], before[key])
+        self.assertEqual(shared["announcement"], "欢迎！\n请先试音")
+        await self.announce(admin, "🎵" * 200, previous=shared["announcement"])
+        self.assertEqual((await self.event(host, "room_media_state"))["announcement"], "🎵" * 200)
+        late = await self.join("late")
+        self.assertEqual((await self.event(late, "room_media_state"))["announcement"], "🎵" * 200)
+        self.assertNotIn("announcement", (await self.directory())[0])
+        await self.announce(host, " \t\n ")
+        self.assertEqual((await self.event(late, "room_media_state"))["announcement"], "")
+        await self.announce(admin, "公告沿用至关房")
+        await self.event(late, "room_media_state")
+        await host.close()
+        transfer = await self.event(late, "room_media_state")
+        self.assertEqual(transfer["host_id"], "guest")
+        self.assertEqual(transfer["announcement"], "公告沿用至关房")
+        await self.announce(guest, "新房主更新")
+        await asyncio.gather(guest.close(), admin.close(), late.close())
+        async with asyncio.timeout(3):
+            while await self.directory():
+                await asyncio.sleep(0.01)
+        fresh = await self.join("fresh", existing=False)
+        self.assertEqual((await self.event(fresh, "room_media_state"))["announcement"], "")
+
+    async def test_invalid_announcement_cannot_replace_current_text(self):
+        self.topic = ORDINARY_TOPIC
+        host = await self.join("host", existing=False)
+        await self.announce(host, "请勿刷屏")
+        invalid = {"status": "error", "response": {"reason": "invalid_announcement"}}
+        for value in (None, 5, [], "长" * 201, "x\x00y", "\ud800"):
+            await self.announce(host, value, invalid)
+        await self.announce(host, "覆盖", invalid, previous=None)
+        guest = await self.join("guest")
+        self.assertEqual((await self.event(guest, "room_media_state"))["announcement"], "请勿刷屏")
+
+    async def test_fixed_announcement_survives_restart_until_cleared_or_room_recreated(self):
+        cookie = await self.login()
+        await self.create_room(cookie)
+        host = await self.join("host", cookie)
+        admin = await self.join("second", await self.login())
+        await self.announce(admin, "公开排练 19:00")
+        await self.set_video(host, OK)
+        await self.client.close()
+        await self.start_server()
+        guest = await self.join("guest")
+        restored = await self.event(guest, "room_media_state")
+        self.assertEqual(restored["announcement"], "公开排练 19:00")
+        self.assertEqual(restored["video"], {**VIDEO, "at": 0})
+        await self.announce(guest, "", HOST_ONLY)
+        host = await self.join("host", await self.login())
+        await self.announce(host, "")
+        await self.client.close()
+        await self.start_server()
+        cookie = await self.login()
+        host = await self.join("host", cookie)
+        self.assertEqual((await self.event(host, "room_media_state"))["announcement"], "")
+        await self.announce(host, "旧房公告")
+        await host.close()
+        await self.visible_room(0)
+        async with self.client.delete(f"/admin/rooms/{FIXED['code']}", headers=self.headers(cookie)) as response:
+            self.assertEqual(response.status, 204)
+        await self.create_room(cookie)
+        await self.client.close()
+        await self.start_server()
+        fresh = await self.join("fresh")
+        self.assertEqual((await self.event(fresh, "room_media_state"))["announcement"], "")
+
+    async def test_fixed_announcement_rejects_competing_edits_and_failed_writes(self):
+        cookie = await self.login()
+        await self.create_room(cookie)
+        host = await self.join("host", cookie)
+        admin = await self.join("second", await self.login())
+        guest = await self.join("guest")
+        await self.event(guest, "room_media_state")
+        unavailable = {"status": "error", "response": {"reason": "announcement_storage_unavailable"}}
+        with patch.object(ChatStore, "set_announcement", side_effect=sqlite3.OperationalError("test failure")):
+            with self.assertLogs("server.realtime", level="ERROR"):
+                await self.announce(host, "保存失败", unavailable)
+        # Both operators started with the same blank draft. Only one may overwrite it.
+        for ws, text in ((host, "房主"), (admin, "管理员")):
+            await self.send(ws, "room_announcement", {"text": text, "previous": ""}, "notice")
+        replies = await asyncio.gather(self.event(host, "phx_reply"), self.event(admin, "phx_reply"))
+        conflict = {"status": "error", "response": {"reason": "announcement_changed"}}
+        self.assertCountEqual(replies, [OK, conflict])
+        selected = ("房主", "管理员")[replies.index(OK)]
+        self.assertEqual((await self.event(guest, "room_media_state"))["announcement"], selected)
+        await self.client.close()
+        await self.start_server()
+        late = await self.join("late")
+        self.assertEqual((await self.event(late, "room_media_state"))["announcement"], selected)
+
+    async def test_admin_must_be_present_to_control_media(self):
+        self.topic = ORDINARY_TOPIC
+        host = await self.join("host", existing=False)
+        await self.event(host, "room_media_state")
+        admin = await self.join("admin", await self.login(), track=False)
+        await self.announce(admin, "未入房", HOST_ONLY)
+        await self.set_video(admin, HOST_ONLY)
+        await self.set_media(admin, "song", SONG, HOST_ONLY)
+        await self.send(admin, "presence", {"event": "track", "payload": {"n": "admin"}})
+        await self.set_video(admin, OK)
+        state = await self.event(host, "room_media_state")
+        self.assertEqual(state["revision"], 1)
+        self.assertEqual(state["host_id"], "host")
+
+    async def test_admin_and_host_share_playback_in_ordinary_room(self):
+        self.topic = ORDINARY_TOPIC
+        host = await self.join("host", existing=False)
+        guest = await self.join("guest")
+        admin = await self.join("admin", await self.login())
+        peers = (host, guest, admin)
+        for ws in peers:
+            state = await self.event(ws, "room_media_state")
+            self.assertEqual(state["host_id"], "host")
+            self.assertIs(state["can_control"], ws is not guest)
+
+        # The guest also claims admin and host flags in join() but has no session.
+        await self.set_video(guest, HOST_ONLY)
+        await self.set_media(guest, "song", SONG, HOST_ONLY)
+        changes = [
+            (host, "video", VOD),
+            (admin, "video", {**VOD, "sec": 130, "dm": True}),
+            (admin, "video", VIDEO),
+            (host, "video", DOUYU),
+            (admin, "video", None),
+            (admin, "song", SONG),
+            (host, "song", {**SONG, "position": 9, "playing": False}),
+            (admin, "song", {**SONG, "position": 34.5, "loop": True}),
+            (host, "song", None),
+        ]
+        for revision, (actor, kind, media) in enumerate(changes, start=1):
+            await self.set_media(actor, kind, media, OK)
+            for ws in peers:
+                if ws is actor:
+                    continue  # set_media already read through the sender's acknowledgement.
+                state = await self.event(ws, "room_media_state")
+                self.assertEqual(state["revision"], revision)
+                self.assertEqual(state["host_id"], "host")
+                self.assertIs(state["can_control"], ws is not guest)
+                if media is None:
+                    self.assertIsNone(state[kind])
+                else:
+                    self.assertEqual(state[kind], {**media, "at": state[kind]["at"]})
+
+    async def test_second_admin_can_change_fixed_room_media_without_taking_host(self):
+        cookie = await self.login()
+        await self.create_room(cookie)
+        host = await self.join("first", cookie)
+        admin = await self.join("second", await self.login())
+        guest = await self.join("guest")
+        for ws in (host, admin, guest):
+            state = await self.event(ws, "room_media_state")
+            self.assertEqual(state["host_id"], "first")
+            self.assertIs(state["can_control"], ws is not guest)
+
+        await self.set_media(admin, "song", SONG, OK)
+        shared = await self.event(host, "room_media_state")
+        self.assertEqual(shared["host_id"], "first")
+        self.assertEqual(shared["song"]["file"], SONG["file"])
+        await self.set_media(host, "song", None, OK)
+        self.assertIsNone((await self.event(admin, "room_media_state"))["song"])
+        await self.set_media(admin, "video", DOUYU, OK)
+        shared = await self.event(host, "room_media_state")
+        self.assertEqual(shared["host_id"], "first")
+        self.assertEqual(shared["video"]["provider"], "douyu")
+        await self.set_media(guest, "video", None, HOST_ONLY)
+
+        # The secondary administrator's change must take the normal persistent path.
+        await self.client.close()
+        await self.start_server()
+        late = await self.join("late")
+        restored = await self.event(late, "room_media_state")
+        self.assertIsNone(restored["host_id"])
+        self.assertFalse(restored["can_control"])
+        self.assertEqual(restored["video"], {**DOUYU, "at": 0})
+
+    async def test_admin_can_moderate_ordinary_room_without_taking_host(self):
         self.topic = ORDINARY_TOPIC
         host = await self.join("host", existing=False)
         self.assertEqual((await self.event(host, "room_media_state"))["host_id"], "host")
@@ -250,7 +457,8 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
         state = await self.events(admin, "room_media_state", "room_moderation")
         self.assertEqual(state["room_media_state"]["host_id"], "host")
         self.assertTrue(state["room_moderation"]["admin"])
-        await self.set_video(admin, HOST_ONLY)
+        await self.set_video(admin, OK)
+        self.assertEqual((await self.event(host, "room_media_state"))["host_id"], "host")
         await self.set_video(host, OK)
         shared = await self.event(admin, "room_media_state")
         self.assertEqual(shared["host_id"], "host")
@@ -279,6 +487,7 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
         cookie = await self.login()
         admin = await self.join("admin", cookie)
         shared = await self.event(admin, "room_media_state")
+        self.assertTrue(shared["can_control"])
 
         async def logout():
             async with self.client.delete("/admin/session", headers=self.headers(cookie)) as response:
@@ -293,6 +502,10 @@ class FixedRoomTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(after[key], shared[key])
         self.assertEqual(shared["host_id"], "host")
         self.assertEqual({key: shared["video"][key] for key in VIDEO}, VIDEO)
+        self.assertFalse(after["can_control"])
+        await self.announce(stale, "已登出", HOST_ONLY)
+        await self.set_media(stale, "video", None, HOST_ONLY)
+        await self.set_media(stale, "song", SONG, HOST_ONLY)
         await self.moderate(stale, "mic_off", "host", HOST_ONLY)
         await self.set_video(host, OK)
 

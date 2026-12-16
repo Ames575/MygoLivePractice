@@ -100,7 +100,7 @@ async function inspect(){
   // canvas should be painted before the first complete five-person frame.
   let release;
   const hold=new Promise(resolve=>{release=resolve});
-  const dataRoute='**/assets/mayoiuta.local.js*';
+  const dataRoute='**/*mayoiuta.local.js*';
   await p.route(dataRoute,async route=>{await hold;await route.fallback()},{times:1});
   try{
    await p.goto(fixture.href,{waitUntil:'domcontentloaded'});

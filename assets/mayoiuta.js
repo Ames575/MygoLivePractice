@@ -19,16 +19,66 @@ try{
  const T=THREE,V=(...args)=>new T.Vector3(...args),$=id=>document.getElementById(id);
  const music=window.practiceMusic,modes=$('modes'),normal=$('normalMode'),live=$('liveMode');
  const second=window.BGM_LIST.find(t=>t.performance==='tanebi');
- function loadConcert(name,item){
+ function loadConcert(name,item,src){
    return new Promise((resolve,reject)=>{
      const script=document.createElement('script');
-     script.src='./assets/'+name+'.local.js'+(item.version?'?v='+encodeURIComponent(item.version):'');
+     script.src=src||'./assets/'+name+'.local.js'+(item.version?'?v='+encodeURIComponent(item.version):'');
      script.onload=resolve;script.onerror=()=>reject(new Error('Missing concert data for '+name));
      document.head.appendChild(script);
    });
  }
- await Promise.all([loadConcert('mayoiuta',track),second&&loadConcert('tanebi',second)
-   .catch(error=>console.warn('Optional concert unavailable',error))]);
+ // WebGL cannot flip a bitmap at upload time. Decode it in the same
+ // orientation and with the same unmodified alpha as the original WebP.
+ async function decodeTexture(url){
+   const response=await fetch(url);
+   if(!response.ok)throw new Error('Missing stage texture');
+   const bitmap=await createImageBitmap(await response.blob(),{
+     imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none',
+   });
+   const texture=new T.Texture(bitmap);
+   texture.flipY=false;
+   texture.needsUpdate=true;
+   return texture;
+ }
+ function stageTextures(urls){
+   const fallback=new T.TextureLoader();
+   // Keep decoded pixels reclaimable on memory-constrained devices.
+   if(!window.createImageBitmap||navigator.deviceMemory<=4||
+       /Android|iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.maxTouchPoints>1)return fallback;
+   const decoding=new Map(urls.map(url=>[url,decodeTexture(url).catch(()=>null)]));
+   return {load(url,ready,progress,failed){
+     decoding.get(url).then(texture=>{
+       if(texture)ready(texture);
+       else fallback.load(url,ready,progress,failed);
+     });
+   }};
+ }
+ async function loadStage(){
+   const stage=track.stage;
+   if(!stage||typeof DecompressionStream!=='function')return loadConcert('mayoiuta',track);
+   const preload=document.createElement('link');
+   preload.rel='preload';preload.as='script';preload.href=stage.script;
+   document.head.appendChild(preload);
+   const inflating=stage.motion.map(async url=>{
+     const response=await fetch(url);
+     if(!response.ok)throw new Error('Missing motion');
+     const bytes=response.body.pipeThrough(new DecompressionStream('deflate'));
+     return new Uint8Array(await new Response(bytes).arrayBuffer());
+   });
+   const loader=stageTextures(stage.textures);
+   try{
+     window.mayoDecoded={loader,motion:await Promise.all(inflating)};
+     await loadConcert('mayoiuta',track,stage.script);
+   }catch(error){
+     console.warn('Loading the self-contained stage instead',error);
+     await loadConcert('mayoiuta',track);
+   }finally{
+     delete window.mayoDecoded;
+   }
+ }
+ const optional=second&&loadConcert('tanebi',second)
+   .catch(error=>console.warn('Optional concert unavailable',error));
+ await loadStage();
  const duration=window.liveDuration;
  // Per-tab preference, independent of the room host and temporary camera overrides.
  let time=0,position=null,practiceBeat=null,active=false,hasTrack=false,requested=true,performing=false,activeCamera=null;
@@ -36,19 +86,26 @@ try{
  const floor=1.04,root=new T.Group(),cam=new T.PerspectiveCamera(38,1,.01,160);
  const offset=V(0,floor,-2.65),correctContacts=createMayoContacts(T);
  root.name='迷星叫';
- // Decode independent textures concurrently. Keep rig order stable for the pose sampler.
- const people=await Promise.all(members.map(id=>bandFactory.person(id)));
+ // Prepare the set, instruments and musicians together. Attach the five
+ // actors in their original order before the first complete frame.
+ const props=members.map(id=>gameProp(id));
+ const sticks=['Stick_R','Stick_L'].map(gameProp);
+ const [people,lightStage]=await Promise.all([
+   Promise.all(members.map(id=>bandFactory.person(id))),
+   buildMayoStage(T,root,offset,liveMarks,window.mayoSet),
+   readyGameProps(),optional,
+ ]);
+ delete window.mayoSet;
  for(const [index,id] of members.entries()){
   const c=cast[id]=people[index];
   c.mark=V(...liveMarks[id]);
-  c.inv=new T.Matrix4();c.prop=gameProp(id);c.group.add(c.prop);
+  c.inv=new T.Matrix4();c.prop=props[index];c.group.add(c.prop);
   if(id==='Taki'){
-   c.sticks=['Stick_R','Stick_L'].map(gameProp);
-   c.group.add(...c.sticks);
+   c.sticks=sticks;
+   c.group.add(...sticks);
   }
   c.feet=V();c.ground=0;root.add(c.group);
  }
- await readyGameProps();
  const fans=window.createAudienceAvatars?.(T,cast);
  const views=createMayoViews(T,cast,window.practiceViews);
  requested=views.live;
@@ -63,8 +120,6 @@ try{
   }
   p.y+=c.ground;
  }
- const lightStage=await buildMayoStage(T,root,offset,liveMarks,window.mayoSet);
- delete window.mayoSet;
  const tanebi=second&&window.createTanebi?createTanebi(T,cast,root,offset):null;
  let usingTanebi=false;
 

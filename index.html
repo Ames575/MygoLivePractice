@@ -248,6 +248,19 @@
 #roomAdmin form input { min-width: 0; flex: 1; }
 #roomAdminKey { background: #1b1530; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
 #roomAdminStatus { margin-top: 8px; }
+#roomNotice { border-block: 1px solid var(--line); padding: 8px 0; }
+#roomNotice [hidden] { display: none; }
+#roomNotice .ghostBtn { padding: 5px 10px; }
+#roomNoticeText, #roomNoticeInput {
+  line-height: 1.55; margin: 6px 0 0; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text;
+}
+#roomNoticeText { white-space: pre-wrap; max-height: 10em; overflow: auto; }
+#roomNoticeInput {
+  width: 100%; background: #1b1530; border: 1px solid var(--line); border-radius: 8px;
+  font: inherit; color: inherit; padding: 7px 9px; resize: vertical; margin-bottom: 6px;
+}
+#roomNoticeCount.warn { color: var(--hot); }
 #cPhoto.on { background: #ffe169; color: #171205; border-color: #fff; }
 #pkBlurFx {
   position: fixed; inset: 0; z-index: 4; pointer-events: none;
@@ -750,6 +763,24 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
     <div id="roomIn" hidden>
       <div id="roomStat"></div>
       <div class="urlRow"><input id="roomUrl" type="text" readonly aria-label="房间链接"><button id="roomCopy" type="button">复制</button></div>
+      <section id="roomNotice" hidden>
+        <div class="row">
+          <b>房间公告</b>
+          <button id="roomNoticeEdit" class="ghostBtn" type="button" hidden>设置</button>
+        </div>
+        <p id="roomNoticeText" dir="auto" hidden></p>
+        <div id="roomNoticeEditor" hidden>
+          <textarea id="roomNoticeInput" rows="3" dir="auto" aria-label="房间公告" autocomplete="off"></textarea>
+          <div class="btns">
+            <span class="hint" id="roomNoticeCount" role="status"></span>
+            <div class="pair">
+              <button id="roomNoticeClear" class="ghostBtn" type="button">清空</button>
+              <button id="roomNoticeCancel" class="ghostBtn" type="button">取消</button>
+              <button id="roomNoticeSave" class="tutBtn" type="button">发布</button>
+            </div>
+          </div>
+        </div>
+      </section>
       <ol id="roomList"></ol>
       <div class="btns"><span></span><button id="roomLeave" class="ghostBtn" type="button">退出房间</button></div>
     </div>
@@ -2524,12 +2555,14 @@ window.__toast=(message)=>tt(message);
 window.__myPid=u.myPid;
 window.__roomJoinAt=()=>u.joinedAt;
 const localRelayCapabilities=["action_batch","roster_delta","voice_v1","room_media","douyu_live","circle_v1","circle_v2","circle_wall_consent"];
-const emptyRoomMedia={joined:false,ready:false,supported:false,douyu:false,host:false,host_id:null,song:null,video:null,revision:0};
+const emptyRoomMedia={joined:false,ready:false,supported:false,douyu:false,host:false,canControl:false,host_id:null,announcement:null,song:null,video:null,revision:0};
 let roomMediaState=emptyRoomMedia;
 let roomMediaClock=null;
 const roomMediaRefs=new Set();
 function publishRoomMedia(state){
+  const previous=roomMediaState;
   roomMediaState=state;
+  roomNoticeUi.sync(previous);
   window.dispatchEvent(new CustomEvent("roommediachange",{detail:state}));
 }
 window.RoomMedia={
@@ -2537,7 +2570,7 @@ window.RoomMedia={
   get state(){return roomMediaState},
   now(){return roomMediaClock?roomMediaClock.at+performance.now()-roomMediaClock.received:Date.now()},
   set(kind,media){
-    if(!roomMediaState.ready||!roomMediaState.host||!u.joined||!Be())return false;
+    if(!roomMediaState.ready||!roomMediaState.canControl||!u.joined||!Be())return false;
     if(kind==="video"&&media?.provider==="douyu"&&!roomMediaState.douyu)return false;
     const ref=String(++u.refN);
     try{u.ws.send(JSON.stringify({topic:u.topic,event:"room_media",payload:{kind,media},ref}))}catch{return false}
@@ -2978,6 +3011,111 @@ function sendChat(raw){
   });
 })();
 
+const roomNoticeUi=(()=>{
+  const section=r("roomNotice"), current=r("roomNoticeText"), edit=r("roomNoticeEdit");
+  const editor=r("roomNoticeEditor"), input=r("roomNoticeInput"), count=r("roomNoticeCount");
+  const clear=r("roomNoticeClear"), cancel=r("roomNoticeCancel"), save=r("roomNoticeSave");
+  let original=null, pending=null;
+
+  function reset(){
+    original=pending=null;
+    input.value="";
+  }
+  function render(){
+    const {ready,canControl,announcement}=roomMediaState;
+    const editable=ready&&canControl&&announcement!==null;
+    if(!editable)reset();
+    const editing=original!==null;
+    const changed=editing&&!pending&&original!==announcement;
+    section.hidden=!ready||(!editable&&!announcement);
+    edit.hidden=!editable||editing;
+    edit.textContent=announcement?"编辑":"设置";
+    current.hidden=!announcement||(editing&&!changed);
+    editor.hidden=!editing;
+    if(!editing)return;
+    const size=Array.from(input.value).length;
+    const draft=input.value.trim();
+    count.textContent=changed?"公告已更新":size+"/200";
+    count.classList.toggle("warn",changed||size>200);
+    input.disabled=cancel.disabled=!!pending;
+    clear.hidden=!input.value;
+    clear.disabled=!!pending;
+    save.disabled=!!pending||(!changed&&(size>200||draft===announcement));
+    save.textContent=changed?"保留草稿":!draft&&announcement?"移除公告":"发布";
+  }
+  edit.addEventListener("click",()=>{
+    original=input.value=roomMediaState.announcement;
+    render();
+    input.focus();
+  });
+  input.addEventListener("input",render);
+  input.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&!event.isComposing)cancel.click();
+  });
+  clear.addEventListener("click",()=>{
+    input.value="";
+    render();
+    input.focus();
+  });
+  cancel.addEventListener("click",()=>{
+    reset();
+    render();
+    edit.focus();
+  });
+  save.addEventListener("click",()=>{
+    const {ready,canControl,announcement}=roomMediaState;
+    if(!ready||!canControl||pending||original===null||!u.joined||!Be())return;
+    // Require a separate action to keep the draft after a concurrent change.
+    if(original!==announcement){
+      original=announcement;
+      render();
+      input.focus();
+      return;
+    }
+    const ref=String(++u.refN);
+    const payload={text:input.value.trim(),previous:original};
+    try{u.ws.send(JSON.stringify({topic:u.topic,event:"room_announcement",payload,ref}))}
+    catch{tt("公告发送失败，请重试");return}
+    pending=ref;
+    render();
+  });
+
+  return {
+    sync(previous){
+      const {ready,announcement}=roomMediaState;
+      if(previous.announcement!==announcement){
+        current.textContent=announcement||"";
+        current.scrollTop=0;
+        if(ready&&announcement){
+          _chatSys("房间公告 · "+announcement);
+          if(!r("roomPanel").classList.contains("open")){
+            tt("房间有新公告","查看",()=>{
+              if(section.hidden)return;
+              if(!r("roomPanel").classList.contains("open"))r("roomBtn").click();
+              section.scrollIntoView({block:"nearest"});
+            });
+          }
+        }else if(ready&&previous.announcement)_chatSys("房间公告已清空");
+      }
+      render();
+    },
+    reply(message){
+      if(!pending||pending!==message.ref)return false;
+      pending=null;
+      if(message.payload?.status==="ok")reset();
+      else {
+        const reason=message.payload?.response?.reason;
+        if(reason==="announcement_changed")tt("公告已更新，请核对后再发布");
+        else if(reason==="invalid_announcement")tt("请检查公告内容，最多 200 字");
+        else if(reason==="host_only")tt("你已没有公告编辑权限");
+        else tt("公告保存失败，请重试");
+      }
+      render();
+      return true;
+    }
+  };
+})();
+
 function _onWsMsg(raw){
   if(typeof raw!=="string")return;
   let m;try{m=JSON.parse(raw)}catch{return}
@@ -2992,7 +3130,7 @@ function _onWsMsg(raw){
       window.mygoWotagei?.useServerCircle?.(response?.capabilities);
       u.roomMediaLag=Math.min(1000,(performance.now()-u.roomJoinSentAt)/2);
       publishRoomMedia({
-        ...roomMediaState,joined:true,ready:false,host:false,
+        ...roomMediaState,joined:true,ready:false,host:false,canControl:false,
         supported:response?.capabilities?.includes("room_media")===true,
         douyu:response?.capabilities?.includes("douyu_live")===true,
       });
@@ -3031,19 +3169,25 @@ function _onWsMsg(raw){
   }
   if(window.RoomVoice?.handle(m))return;
   if(m.topic===u.topic&&m.event==="room_media_state"&&roomMediaState.supported&&m.payload){
-    const {host_id,song,video,revision,now}=m.payload;
+    const {host_id,can_control,song,video,revision,now}=m.payload;
+    // Older servers omit this field and cannot accept notice updates.
+    const announcement=typeof m.payload.announcement==="string"?m.payload.announcement:null;
+    const host=host_id===u.myPid;
+    // Older servers only allow the host. Never infer a grant from UI state.
+    const canControl=can_control===undefined?host:can_control===true;
     if(Number.isFinite(now))roomMediaClock={at:now+u.roomMediaLag,received:performance.now()};
-    if(!roomMediaState.ready&&!roomMediaState.video&&video?.type==="vod"&&host_id!==u.myPid&&innerWidth<720){
+    if(!roomMediaState.ready&&!roomMediaState.video&&video?.type==="vod"&&!canControl&&innerWidth<720){
       r("roomPanel").classList.remove("open");
       r("roomBtn").setAttribute("aria-expanded","false");
     }
-    publishRoomMedia({...roomMediaState,ready:true,host:host_id===u.myPid,host_id,song,video,revision});
+    publishRoomMedia({...roomMediaState,ready:true,host,canControl,host_id,announcement,song,video,revision});
     return;
   }
   if(m.event==="phx_reply"&&m.payload?.response?.reason==="chat_storage_unavailable"){
     tt("聊天暂时无法保存，消息未发送");
     return;
   }
+  if(m.event==="phx_reply"&&roomNoticeUi.reply(m))return;
   if(m.event==="phx_reply"&&roomMediaRefs.delete(m.ref)){
     if(m.payload?.response?.reason==="live_source_storage_unavailable"){
       tt("直播设置保存失败，请重试");
@@ -3151,7 +3295,7 @@ function _closeRoomSocket(leave=false){
   u.joinRef="";
   roomMediaRefs.clear();
   if(leave&&roomMediaState.joined){roomMediaClock=null;publishRoomMedia(emptyRoomMedia)}
-  else if(roomMediaState.ready)publishRoomMedia({...roomMediaState,ready:false,host:false});
+  else if(roomMediaState.ready)publishRoomMedia({...roomMediaState,ready:false,host:false,canControl:false});
   window.RoomVoice?.leave({reconnecting:!leave});
   if(!ws)return;
   if(leave&&ws.readyState===WebSocket.OPEN&&u.topic){
@@ -4936,7 +5080,7 @@ Ni(stage?.camera??G);
 <script defer src="./assets/mayoiuta-idle.js?v=3"></script>
 <script defer src="./assets/audience-avatars.js?v=3"></script>
 <script defer src="./assets/mayoiuta-views.js?v=3"></script>
-<script defer src="./assets/mayoiuta.js?v=stage-10" onerror="window.__stageLoadFailed?.()"></script>
+<script defer src="./assets/mayoiuta.js?v=stage-11" onerror="window.__stageLoadFailed?.()"></script>
 <script>
 (function(){
   const $ = id => document.getElementById(id);
@@ -4986,7 +5130,7 @@ Ni(stage?.camera??G);
 
   const roomState = () => window.RoomMedia?.state;
   const roomClock = () => window.RoomMedia?.now() ?? Date.now();
-  const canControl = () => !roomJoined || (roomState()?.ready && roomState()?.host);
+  const canControl = () => !roomJoined || (roomState()?.ready && roomState()?.canControl);
 
   function fmtTime(sec) {
     if (!Number.isFinite(sec) || sec < 0) sec = 0;
@@ -5035,7 +5179,7 @@ Ni(stage?.camera??G);
           ? "该服务器暂不支持房间音乐同步"
           : "正在连接房间…";
       } else if (roomJoined && !canControl()) {
-        statEl.textContent = "等待房主选歌";
+        statEl.textContent = "等待房主或管理员选歌";
       } else if (!shownTracks.length) {
         statEl.textContent = T("music フォルダに MP3 がありません。「📂 フォルダ選択」または「🎵 MP3選択」も使えます");
       }
@@ -5490,7 +5634,7 @@ Ni(stage?.camera??G);
       closePicker();
       rebuildSelect(joined ? "" : soloSelection);
     }
-    if (!room?.host || !room?.ready) pendingRoomSong = null;
+    if (!room?.canControl || !room?.ready) pendingRoomSong = null;
     if (!roomJoined || !room?.ready) { updStatusText(); return; }
     if (entrySong) {
       const song = entrySong;
@@ -5916,7 +6060,7 @@ Ni(stage?.camera??G);
   let currentFrame = null;
   let openingPlayer = false;
   let liveNotice = "";
-  let roomVideoKey = null;
+  let roomVideoKey; // undefined before the first snapshot, null when the screen is off
   let roomVideoTimer = 0;
   let seekSource = "";
   let seekDuration = 0;
@@ -6060,10 +6204,10 @@ Ni(stage?.camera??G);
 
   function updUI() {
     const state=room.state;
-    const canSet=!state.joined||state.host;
+    const canSet=!state.joined||state.canControl;
     const selected=parseVideoSource(inp.value);
     const live=selected?.type==="live";
-    const canReplay=state.joined&&state.host&&nativeStage?.key===nativeKey(selected)&&nativeStage.video.ended;
+    const canReplay=state.joined&&state.canControl&&nativeStage?.key===nativeKey(selected)&&nativeStage.video.ended;
     if(!canSet)hideVideoPanel();
     vidBtn.hidden=!canSet;
     panel.inert=!canSet;
@@ -6476,7 +6620,7 @@ Ni(stage?.camera??G);
   }
 
   function syncSeekSource(state) {
-    const media=state.ready&&state.host&&state.video?.type==="vod"?state.video:null;
+    const media=state.ready&&state.canControl&&state.video?.type==="vod"?state.video:null;
     const source=media?media.bv+"/"+media.p:"";
     if(source!==seekSource){
       seekLookup?.abort();
@@ -6506,8 +6650,8 @@ Ni(stage?.camera??G);
     seekSubmitTimer=setTimeout(()=>{
       seekSubmitTimer=0;
       seekFrom=null;
-      const {ready,host,video}=room.state;
-      if(ready&&host&&video?.type==="vod"&&key===roomVideoKey){
+      const {ready,canControl,video}=room.state;
+      if(ready&&canControl&&video?.type==="vod"&&key===roomVideoKey){
         room.set("video",{...video,sec,dm:false});
       }
     },150);
@@ -6543,7 +6687,7 @@ Ni(stage?.camera??G);
     else if(legacyMobileVod)player=liveOrigin+"/blackboard/html5mobileplayer.html";
     const src=new URL(player);
     if(!douyu){
-      const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:shared&&!room.state.host?0:1,danmaku:0,entrance:0,recommend:0} :
+      const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:shared&&!room.state.canControl?0:1,danmaku:0,entrance:0,recommend:0} :
         {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
          danmaku:0,autoplay:mobileVod?"true":shared?1:0,muted:0};
       // This player treats the presence of muted, including muted=0, as a mute request.
@@ -6701,7 +6845,7 @@ Ni(stage?.camera??G);
 
   async function requestVideo() {
     const state=room.state;
-    if((state.joined&&!state.host)||liveLookup)return;
+    if((state.joined&&!state.canControl)||liveLookup)return;
     let media=parseVideoSource(inp.value);
     if(!media){
       showToast("请输入 B 站视频、直播或斗鱼直播链接");
@@ -6714,7 +6858,7 @@ Ni(stage?.camera??G);
     }
     if(media.publicId){
       const controller=new AbortController();
-      const lookup={controller,joined:state.joined,hostId:state.host_id};
+      const lookup={controller,joined:state.joined};
       liveLookup=lookup;
       updUI();
       const roomId=await resolveLiveRoom(media,controller);
@@ -6747,7 +6891,7 @@ Ni(stage?.camera??G);
   }
 
   function syncVideo(state) {
-    if(liveLookup && (state.joined!==liveLookup.joined || state.host_id!==liveLookup.hostId || (state.joined&&!state.host))){
+    if(liveLookup && (state.joined!==liveLookup.joined || (state.joined&&!state.canControl))){
       cancelLiveLookup();
     }
     if(state.joined&&!wasInRoom){
@@ -6759,7 +6903,7 @@ Ni(stage?.camera??G);
     if(!state.joined&&wasInRoom){
       wasInRoom=false;
       soloVideo=null;
-      roomVideoKey=null;
+      roomVideoKey=undefined;
       inp.value=soloDraft;
       syncTimeIn.value="";
       clearTimeout(roomVideoTimer);
@@ -6767,11 +6911,18 @@ Ni(stage?.camera??G);
     }
     if(state.ready){
       const media=state.video;
-      if(!state.host)inp.value=media?sourceUrl(media):"";
+      // Only the host may bring in solo playback on entry. Other controllers
+      // join the current stream and change it only through an explicit action.
       if(state.host&&!media&&soloVideo)room.set("video",soloVideo);
       soloVideo=null;
       const key=media ? JSON.stringify(media) : null;
       if(key!==roomVideoKey){
+        // A later video selection supersedes unfinished lookups on both
+        // controllers. Song-only updates must leave a draft URL untouched.
+        cancelLiveLookup();
+        if(media)inp.value=sourceUrl(media);
+        else if(!state.host||roomVideoKey!==undefined)inp.value="";
+        syncTimeIn.value="";
         roomVideoKey=key;
         clearTimeout(roomVideoTimer);
         if(!media){
@@ -6789,7 +6940,7 @@ Ni(stage?.camera??G);
   }
 
   syncCatchBtn.addEventListener("click", () => {
-    if(room.state.joined&&!room.state.host)return;
+    if(room.state.joined&&!room.state.canControl)return;
     const media=room.state.joined?room.state.video:currentMedia;
     if(!media)return;
     if(media.type==="live"&&(liveNotice==="muted"||liveNotice==="blocked")){
@@ -6834,7 +6985,7 @@ Ni(stage?.camera??G);
     cancelLiveLookup();
     updUI();
     if(!room.state.joined)closeVideo(false);
-    else if(room.state.host)room.set("video",null);
+    else if(room.state.canControl)room.set("video",null);
   });
 
   hideChk.addEventListener("change", () => {
@@ -6866,7 +7017,7 @@ Ni(stage?.camera??G);
 
   // Mutual exclusion with BGM / Settings / Room panels
   vidBtn.addEventListener("click", () => {
-    if(room.state.joined&&!room.state.host)return;
+    if(room.state.joined&&!room.state.canControl)return;
     const open = panel.classList.toggle("open");
     vidBtn.setAttribute("aria-expanded", open);
     if (open) {
