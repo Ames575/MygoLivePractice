@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sqlite3
 import unittest
 from pathlib import Path
@@ -154,6 +155,69 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
             await self.set_media(host, "song", SONG)
             guest = await self.join("guest")
             self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], "迷星叫.mp3")
+
+    async def test_two_concerts_share_the_playlist_and_room(self):
+        extra = Path(self.enterContext(TemporaryDirectory()))
+        (extra / "tanebi.local.js").write_bytes(b"/* second track */")
+        (extra / "焚音打.mp3").write_bytes(b"ID3-abcdefghij")
+        (extra / "unlisted.mp3").write_bytes(b"private")
+        await self.start_server(tanebi_dir=extra)
+        async with self.client.get("/music/playlist.js") as response:
+            manifest = await response.text()
+            self.assertNotIn(str(extra), manifest)
+            tracks = json.loads(manifest.split("const tracks = ")[1].split(";")[0])
+            self.assertEqual([track["file"] for track in tracks], [SONG_FILE, "焚音打.mp3"])
+            first, second = tracks
+            self.assertEqual(second["performance"], "tanebi")
+            self.assertEqual(second["bpm"], 190)
+            self.assertNotEqual(first["version"], second["version"])
+        async with self.client.get("/assets/tanebi.local.js?v=" + second["version"]) as response:
+            self.assertEqual(await response.read(), b"/* second track */")
+            self.assertIn("immutable", response.headers["Cache-Control"])
+        async with self.client.get("/assets/tanebi.local.js?v=" + first["version"]) as response:
+            self.assertEqual(response.headers["Cache-Control"], "no-cache")
+        async with self.client.get("/music/焚音打.mp3", headers={"Range": "bytes=4-6"}) as response:
+            self.assertEqual(response.status, 206)
+            self.assertEqual(response.headers["Content-Range"], "bytes 4-6/14")
+            self.assertEqual(await response.read(), b"abc")
+        async with self.client.get("/music/unlisted.mp3") as response:
+            self.assertEqual(response.status, 404)
+        host = await self.join("host")
+        await self.set_media(host, "song", {**SONG, "file": "unlisted.mp3"}, "invalid_media")
+        await self.set_media(host, "song", {**SONG, "file": "焚音打.mp3", "position": 302.75})
+        guest = await self.join("guest")
+        song = (await self.read(guest, "room_media_state"))["song"]
+        self.assertEqual((song["file"], song["position"]), ("焚音打.mp3", 302.75))
+        await self.set_media(host, "song", SONG)
+        self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], SONG_FILE)
+
+    async def test_incomplete_optional_concert_keeps_original(self):
+        extra = Path(self.enterContext(TemporaryDirectory()))
+        (extra / "tanebi.local.js").write_bytes(b"/* second track */")
+        (extra / "焚音打.mp3").write_bytes(b"")
+        with self.assertLogs("server.mayoiuta", level="WARNING"):
+            await self.start_server(tanebi_dir=extra)
+        async with self.client.get("/music/playlist.js") as response:
+            manifest = await response.text()
+            self.assertIn(SONG_FILE, manifest)
+            self.assertNotIn("焚音打", manifest)
+        for route in ["/assets/tanebi.local.js", "/music/焚音打.mp3"]:
+            async with self.client.get(route) as response:
+                self.assertEqual(response.status, 404)
+        host = await self.join("host")
+        await self.set_media(host, "song", {**SONG, "file": "焚音打.mp3"}, "invalid_media")
+        await self.set_media(host, "song", SONG)
+
+    async def test_no_model_package_keeps_static_playlist(self):
+        extra = Path(self.enterContext(TemporaryDirectory()))
+        (extra / "tanebi.local.js").write_bytes(b"/* second track */")
+        (extra / "焚音打.mp3").write_bytes(b"ID3-abcdefghij")
+        await self.start_server(mayoiuta_dir=None, tanebi_dir=extra)
+        async with self.client.get("/music/playlist.js") as response:
+            self.assertEqual(response.status, 200)
+            self.assertNotIn("tanebi", await response.text())
+        async with self.client.get("/assets/tanebi.local.js") as response:
+            self.assertEqual(response.status, 404)
 
     async def test_partial_concert_is_rejected(self):
         with TemporaryDirectory() as tmp:

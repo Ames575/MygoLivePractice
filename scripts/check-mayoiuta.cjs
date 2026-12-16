@@ -283,7 +283,9 @@ async function inspect(){
   await seek(77.1);assert(await fist.isVisible());
   await p.click('#bgmStop');await assertIdle('stop during fist cue');
   // Exercise generic playback with a local import, independent of the built-in catalogue.
-  assert.deepEqual(await p.locator('#bgmOptions .bgmOption').allTextContents(),['迷星叫 (190 BPM)']);
+  const expected=['迷星叫 (190 BPM)'];
+  if(await p.evaluate(()=>!!mayo.tanebi))expected.push('焚音打 (190 BPM)');
+  assert.deepEqual(await p.locator('#bgmOptions .bgmOption').allTextContents(),expected);
   const audio=await p.request.get(new URL('music/迷星叫.mp3',fixture).href);
   assert.equal(audio.status(),200);
   const mp3=await audio.body();

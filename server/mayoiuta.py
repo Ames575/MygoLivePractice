@@ -1,14 +1,14 @@
-"""Serve an installed concert from a read-only directory outside code releases."""
+"""Serve installed concerts from read-only directories outside code releases."""
 
 from hashlib import file_digest
 import json
+import logging
 from pathlib import Path
 
 from aiohttp import web
 
 
-SONG = "迷星叫.mp3"
-BUNDLE = "mayoiuta.local.js"
+LOGGER = logging.getLogger(__name__)
 
 
 def _version(path: Path) -> str:
@@ -18,24 +18,11 @@ def _version(path: Path) -> str:
         return file_digest(source, "sha256").hexdigest()[:12]
 
 
-def register_concert(app: web.Application, directory: Path, playlist: Path) -> str:
-    """Check both files before advertising them or allowing room playback."""
-    bundle, song = directory / BUNDLE, directory / SONG
+def _register_track(app: web.Application, directory: Path, performance: str, title: str, bpm: int) -> dict:
+    """Validate both files before registering either route."""
+    bundle = directory / f"{performance}.local.js"
+    song = directory / f"{title}.mp3"
     version = f"{_version(bundle)}-{_version(song)}"
-    entry = json.dumps({"file": SONG, "title": "迷星叫", "bpm": 190,
-                        "performance": "mayoiuta", "version": version}, ensure_ascii=False)
-    source = playlist.read_text(encoding="utf-8") + f"""
-(() => {{
-  const entry = {entry};
-  window.BGM_LIST = [entry, ...window.BGM_LIST.filter(
-    item => (typeof item === 'string' ? item : item.file) !== entry.file
-  )];
-}})();
-"""
-
-    async def list_tracks(request):
-        return web.Response(text=source, content_type="text/javascript",
-                            headers={"Cache-Control": "no-store"})
 
     def asset(path):
         async def download(request):
@@ -46,7 +33,35 @@ def register_concert(app: web.Application, directory: Path, playlist: Path) -> s
 
     # FileResponse supports conditional requests and audio byte ranges. Do
     # not serve the directory itself or copy files into a release checkout.
+    app.router.add_get("/assets/" + bundle.name, asset(bundle))
+    app.router.add_get("/music/" + song.name, asset(song))
+    return {"file": song.name, "title": title, "bpm": bpm, "performance": performance, "version": version}
+
+
+def register_concerts(
+    app: web.Application, playlist: Path, mayoiuta_dir: Path, tanebi_dir: Path | None = None,
+) -> frozenset[str]:
+    """The optional second performance shares Mayoiuta's stage and character assets."""
+    tracks = [_register_track(app, mayoiuta_dir, "mayoiuta", "迷星叫", 190)]
+    if tanebi_dir:
+        try:
+            tracks.append(_register_track(app, tanebi_dir, "tanebi", "焚音打", 190))
+        except (OSError, ValueError) as error:
+            LOGGER.warning("Skipping incomplete Tanebi performance: %s", error)
+
+    source = playlist.read_text(encoding="utf-8") + f"""
+(() => {{
+  const tracks = {json.dumps(tracks, ensure_ascii=False)};
+  const installed = new Set(tracks.map(track => track.file));
+  window.BGM_LIST = tracks.concat(window.BGM_LIST.filter(
+    item => !installed.has(typeof item === 'string' ? item : item.file)
+  ));
+}})();
+"""
+
+    async def list_tracks(request):
+        return web.Response(text=source, content_type="text/javascript",
+                            headers={"Cache-Control": "no-store"})
+
     app.router.add_get("/music/playlist.js", list_tracks)
-    app.router.add_get("/assets/" + BUNDLE, asset(bundle))
-    app.router.add_get("/music/" + SONG, asset(song))
-    return SONG
+    return frozenset(track["file"] for track in tracks)

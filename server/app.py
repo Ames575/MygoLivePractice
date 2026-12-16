@@ -23,7 +23,7 @@ from .dashboard import create_dashboard_app
 from .dashboard_tls import load_dashboard_tls
 from .deployment import DeploymentStatus
 from .douyu import add_douyu_routes
-from .mayoiuta import register_concert
+from .mayoiuta import register_concerts
 from .realtime import DEFAULT_MAX_ROOM_PLAYERS, ROOM_CODE, RoomRelay
 
 
@@ -99,6 +99,7 @@ def create_app(
     dashboard: DashboardListener | None = None,
     deployment_request_file: Path | str | None = None,
     mayoiuta_dir: Path | str | None = None,
+    tanebi_dir: Path | str | None = None,
 ):
     app = web.Application()
     music = SITE_ROOT / "music"
@@ -106,7 +107,9 @@ def create_app(
         path.name for path in music.glob("*") if path.suffix.lower() == ".mp3" and path.is_file() and not path.is_symlink()
     )
     if mayoiuta_dir:
-        song_files |= {register_concert(app, Path(mayoiuta_dir), music / "playlist.js")}
+        song_files |= register_concerts(
+            app, music / "playlist.js", Path(mayoiuta_dir), Path(tanebi_dir) if tanebi_dir else None,
+        )
     fixed_rooms = FixedRooms(fixed_rooms_path)
     admin = AdminAccess(admin_key if fixed_rooms.enabled else None, shared_key=shared_admin_key)
     if chat_db_path is None and fixed_rooms_path:
@@ -282,6 +285,7 @@ def main():
             dashboard=DashboardListener.from_env(os.environ, args.port),
             deployment_request_file=os.environ.get("MYGO_LIVE_DEPLOY_REQUEST_FILE"),
             mayoiuta_dir=os.environ.get("MYGO_MAYOIUTA_DIR"),
+            tanebi_dir=os.environ.get("MYGO_TANEBI_DIR"),
         )
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))

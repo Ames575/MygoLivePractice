@@ -18,12 +18,17 @@ try{
  if(!track){window.__useOriginalStage=true;return}
  const T=THREE,V=(...args)=>new T.Vector3(...args),$=id=>document.getElementById(id);
  const music=window.practiceMusic,modes=$('modes'),normal=$('normalMode'),live=$('liveMode');
- await new Promise((resolve,reject)=>{
-   const script=document.createElement('script');
-   script.src='./assets/mayoiuta.local.js'+(track.version?'?v='+encodeURIComponent(track.version):'');
-   script.onload=resolve;script.onerror=()=>reject(new Error('Missing Mayoiuta performance data'));
-   document.head.appendChild(script);
- });
+ const second=window.BGM_LIST.find(t=>t.performance==='tanebi');
+ function loadConcert(name,item){
+   return new Promise((resolve,reject)=>{
+     const script=document.createElement('script');
+     script.src='./assets/'+name+'.local.js'+(item.version?'?v='+encodeURIComponent(item.version):'');
+     script.onload=resolve;script.onerror=()=>reject(new Error('Missing concert data for '+name));
+     document.head.appendChild(script);
+   });
+ }
+ await Promise.all([loadConcert('mayoiuta',track),second&&loadConcert('tanebi',second)
+   .catch(error=>console.warn('Optional concert unavailable',error))]);
  const duration=window.liveDuration;
  // Per-tab preference, independent of the room host and temporary camera overrides.
  let time=0,position=null,practiceBeat=null,active=false,hasTrack=false,requested=true,performing=false,activeCamera=null;
@@ -60,6 +65,8 @@ try{
  }
  const lightStage=await buildMayoStage(T,root,offset,liveMarks,window.mayoSet);
  delete window.mayoSet;
+ const tanebi=second&&window.createTanebi?createTanebi(T,cast,root,offset):null;
+ let usingTanebi=false;
 
  const viewSize=new T.Vector2();
  function controls(){
@@ -79,7 +86,8 @@ try{
  // Custom line-ups retain their own avatars on the same stage.
  function sample(slots,photo,secondsPerBeat){
    const enabled=slots.length===5&&roles.every(role=>slots.some(slot=>slot.role===role));
-   const synced=enabled&&!window.__biliOn&&music.performance==='mayoiuta';
+   usingTanebi=enabled&&!window.__biliOn&&!!tanebi&&music.performance==='tanebi';
+   const synced=usingTanebi||(enabled&&!window.__biliOn&&music.performance==='mayoiuta');
    const selectable=enabled&&!photo&&!window.__biliOn&&!window.__hideBand&&!window.mygoWotagei?.circleCameraOn?.();
    const show=synced&&requested&&selectable;
    if(enabled!==active||synced!==hasTrack||show!==performing||selectable!==canChoose){
@@ -90,33 +98,42 @@ try{
      controls();
    }
    position=window.__biliOn||music.idle?null:music.time;
-   time=hasTrack&&position!==null?T.MathUtils.clamp(position,0,duration):0;
+   time=hasTrack&&position!==null?T.MathUtils.clamp(position,0,api.duration):0;
    practiceBeat=!hasTrack&&position!==null?position/secondsPerBeat:null;
    return api;
  }
  function draw(renderer,scene,normalCamera,slots,ring,audience,player,clock){
    if(!root.parent)scene.add(root);
-   // Directed cuts include staging offsets. Do not apply those jumps to manual cameras.
    const directed=views.directed;
+   // Tanebi is a continuous stage performance. Keep the same blocking when
+   // the viewer leaves the director's camera, including during the coda.
+   const live=usingTanebi&&position!==null&&!window.__hideBand;
+   if(!live&&tanebi?.active){
+     tanebi.reset();
+     sampleMotion(clock,null,null);
+   }
    if(active&&!window.__hideBand){
-     sampleMotion(clock,position,practiceBeat);
+     if(live)tanebi.sample(time,normalCamera.aspect,performing);
+     else sampleMotion(clock,position,practiceBeat);
      for(const m of slots){
        const c=cast[members[roles.indexOf(m.role)]];
        c.group.visible=m.g.visible;
        m.g.visible=false;
-       place(c,m,directed);
+       if(!live)place(c,m,directed);
+       else if(!performing)tanebi.practice(c,m);
      }
    }else{
      for(const c of Object.values(cast))c.group.visible=false;
    }
-   const lightCues=lightStage(cast,time,directed,hasTrack?null:(practiceBeat??clock*.5));
+   const lightCues=live?tanebi.light(lightStage):lightStage(cast,time,directed,hasTrack?null:(practiceBeat??clock*.5));
    if(performing||views.member)ring.visible=false;
-   if(directed){
+   if(directed&&live)activeCamera=tanebi.camera;
+   else if(directed){
      cam.aspect=normalCamera.aspect;
      liveCamera(time,cam);cam.position.add(offset);cam.updateMatrixWorld();
      activeCamera=cam;
-   }else activeCamera=views.member?views.eyes(normalCamera.aspect,hasTrack?position:null):normalCamera;
-   audience.userData.clearView(directed?cam:null,player);
+   }else activeCamera=views.member?views.eyes(normalCamera.aspect,hasTrack?position:null,live?tanebi.cuts:liveCuts):normalCamera;
+   audience.userData.clearView(directed?activeCamera:null,player);
    fans?.draw(scene,activeCamera,audience,clock,lightCues);
    const {x:w,y:h}=renderer.getSize(viewSize);
    const dpr=Math.min(Math.max(devicePixelRatio,1.25),2,Math.sqrt(2640000/(w*h)));
@@ -133,7 +150,8 @@ try{
  }
  normal.onclick=()=>setMode(false);
  live.onclick=()=>setMode(true);
- const api=window.mayo={draw,sample,cast,setMode,duration,fans,views,
+ const api=window.mayo={draw,sample,cast,setMode,tanebi,fans,views,
+   get duration(){return usingTanebi?tanebi.duration:duration},
    get ownCamera(){return views.directed||views.member},get view(){return views.key},
    get active(){return active},get camera(){return activeCamera},
    get performing(){return performing},get time(){return time}};
