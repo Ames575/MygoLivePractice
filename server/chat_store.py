@@ -1,4 +1,4 @@
-"""SQLite chat and fixed-room live source history."""
+"""SQLite chat, fixed-room announcements and live source history."""
 
 import asyncio
 import os
@@ -22,7 +22,7 @@ class ChatStore:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mygo-chat-sqlite")
         self._closing = None
         try:
-            self._connection, self.fixed_keys, self.fixed_live_sources = self._executor.submit(
+            self._connection, self.fixed_keys, self.fixed_live_sources, self.fixed_announcements = self._executor.submit(
                 self._open, path, frozenset(fixed_codes),
             ).result()
         except BaseException:
@@ -79,6 +79,12 @@ class ChatStore:
                     ON chat_messages (room_key, id)
                 """)
                 connection.execute("""
+                    CREATE TABLE IF NOT EXISTS fixed_room_announcements (
+                        room_key TEXT PRIMARY KEY NOT NULL REFERENCES chat_rooms (room_key),
+                        text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200)
+                    )
+                """)
+                connection.execute("""
                     CREATE TABLE IF NOT EXISTS fixed_room_live_events (
                         id INTEGER PRIMARY KEY,
                         room_key TEXT NOT NULL REFERENCES chat_rooms (room_key),
@@ -117,7 +123,11 @@ class ChatStore:
                         fixed_live_sources[room_key] = {
                             "type": "live", "provider": provider, "room_id": source_room_id,
                         }
-            return connection, fixed_keys, fixed_live_sources
+                fixed_announcements = dict(connection.execute("""
+                    SELECT a.room_key, a.text FROM fixed_room_announcements AS a
+                    JOIN chat_rooms AS r ON r.room_key = a.room_key WHERE r.fixed = 1 AND r.archived = 0
+                """))
+            return connection, fixed_keys, fixed_live_sources, fixed_announcements
         except BaseException:
             connection.close()
             raise
@@ -236,6 +246,22 @@ class ChatStore:
             raise ValueError("Invalid live-source event actor")
         return "".join(char for char in actor[:32] if category(char) not in {"Cc", "Cs"}).strip() or None
 
+    async def set_announcement(self, room_key: str, code: str, text: str) -> None:
+        await self._submit(self._set_announcement, room_key, code, text)
+
+    def _set_announcement(self, room_key, code, text):
+        connection = self._connection
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._ensure_fixed_generation(connection, room_key, code)
+            if text:
+                connection.execute("""
+                    INSERT INTO fixed_room_announcements (room_key, text) VALUES (?, ?)
+                    ON CONFLICT (room_key) DO UPDATE SET text = excluded.text
+                """, (room_key, text))
+            else:
+                connection.execute("DELETE FROM fixed_room_announcements WHERE room_key = ?", (room_key,))
+
     async def set_live_source(
         self, room_key: str, code: str, provider: str | None, source_room_id: str | None,
         actor: str | None, at: int, action: str,
@@ -298,6 +324,7 @@ class ChatStore:
             "UPDATE chat_rooms SET archived = 1 WHERE room_key = ? AND archived = 0", (room_key,),
         )
         if changed.rowcount:
+            connection.execute("DELETE FROM fixed_room_announcements WHERE room_key = ?", (room_key,))
             source = ChatStore._active_live_source(connection, room_key)
             if source:
                 provider, source_room_id = source

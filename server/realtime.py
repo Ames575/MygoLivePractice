@@ -9,6 +9,7 @@ import sqlite3
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from unicodedata import category
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -28,6 +29,7 @@ DEFAULT_MAX_ROOM_PLAYERS = 20
 MAX_CONNECTIONS = 256
 MAX_FRAME_BYTES = 8 * 1024
 MAX_PRESENCE_BYTES = 1024
+MAX_ANNOUNCEMENT_LENGTH = 200
 JOIN_TIMEOUT = 10
 MAX_OUTGOING_FRAMES = 32
 MAX_ACTIONS_PER_BATCH = 16
@@ -434,6 +436,7 @@ class _Circle:
 class _Room:
     peers: dict[str, _Peer] = field(default_factory=dict)
     media: RoomMedia = field(default_factory=RoomMedia)
+    announcement: str = ""
     circle: _Circle = field(default_factory=_Circle)
     chat_key: str = field(default_factory=lambda: uuid4().hex)
     seq: dict[str, int] = field(default_factory=dict)
@@ -443,11 +446,11 @@ class _Room:
     fixed_name: str | None = None
     closing: bool = False
     close_committed: bool = False
-    fixed_video_lock: asyncio.Lock | None = field(init=False, default=None)
+    fixed_write_lock: asyncio.Lock | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         if self.fixed_name is not None:
-            self.fixed_video_lock = asyncio.Lock()
+            self.fixed_write_lock = asyncio.Lock()
 
     @property
     def player_count(self) -> int:
@@ -489,11 +492,13 @@ class RoomRelay:
         self._chat_store = chat_store
         fixed_chat_keys = chat_store.fixed_keys if chat_store is not None else {}
         fixed_live_sources = chat_store.fixed_live_sources if chat_store is not None else {}
+        fixed_announcements = chat_store.fixed_announcements if chat_store is not None else {}
         self._rooms: dict[str, _Room] = {}
         for code, name in (fixed_rooms or {}).items():
             room_key = fixed_chat_keys.get(code) or uuid4().hex
             self._rooms[f"{TOPIC_PREFIX}{code}"] = _Room(
                 fixed_name=name, chat_key=room_key, media=RoomMedia.from_live_source(fixed_live_sources.get(room_key)),
+                announcement=fixed_announcements.get(room_key, ""),
             )
         self._fixed_room_writes: set[asyncio.Task] = set()
         self._admin = admin
@@ -574,7 +579,7 @@ class RoomRelay:
         if room is None or room.closing:
             return False
         room.closing = True
-        if room.fixed_video_lock is not None:
+        if room.fixed_write_lock is not None:
             await self._finish_fixed_room_write(self._archive_and_close_fixed(topic, room))
         else:
             await self._archive_chat(room)
@@ -595,7 +600,7 @@ class RoomRelay:
             task.exception()
 
     async def _archive_and_close_fixed(self, topic: str, room: _Room) -> None:
-        async with room.fixed_video_lock:
+        async with room.fixed_write_lock:
             try:
                 if self._chat_store is not None:
                     await self._chat_store.archive(room.chat_key)
@@ -722,24 +727,74 @@ class RoomRelay:
                     })
                 peer.send(delta)
 
+    def _can_control_room(self, peer: _Peer, host_id: str | None) -> bool:
+        # Presence is established by the relay after joining. A logged-in
+        # socket must still have a live session, even if it was elected host.
+        if peer.presence is None:
+            return False
+        if peer.admin_session is not None:
+            return self._admin is not None and self._admin.is_active(peer.admin_session)
+        return host_id is not None and peer.presence["pid"] == host_id
+
     def _publish_media(self, topic: str, room: _Room, *, new_peer: _Peer | None = None) -> None:
         peers = (new_peer,) if new_peer is not None else room.peers.values()
+        host_id = self.voice.host_id(topic)
         messages = {}
         is_douyu = room.media.video is not None and room.media.video.get("provider") == "douyu"
         for peer in peers:
             if peer.presence is None or MEDIA_CAPABILITY not in peer.capabilities:
                 continue
             show_video = not is_douyu or DOUYU_CAPABILITY in peer.capabilities
-            if show_video not in messages:
-                snapshot = room.media.snapshot(self.voice.host_id(topic))
+            can_control = self._can_control_room(peer, host_id)
+            key = (show_video, can_control)
+            if key not in messages:
+                snapshot = room.media.snapshot(host_id)
+                snapshot["can_control"] = can_control
+                snapshot["announcement"] = room.announcement
                 if not show_video:
                     # Prior clients route all live IDs to Bilibili.
                     snapshot["video"] = None
-                messages[show_video] = _encode(topic, "room_media_state", snapshot)
-            peer.send(messages[show_video])
+                messages[key] = _encode(topic, "room_media_state", snapshot)
+            peer.send(messages[key])
+
+    async def _set_announcement(self, topic: str, pid: str, peer: _Peer, payload: dict) -> str | None:
+        if not self._can_control_room(peer, self.voice.host_id(topic)):
+            return "host_only"
+        text = payload.get("text")
+        previous = payload.get("previous")
+        if (
+            not isinstance(text, str) or len(text) > MAX_ANNOUNCEMENT_LENGTH
+            or any(category(char) in {"Cc", "Cs"} and char not in "\n\r\t" for char in text)
+            or ("previous" in payload and not isinstance(previous, str))
+        ):
+            return "invalid_announcement"
+        text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        room = self._rooms[topic]
+        if room.fixed_write_lock is not None:
+            return await self._finish_fixed_room_write(self._update_fixed(
+                topic, room, pid, peer, announcement=text, previous=previous,
+            ))
+        return await self._apply_announcement(topic, room, text, previous)
+
+    async def _apply_announcement(self, topic: str, room: _Room, text: str, previous: str | None) -> str | None:
+        # Compare against the current value inside the fixed-room write lock.
+        if previous is not None and previous != room.announcement:
+            return "announcement_changed"
+        if text == room.announcement:
+            return None
+        if room.fixed_name is not None and self._chat_store is not None:
+            try:
+                await self._chat_store.set_announcement(room.chat_key, topic.removeprefix(TOPIC_PREFIX), text)
+            except (sqlite3.Error, ValueError, RuntimeError) as error:
+                LOGGER.error("Could not save fixed-room announcement (%s)", type(error).__name__)
+                return "announcement_storage_unavailable"
+        room.announcement = text
+        if not room.closing:
+            self._publish_media(topic, room)
+        return None
 
     async def _set_media(self, topic: str, pid: str, peer: _Peer, payload: dict) -> str | None:
-        if self.voice.host_id(topic) != pid:
+        if not self._can_control_room(peer, self.voice.host_id(topic)):
             return "host_only"
         kind = payload.get("kind")
         media = payload.get("media")
@@ -758,23 +813,26 @@ class RoomRelay:
             selected = RoomMedia.prepare(kind, media, self._song_files)
         except ValueError:
             return "invalid_media"
-        if kind == "video" and room.fixed_video_lock is not None:
-            return await self._finish_fixed_room_write(self._set_fixed_video(topic, room, pid, peer, selected))
+        if kind == "video" and room.fixed_write_lock is not None:
+            return await self._finish_fixed_room_write(self._update_fixed(topic, room, pid, peer, selected=selected))
         self._apply_media(topic, room, pid, peer, kind, selected)
         return None
 
-    async def _set_fixed_video(
-        self, topic: str, room: _Room, pid: str, peer: _Peer, selected: dict | None,
+    async def _update_fixed(
+        self, topic: str, room: _Room, pid: str, peer: _Peer, *,
+        selected: dict | None = None, announcement: str | None = None, previous: str | None = None,
     ) -> str | None:
-        async with room.fixed_video_lock:
+        async with room.fixed_write_lock:
             if room.closing or self._rooms.get(topic) is not room:
                 return "room_closed"
-            if room.peers.get(pid) is not peer or self.voice.host_id(topic) != pid or (
-                self._admin is not None and not self._admin.is_active(peer.admin_session)
-            ):
+            # Waiting for a previous fixed-room write can outlast the session.
+            if (room.peers.get(pid) is not peer or self.voice.is_kicked(topic, pid)
+                    or not self._can_control_room(peer, self.voice.host_id(topic))):
                 return "host_only"
-            previous = room.media.video
-            old_live = previous is not None and previous["type"] == "live"
+            if announcement is not None:
+                return await self._apply_announcement(topic, room, announcement, previous)
+            previous_video = room.media.video
+            old_live = previous_video is not None and previous_video["type"] == "live"
             new_live = selected is not None and selected["type"] == "live"
             if (old_live or new_live) and self._chat_store is not None:
                 name = peer.presence.get("n")
@@ -1119,8 +1177,9 @@ class RoomRelay:
             if isinstance(ref, str) and len(ref) <= 32:
                 peer.send(_reply(topic, ref, reason))
             return True
-        if event == "room_media" and MEDIA_CAPABILITY in peer.capabilities:
-            reason = await self._set_media(topic, pid, peer, payload)
+        if event in ("room_media", "room_announcement") and MEDIA_CAPABILITY in peer.capabilities:
+            update = self._set_announcement if event == "room_announcement" else self._set_media
+            reason = await update(topic, pid, peer, payload)
             if isinstance(ref, str) and len(ref) <= 32:
                 peer.send(_reply(topic, ref, reason))
             return True
@@ -1193,7 +1252,7 @@ class RoomRelay:
                     if reason is not None and isinstance(ref, str) and len(ref) <= 32:
                         peer.send(_reply(topic, ref, reason))
                     return True
-                if action == "vcd" and self.voice.host_id(topic) != pid:
+                if action == "vcd" and not self._can_control_room(peer, self.voice.host_id(topic)):
                     if isinstance(ref, str) and len(ref) <= 32:
                         peer.send(_reply(topic, ref, "host_only"))
                     return True
