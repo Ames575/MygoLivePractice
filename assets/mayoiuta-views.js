@@ -10,7 +10,7 @@ window.createMayoViews = function(T, cast, host) {
   for (const [id,name,down] of profiles) {
     const c = cast[id];
     members.set(id.toLowerCase(), {
-      name: name+'主观', bones:c.byName, down:T.MathUtils.degToRad(down),
+      group:c.group, name: name+'主观', bones:c.byName, down:T.MathUtils.degToRad(down),
       mask:c.skins.filter(mesh=>/^(face|eye|hair)/i.test(mesh.name))
     });
   }
@@ -72,12 +72,12 @@ window.createMayoViews = function(T, cast, host) {
   // At a cut, the animation sometimes jumps to a different take. Decay just
   // that discontinuity over seven frames without filtering the whole performance.
   const shift=new T.Vector3(), rotation=new T.Quaternion(), correction=new T.Quaternion();
-  function eyes(aspect,time) {
-    const key=current(), {bones,down}=members.get(key);
+  function eyes(aspect,time,cuts=liveCuts) {
+    const key=current(), {bones,down,group}=members.get(key);
     const dt=time-previousTime;
     const continuous=time!=null && previousTime!=null && dt>=0 && dt<.1 && host.stability!=='off';
     if (!continuous) cutTime=-Infinity;
-    const cut=continuous && liveCuts.some(t=>previousTime<t && t<=time);
+    const cut=continuous && cuts.some(t=>previousTime<t && t<=time);
     if (cut) {
       shift.copy(cam.position);
       rotation.copy(cam.quaternion);
@@ -91,7 +91,11 @@ window.createMayoViews = function(T, cast, host) {
     // when the singer bows almost vertically, without lagging behind the eyes.
     bones.Eye_Ctrl_Dmy.getWorldDirection(forward);
     const gain=host.stability==='off' ? 1 : host.stability==='high' ? .14 : .32;
-    const yaw=clamp(Math.atan2(forward.x,Math.max(.25,forward.z))*gain,-1.1,1.1)+host.yaw;
+    // Stabilize relative to the body so a full stage turn is still visible.
+    const heading=group.rotation.y;
+    const x=forward.x*Math.cos(heading)-forward.z*Math.sin(heading);
+    const z=forward.z*Math.cos(heading)+forward.x*Math.sin(heading);
+    const yaw=heading+clamp(Math.atan2(x,Math.max(.25,z))*gain,-1.1,1.1)+host.yaw;
     const pitch=clamp(-down+clamp(Math.asin(clamp(forward.y,-1,1))*gain,-.34,.34)+host.pitch,-1.33,1.18);
     target.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
     cam.lookAt(target.add(cam.position));

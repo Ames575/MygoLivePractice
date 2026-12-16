@@ -1830,7 +1830,7 @@ const fistPromptFrame=4615-60;
 const fistButton=r("tomoriFist");
 let fistCue=null;
 function updateFistCue(stage){
-  const frame=(stage?.time||0)*60;
+  const frame=window.practiceMusic?.performance==="mayoiuta"?(stage?.time||0)*60:0;
   if(frame<fistPromptFrame||frame>=4836||_photo.st){
     if(fistCue){fistButton.hidden=true;fistCue=null}
     return;
@@ -4894,8 +4894,8 @@ Ni(stage?.camera??G);
 <script defer src="./assets/mayoiuta-contact.js?v=stage-3"></script>
 <script defer src="./assets/mayoiuta-idle.js?v=3"></script>
 <script defer src="./assets/audience-avatars.js?v=3"></script>
-<script defer src="./assets/mayoiuta-views.js?v=2"></script>
-<script defer src="./assets/mayoiuta.js?v=stage-9" onerror="window.__stageLoadFailed?.()"></script>
+<script defer src="./assets/mayoiuta-views.js?v=3"></script>
+<script defer src="./assets/mayoiuta.js?v=stage-10" onerror="window.__stageLoadFailed?.()"></script>
 <script>
 (function(){
   const $ = id => document.getElementById(id);
@@ -5205,7 +5205,8 @@ Ni(stage?.camera??G);
 
   // 1. Load static manifest window.BGM_LIST (names only, zero audio bytes loaded!)
   addManifestTracks(window.BGM_LIST || []);
-  rebuildSelect();
+  const initialSong = new URLSearchParams(location.search).get("song");
+  rebuildSelect(tracks.find(t => t.performance === initialSong)?.key);
 
   // 2. If served over local HTTP server (e.g. python3 -m http.server), auto-discover ./music/*.mp3 filenames from directory index (HTML listing only, zero audio bytes!)
   if (/^https?:$/.test(location.protocol) && /^(localhost|127\.0\.0\.1|192\.168\.|10\.)/.test(location.hostname)) {
