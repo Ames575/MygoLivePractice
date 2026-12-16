@@ -502,7 +502,7 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
 .sheet .tabp[data-tab=help] .helpTopBtns .tutBtn { margin-bottom: 0; }
 </style>
 <link rel="stylesheet" href="./assets/wotagei.css?v=12">
-<link rel="stylesheet" href="./assets/mayoiuta.css?v=stage-6">
+<link rel="stylesheet" href="./assets/mayoiuta.css?v=stage-7">
 <link rel="stylesheet" href="./assets/action-slots.css?v=a7928748b876">
 <link rel="preload" as="script" href="./assets/wotagei-public-poses.js" fetchpriority="low">
 </head>
@@ -1825,41 +1825,81 @@ function attachSpatialShoulder(torso,chest,limb){
   limb.W.add(offset);
 }
 const poseBendAxis=new THREE.Vector3();
-// Give players one second to react before Tomori closes her fist.
-const fistPromptFrame=4615-60;
+// These are presentation seconds. The score's 38 ms offset only applies to notes.
+// Arm the receiving side slightly early so room clock skew cannot lose a tap.
+const fistWindows={
+  mayoiuta:[{id:0,show:4555/60,hide:4785/60,end:4836/60}],
+  tanebi:[
+    {id:1,show:16.74,send:17.79,meet:18.19,hide:22.29,end:23.59},
+    {id:2,show:283.24,send:284.85,meet:285.39,hide:292.60,end:294.34}
+  ]
+};
 const fistButton=r("tomoriFist");
 let fistCue=null;
 function updateFistCue(stage){
-  const frame=window.practiceMusic?.performance==="mayoiuta"?(stage?.time||0)*60:0;
-  if(frame<fistPromptFrame||frame>=4836||_photo.st){
-    if(fistCue){fistButton.hidden=true;fistCue=null}
+  const time=stage?.time||0;
+  const windows=fistWindows[window.practiceMusic?.performance];
+  const cue=!_photo.st&&windows?.find(c=>time>=c.show-.35&&time<c.end);
+  if(!cue){
+    if(fistCue){
+      fistButton.hidden=true;
+      fistButton.setAttribute("aria-pressed","false");
+      fistButton.classList.remove("contact");
+      fistCue=null;
+    }
     return;
   }
-  if(!fistCue||(fistCue.frame>=4785&&frame<4785)){
-    fistCue={starts:new WeakMap()};
+  if(fistCue?.cue!==cue||fistCue.time-time>.25||
+      (fistCue.time>=cue.hide&&time<cue.hide)||(fistCue.time>=cue.show&&time<cue.show)){
+    fistCue={cue,starts:new WeakMap()};
+    fistButton.textContent=cue.id?"🤜 对拳":"✊ 举拳";
     fistButton.setAttribute("aria-pressed","false");
   }
-  fistCue.frame=frame;
-  const hidden=frame>=4785;
+  fistCue.time=time;
+  const hidden=time<cue.show||time>=cue.hide;
   if(fistButton.hidden!==hidden)fistButton.hidden=hidden;
+  // Tomori fills the automatic close-up. A pulse confirms contact even
+  // when the player is outside the shot, without switching their camera.
+  const contact=!!cue.id&&time>=cue.meet&&time<cue.hide&&fistCue.starts.has(n);
+  fistButton.classList.toggle("contact",contact);
 }
-fistButton.textContent="✊ 举拳";
 fistButton.addEventListener("click",()=>{
   if(!fistCue||fistButton.hidden||fistCue.starts.has(n))return;
   fistCue.starts.set(n,_());
   fistButton.setAttribute("aria-pressed","true");
-  window.__emitAct?.("fist");
+  const id=fistCue.cue.id;
+  if(id)window.__emitAct?.("fistbump",{cue:id});
+  else window.__emitAct?.("fist");
 });
+const bumpAim=new THREE.Vector3();
 function followTomori(t,state,rig,arm){
-  const start=fistCue.starts.get(state);
-  if(start===undefined)return false;
-  const frame=fistCue.frame,down=nt(4691,4812,frame);
-  const weight=nt(0,.16,t-start)*(1-nt(4785,4836,frame));
+  const {cue,time,starts}=fistCue;
+  const start=starts.get(state);
+  if(start===undefined||time<cue.show)return false;
+  const weight=nt(0,.16,t-start)*(1-nt(cue.hide,cue.end,time));
   if(weight<=0)return false;
   const {S,E,W,pt,idle}=arm;
-  pt.set(S.x+.06,S.y+.66-.32*down,S.z-.13-.20*down);
+  if(cue.id){
+    // Close by the chest on an early tap. Reach toward the singer on
+    // her downbeat, independent of camera choice and player seating.
+    const reach=nt(cue.send,cue.meet,time);
+    window.mayo.cast.Tomori.byName.RHand.getWorldPosition(bumpAim);
+    rig.torso.parent?.worldToLocal(bumpAim);
+    bumpAim.sub(S);
+    const yaw=Math.max(-.85,Math.min(.85,Math.atan2(bumpAim.x,Math.max(.1,-bumpAim.z))));
+    const lift=cue.id===1?.15:.19;
+    const length=Math.sqrt(.65*.65-lift*lift);
+    bumpAim.set(S.x+Math.sin(yaw)*length,S.y+lift,S.z-Math.cos(yaw)*length);
+    pt.set(S.x-.085,S.y-.085,S.z-.28).lerp(bumpAim,reach);
+    pt.y+=.036*Math.sin(Math.PI*reach);
+    Jn.set(.55,-1,.05);
+  }else{
+    const down=nt(4691/60,4812/60,time);
+    pt.set(S.x+.06,S.y+.66-.32*down,S.z-.13-.20*down);
+    Jn.set(.88,-.28,.20);
+  }
   idle.copy(W).lerp(pt,weight);
-  Kn(S,idle,.35,.34,Jn.set(.88,-.28,.20),E,W);
+  Kn(S,idle,.35,.34,Jn,E,W);
   vt(arm.upper,S,E);vt(arm.fore,E,W);
   arm.gripG.name="Tomori fist";
   arm.gripG.position.copy(W);
@@ -2644,8 +2684,9 @@ function _syncPeersFromPres(){
 
 function _applyPeerAct(peer,act,t){
   const s=peer.S,k=act.k;
-  if(k==="fist"){
-    if(fistCue&&!fistCue.starts.has(s))fistCue.starts.set(s,t);
+  if(k==="fist"||k==="fistbump"){
+    const id=k==="fist"?0:act.cue;
+    if(fistCue&&fistCue.cue.id===id&&!fistCue.starts.has(s))fistCue.starts.set(s,t);
   }else if(k==="j0"){
     if(!s.wLift){s.power=+act.p||1;s.vy=Qn*s.power;s.ground=!1;s.launchT=t;s.simT=act.d==null?null:+act.d;s.live=act.d==null;s.relT=null}
   }else if(k==="j1"){

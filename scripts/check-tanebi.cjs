@@ -148,6 +148,27 @@ function frame(){
     await p.waitForFunction(()=>!bgmAudio.seeking&&mayo.time>110&&mayo.time<140&&Math.abs(mayo.time-bgmAudio.currentTime)<.05);
     console.log('pointer seek',await p.evaluate(()=>mayo.time));
     // Demo seconds from the revised score + 38 ms, sampled inside each passage.
+    const fist=p.locator('#tomoriFist');
+    for(const [before,ready,meet,release,end] of [[16.3,17,18.6,22.6,24],[282.9,283.6,286,293,295]]){
+      await seek(before);assert(!await fist.isVisible());
+      await seek(ready);await menu(false);
+      assert.match(await fist.textContent(),/对拳/);
+      assert.equal(await fist.getAttribute('aria-pressed'),'false');
+      await fist.click();
+      await p.waitForFunction(()=>{
+        const arm=__playerRig.limbs[1];
+        return arm.gripG.visible&&!__playerRig.pens[1].visible&&Math.abs(arm.W.z-arm.S.z+.28)<.01;
+      });
+      await seek(meet);
+      assert(await p.evaluate(()=>{
+        const arm=__playerRig.limbs[1];
+        return arm.W.z-arm.S.z<-.48&&tomoriFist.classList.contains('contact');
+      }));
+      await seek(release);assert(!await fist.isVisible());
+      await seek(end);assert(await p.evaluate(()=>__playerRig.pens[1].visible));
+      await seek(ready);assert.equal(await fist.getAttribute('aria-pressed'),'false');
+    }
+    console.log('Two fist bumps, equipment and rewind passed');
     const pre=await poseShot(68.5,'03-bar55');
     await seek(77.1);
     assert(!await p.isVisible('#tomoriFist'),'Mayoiuta cue leaked into Tanebi');
