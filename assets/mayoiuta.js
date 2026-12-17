@@ -40,11 +40,14 @@ try{
    texture.needsUpdate=true;
    return texture;
  }
+ // iPad may request the desktop site and report a Macintosh user agent.
+ const mobileDevice=navigator.userAgentData?.mobile ||
+   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints>0);
  function stageTextures(urls){
    const fallback=new T.TextureLoader();
    // Keep decoded pixels reclaimable on memory-constrained devices.
-   if(!window.createImageBitmap||navigator.deviceMemory<=4||
-       /Android|iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.maxTouchPoints>1)return fallback;
+   if(mobileDevice||!window.createImageBitmap||navigator.deviceMemory<=4||navigator.maxTouchPoints>1)return fallback;
    const decoding=new Map(urls.map(url=>[url,decodeTexture(url).catch(()=>null)]));
    return {load(url,ready,progress,failed){
      decoding.get(url).then(texture=>{
@@ -55,21 +58,29 @@ try{
  }
  async function loadStage(){
    const stage=track.stage;
-   if(!stage||typeof DecompressionStream!=='function')return loadConcert('mayoiuta',track);
+   const mobile=mobileDevice && stage?.mobile;
+   const layout=mobile || stage;
+   const streaming=typeof DecompressionStream==='function';
+   if(!stage||(!streaming&&!mobile))return loadConcert('mayoiuta',track);
    const preload=document.createElement('link');
-   preload.rel='preload';preload.as='script';preload.href=stage.script;
+   preload.rel='preload';preload.as='script';preload.href=layout.script;
    document.head.appendChild(preload);
    const inflating=stage.motion.map(async url=>{
      const response=await fetch(url);
      if(!response.ok)throw new Error('Missing motion');
+     // The mobile script can also inflate the original bytes with its bundled
+     // decoder. Older browsers never have to load full-size images for this.
+     if(mobile&&(!streaming||!response.body?.pipeThrough))return response.arrayBuffer();
      const bytes=response.body.pipeThrough(new DecompressionStream('deflate'));
      return new Uint8Array(await new Response(bytes).arrayBuffer());
    });
-   const loader=stageTextures(stage.textures);
+   const loader=stageTextures(layout.textures);
    try{
      window.mayoDecoded={loader,motion:await Promise.all(inflating)};
-     await loadConcert('mayoiuta',track,stage.script);
+     await loadConcert('mayoiuta',track,layout.script);
    }catch(error){
+     // A failed mobile request must not trigger a second, full-size decode.
+     if(mobile)throw error;
      console.warn('Loading the self-contained stage instead',error);
      await loadConcert('mayoiuta',track);
    }finally{

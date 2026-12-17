@@ -34,7 +34,11 @@ python3 -B scripts/import-mayoiuta.py "$SOURCE" "$LOGO" "$VENDOR" --timeline "$T
 
 将生成的 `mayoiuta.local.js` 和 `迷星叫.mp3` 一起安装到代码发布目录以外的只读版本目录。给服务进程配置 `MYGO_MAYOIUTA_DIR` 指向该目录，在发布时重启。服务启动时校验两份文件，将曲目加入播放器和房间白名单。歌单随请求重新获取，资源按内容哈希缓存。升级代码保留该设置，更新素材时切换到新目录，回退时可指回上一版。
 
-服务启动时会把支持的《迷星叫》演出包拆为脚本、原尺寸 WebP 贴图和压缩动作数据。每个文件按内容单独缓存，更新音频时仍可复用未变的贴图和动作。当前版本每个进程在临时目录使用约 54 MB，正常退出后清理。旧客户端、未识别的包、临时目录不可写或浏览器不支持流式解压时仍可使用原包。
+服务启动时会把支持的《迷星叫》演出包拆为脚本、WebP 贴图和压缩动作数据。服务端用 Pillow 预先生成最长边 1024 像素的移动版，包含角色、道具和舞台标志。iOS 和 Android 会自动选择轻量版，桌面端继续使用原尺寸。两版共用动作和无需缩小的贴图。手机浏览器缺少流式解压时使用演出包自带的解码器。原始整包仍供旧客户端使用。
+
+每个进程的临时目录在当前素材下约占 69 MB，正常退出后清理。若已发布分片丢失或文件长度异常，下一次请求该分片时会从只读原包在后台重建，多个请求共享一次重建。重建期间需为另一份临时目录预留空间。只有清单和文件长度都与启动时一致才补齐缺失文件。原包不可用或版本不符时，缺片请求返回不可缓存的 503，已有分片仍可用。未列入清单的文件返回不可缓存的 404。
+
+舞台首帧就绪前、加载失败或 WebGL 上下文丢失时，背景视频会在可用区域居中、正向显示。首帧恢复后，同一播放器跟随舞台相机。
 
 《焚音打》复用《迷星叫》的模型和舞台。在装有 Node.js 的构建机上，指定受信的演出工程目录和独立输出目录，运行 `python3 -B scripts/import-tanebi.py "$TANEBI_SOURCE" "$TANEBI_OUTPUT"`。导入器校验演奏页、谱面和 7th 音频时钟。将生成的 `tanebi.local.js` 和 `焚音打.mp3` 一起装到独立只读目录，保留原有配置，新增 `MYGO_TANEBI_DIR` 指向新目录。浏览器会取得演奏用的五轨事件和弦品数据。无需发布工程目录或核对视频。
 
@@ -43,6 +47,8 @@ python3 -B scripts/import-mayoiuta.py "$SOURCE" "$LOGO" "$VENDOR" --timeline "$T
 ```sh
 MYGO_MAYOIUTA_DIR="$OUTPUT" MYGO_TANEBI_DIR="$TANEBI_OUTPUT" python3 -B -m server.app --host 127.0.0.1 --port 18768
 ```
+
+在能加载 Playwright 的环境，可设置 `SIM_URL=http://127.0.0.1:18768/` 后分别运行 `node scripts/check-stage-cache.cjs`、`node scripts/check-mobile-stage.cjs` 和 `node scripts/check-video-fallback.cjs`，检查桌面缓存、移动端贴图与视频回退。用 `python3 -m unittest tests.test_stage_recovery` 模拟临时目录被清理。测试只操作独立临时副本。
 
 装好两首歌后，可在能加载 Playwright 的环境执行 `SIM_URL=http://127.0.0.1:18768/ node scripts/check-tanebi.cjs` 和 `node scripts/check-tanebi-rooms.cjs http://127.0.0.1:18768/`，检查单机和双客户端播放。
 
