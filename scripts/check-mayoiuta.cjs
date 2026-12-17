@@ -195,7 +195,7 @@ async function inspect(){
   const eyes=['Tomori','Anon','Soyo','Raana','Taki'];
   const poses=()=>p.evaluate(()=>Object.values(mayo.cast).map(c=>c.byName.Head.quaternion.toArray()));
   const heldPose=await poses();
-  for(const key of ['tpp','fpp','side','stage','oshi','wide',...eyes.map(id=>id.toLowerCase()),'auto']){
+  for(const key of ['tpp','fpp','side','stage','oshi','wide',...eyes.map(id=>id.toLowerCase()),'free','auto']){
    await p.click('#cam');await step();
    assert.equal(await p.evaluate(()=>mayo.view),key);
    assert.equal(await p.inputValue('#viewSelect'),key);

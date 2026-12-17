@@ -158,6 +158,34 @@ function peerFistRaised(expected) {
   });
   return raised===expected;
 }
+async function checkCleanViews(p,q) {
+  const tag=q.locator('#names .nameTag').first();
+  await tag.waitFor();
+  const from=await q.evaluate(()=>mayo.camera.position.z);
+  await q.keyboard.down('w');
+  try {
+    await q.waitForFunction(z=>mayo.camera.position.z<z-.15,from);
+    assert.equal(await q.evaluate(()=>__playerRig.limbs[0].F.y),.05);
+  } finally {await q.keyboard.up('w')}
+  await q.click('#lookReset');
+  await q.keyboard.press('h');
+  await tag.waitFor();
+  assert(await tag.textContent());
+  for(const selector of ['#bar','#pad','#chatBox','#names .chatBub','#fsBtn','#lookReset']) {
+    assert.equal(await q.isVisible(selector),false,selector);
+  }
+  await q.screenshot({path:path.join(out,'names-only.png')});
+  await q.keyboard.press('h');
+  assert.equal(await tag.isVisible(),false);
+  assert.equal(await q.isVisible('#bar'),false);
+  await q.screenshot({path:path.join(out,'no-hud.png')});
+  await q.keyboard.press('h');
+  await tag.waitFor();
+  for (const selector of ['#bar','#pad','#chatBox']) assert(await q.isVisible(selector),selector);
+  assert(await p.isVisible('#bar'));
+  assert.equal(await p.evaluate(()=>mayo.view),'tpp');
+  console.log('Free movement and all three local HUD states passed');
+}
 async function independentViews(p,q) {
   // Both clients are paused at the same frame. Switching views must not seek or resume.
   const position=await p.evaluate(()=>RoomMedia.state.song.position);
@@ -173,9 +201,10 @@ async function independentViews(p,q) {
   await q.click('#liveMode');
   await p.click('#cam');
   await Promise.all([check(p,'tpp'),check(q,'auto')]);
-  for(const key of ['tpp','fpp','side','stage','oshi','wide','tomori','anon','soyo','raana','taki','auto']){
+  for(const key of ['tpp','fpp','side','stage','oshi','wide','tomori','anon','soyo','raana','taki','free','auto']){
     await q.keyboard.press('c');
     await Promise.all([check(p,'tpp'),check(q,key)]);
+    if(key==='free')await checkCleanViews(p,q);
   }
   await p.click('#liveMode');
   await Promise.all([check(p,'auto'),check(q,'auto')]);

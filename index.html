@@ -164,6 +164,18 @@
 }
 #myBub .chatBub { bottom: 12px; }
 
+/* Both clean views reclaim the chat area. Only peer names can remain. */
+body.hud2.hud-names #names { display: block; }
+body.hud2 #names .chatBub,
+body.hud2 #topR .b:not(#hudBtn),
+body.hud2 #toast,
+body.hud2 #bgmCd { display: none; }
+/* Leave the same top-right hit target available for touch and keyboard. */
+body.hud2 #topR #hudBtn:not(:focus-visible) { opacity: 0; }
+@media (hover: hover) and (pointer: fine) {
+  body.hud2 #topR #hudBtn:hover { opacity: 1; }
+}
+
 @media (min-width: 900px) {
   html.chat-open body:not(.hud2) :is(#view, #biliStage, #names, #pkBlurFx, #pad, #bar) {
     right: var(--chat-column-width);
@@ -209,6 +221,19 @@
 #douyuWatch[hidden] { display: none; }
 #roomVideoSeekRow output { font-variant-numeric: tabular-nums; }
 #vidBtn[hidden] { display: none; }
+/* Let video players keep their own click targets when showing a background. */
+#biliStage:not(.on) ~ #view.free-camera { pointer-events:auto; cursor:grab; }
+#view.free-camera:active { cursor:grabbing; }
+body:has(> #biliStage.on ~ #view.free-camera) { touch-action:none; }
+#stageRetry:not([hidden]) { z-index:2; }
+/* Until a WebGL frame supplies the camera, let the flat video replace
+   the canvas, including its opaque loading background and spinner. */
+#biliStage.on:not(.projected) ~ #view { visibility:hidden; }
+#biliStage.on:not(.projected) ~ #stageRetry:not([hidden]) {
+  top:var(--controls-bottom,56px);
+  transform:translateX(-50%);
+}
+body.hud2 #biliStage.on:not(.projected) ~ #stageRetry { display:none; }
 #biliScreen { overflow: hidden; }
 #biliScreen[inert] { pointer-events: none; }
 /* Douyu's compact desktop layout can place the live video under a 60px bar.
@@ -916,12 +941,13 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
       <li><b>视角</b> TPP 背后 / FPP 主观 / 侧面 / 舞台侧 / 推的视角 / 全景</li>
       <li><b>推的视角</b> 从舞台上推的视线看自己，切换推时视角同步切换</li>
       <li><b>成员主观</b> 演出中按 C 轮换机位，或点「视角」右侧箭头选人。点「演出」恢复自动运镜。</li>
+      <li><b>自由视角</b> 拖动旋转，右键拖动平移，滚轮推拉。WASD 移动，Q 降低，E 升高。手机双指平移或捏合。</li>
       <li><b>重置视角</b> 将滑动、陀螺仪或右摇杆偏转的镜头回正</li>
       <li><b>带视角链接</b> 切换视角时 URL 会附带 ?view=wide 等参数</li>
       <li><b>自动切镜</b> 按设定 BPM 拍数自动轮换机位</li>
       <li><b>陀螺仪</b> 倾斜手机转动视角（以开启瞬间为基准）</li>
       <li><b>站位</b> 指定栏杆前的左右方向与偏移距离（1~10）</li>
-      <li><b>界面（H）</b> 隐藏按钮，方便干净录屏</li>
+      <li><b>界面（H）</b> 在完整界面、仅显示玩家名字和全部隐藏之间循环切换。触屏可继续点右上角原位置。</li>
       <li><b>歌曲 BPM</b> 舞台灯光与观众动作随 BPM 同步</li>
     </ul></details>
 
@@ -944,7 +970,7 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
       <li><b>G</b> 指推/挥手　<b>N / P</b> 左·右持物（空手/应援棒/UO）</li>
       <li><b>O</b> 切换推　<b>X</b> 扶/松栏杆　<b>Y</b> 甩头　<b>K</b> 搭肩摇　<b>L</b> 架起</li>
       <li><b>T</b> UO转圈　<b>I</b> UO熄灭/重敲　<b>M</b> 扇形挥棒　<b>Z</b> 下压手臂</li>
-      <li><b>C</b> 切换视角　<b>H</b> 隐藏/显示界面</li>
+      <li><b>C</b> 切换视角　<b>H</b> 界面 / 仅名字 / 隐藏</li>
       <li><b>9</b> 右手高举 / 收起孔雀棒（连续开满 5 秒触发强制退场）</li>
       <li><b>0 + -</b> 掏出手机（再按拍照 / Esc 收起）</li>
     </ul></details>
@@ -1116,6 +1142,7 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
 
 <script src="./assets/three.min.js"></script>
 <script src="./assets/mayoiuta-crowd.js?v=2"></script>
+<script src="./assets/free-camera.js?v=1"></script>
 <script src="./assets/room-voice.js?v=zh-only-1"></script>
 <script>
 /* One probe so the UI can tell "no relay here" (static Pages) from a real
@@ -2198,7 +2225,7 @@ const sceneActions = [
   { id: 'reset-view', category: 'view', zh: '重置视角', press: Ea },
   { id: 'fullscreen', category: 'view', zh: '切换全屏', press: () => callAction('fsBtn'),
     closeOnPress: true },
-  { id: 'hud', category: 'view', zh: '显示／隐藏界面', targetId: 'hudBtn',
+  { id: 'hud', category: 'view', zh: '切换界面显示', targetId: 'hudBtn',
     keys: ['KeyH'], press: mn, keepVisible: true, closeOnPress: true },
   { id: 'photo', category: 'view', zh: '拍照', targetId: 'cPhoto',
     press: _photoBtnClick, closeOnPress: true },
@@ -2383,6 +2410,10 @@ addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey ||
       isActionTyping(event.target) || document.querySelector('dialog[open]')) return;
   if (_photoOnKey(event)) return;
+  if (freeCamera.keyDown(event)) {
+    event.preventDefault();
+    return;
+  }
   let action = sceneActions.find(item => actionKeys(item.id).includes(event.code));
   if (!action) {
     for (const [id, code] of keyOverrides) {
@@ -2412,7 +2443,10 @@ addEventListener('blur', () => {
 });
 refreshActionKeyBadges();
 
-const Bt=[{k:"tpp",n:__T("TPP 背後"),t:"tpp"},{k:"fpp",n:__T("FPP 主観"),t:"fpp"},{k:"side",n:__T("横"),p:x(-2.7,1.55,-.75),l:x(0,1.35,.55),f:.35,sy:.5},{k:"stage",n:__T("ステージ側"),p:x(.3,2.35,-2.3),l:x(0,1.45,.6),f:.3},{k:"oshi",n:__T("推しメン"),t:"oshi"},{k:"wide",n:__T("引き"),p:x(0,3.4,9.2),l:x(0,2,-3),f:0}];let He=0,ua=!1,_e=0,pn=8,ha=!1,re=!1;const ut=x(0,2.3,Ft+2.5),ce=x(0,1.8,-2.5),di=x(0,at+1.5,-3.2);function pa(){return G.aspect<1?70:52}function mi(){const t=G.aspect;return t>=1?2*Math.atan(Math.tan(Math.PI/3)/t)*180/Math.PI:120}const le=x(0,1,0),ze=x(0,0,-1),da=x(0,1,0);function gi(t,e){if(ha&&(re=!0),He=t,W.yaw=W.pitch=0,r("camName").textContent=__T(Bt[t].n),e)return;E("view",Bt[t].k);const a=new URL(location.href);t?a.searchParams.set("view",Bt[t].k):a.searchParams.delete("view");try{history.replaceState(null,"",a.pathname+a.search+a.hash)}catch{}}
+const freeCamera=createFreeCamera(THREE, r('view'), isActionTyping, () =>
+  Bt[He]===freeCamera.view && !window.mayo?.ownCamera && !_photo.st && !window.mygoWotagei?.circleCameraOn?.()
+);
+const Bt=[{k:"tpp",n:__T("TPP 背後"),t:"tpp"},{k:"fpp",n:__T("FPP 主観"),t:"fpp"},{k:"side",n:__T("横"),p:x(-2.7,1.55,-.75),l:x(0,1.35,.55),f:.35,sy:.5},{k:"stage",n:__T("ステージ側"),p:x(.3,2.35,-2.3),l:x(0,1.45,.6),f:.3},{k:"oshi",n:__T("推しメン"),t:"oshi"},{k:"wide",n:__T("引き"),p:x(0,3.4,9.2),l:x(0,2,-3),f:0},freeCamera.view];let He=0,ua=!1,_e=0,pn=8,ha=!1,re=!1;const ut=x(0,2.3,Ft+2.5),ce=x(0,1.8,-2.5),di=x(0,at+1.5,-3.2);function pa(){return G.aspect<1?70:52}function mi(){const t=G.aspect;return t>=1?2*Math.atan(Math.tan(Math.PI/3)/t)*180/Math.PI:120}const le=x(0,1,0),ze=x(0,0,-1),da=x(0,1,0);function gi(t,e){if(ha&&(re=!0),He=t,W.yaw=W.pitch=0,r("camName").textContent=__T(Bt[t].n),e)return;E("view",Bt[t].k);const a=new URL(location.href);t?a.searchParams.set("view",Bt[t].k):a.searchParams.delete("view");try{history.replaceState(null,"",a.pathname+a.search+a.hash)}catch{}}
 window.practiceViews={
   options:Bt,
   get key(){return Bt[He].k},
@@ -2431,9 +2465,21 @@ function Ne(t){
     return;
   }
   if(t!==true&&window.mayo?.views.next())return;
-  gi((He+1)%Bt.length,t===true);
+  // Only manual cycling may enter the free camera.
+  gi((He+1)%(t===true ? Bt.length-1 : Bt.length),t===true);
   if(window.mayo)r("viewSelect").value=Bt[He].k;
-}{const t=new URLSearchParams(location.search).get("view"),e=Bt.findIndex(a=>a.k===t);e>0&&(He=e,re=!0,r("camName").textContent=__T(Bt[e].n))}const ma=()=>Math.floor((_()-Vt)/Nt()/pn);r("autoCam").addEventListener("change",t=>{ua=t.target.checked,_e=ma()}),r("autoN").addEventListener("change",t=>{pn=+t.target.value,_e=ma()}),r("camCut").addEventListener("change",t=>{ha=t.target.value==="1"}),r("bamiDir").addEventListener("change",hn),r("bamiN").addEventListener("input",hn),r("cam").addEventListener("click",Ne);const m={on:!1,yaw:0,pitch:0,tYaw:0,tPitch:0,cYaw:0,cPitch:0,oYaw:0,oPitch:0,mul:1,baseB:null,baseG:null},ga=.09,Oe=Math.PI/10,ya=3,yi=.35/.09;function ba(t){if(!m.on)return;const e=t.beta,a=t.gamma;if(e==null||a==null)return;if(m.baseB==null){m.baseB=e,m.baseG=a;return}const i=(e-m.baseB)*Math.PI/180*ga,o=(a-m.baseG)*Math.PI/180*ga;m.tPitch=Math.max(-Oe,Math.min(Oe,i)),m.tYaw=Math.max(-Oe,Math.min(Oe,o)),m.oPitch=i-m.tPitch,m.oYaw=o-m.tYaw}async function bi(t){if(t){try{if(typeof DeviceOrientationEvent<"u"&&typeof DeviceOrientationEvent.requestPermission=="function"&&await DeviceOrientationEvent.requestPermission()!=="granted"){r("gyro").checked=!1;return}}catch{r("gyro").checked=!1;return}m.on=!0,m.baseB=null,m.baseG=null,m.yaw=0,m.pitch=0,M("gyro"),addEventListener("deviceorientation",ba,!0)}else m.on=!1,m.yaw=0,m.pitch=0,m.cYaw=0,m.cPitch=0,m.oYaw=0,m.oPitch=0,m.mul=1,removeEventListener("deviceorientation",ba,!0)}r("gyro").addEventListener("change",t=>{bi(t.target.checked),E("gyro",t.target.checked?"on":"off")});function Ea(){M("look_reset"),m.cYaw=m.cPitch=m.yaw=m.pitch=m.tYaw=m.tPitch=m.oYaw=m.oPitch=0,m.baseB=m.baseG=null,W.yaw=W.pitch=0}r("lookReset").addEventListener("click",Ea);let xa=!1,dn=0;function mn(){M("hud_hide"),dn=(dn+1)%2,document.body.classList.toggle("hud2",!!dn),r("panel").classList.remove("open"),r("roomPanel").classList.remove("open")}r("hudBtn").addEventListener("click",mn),r("setBtn").addEventListener("click",()=>{const t=r("panel").classList.toggle("open");r("setBtn").setAttribute("aria-expanded",t),r("roomPanel").classList.remove("open")}),(function(){
+}{const t=new URLSearchParams(location.search).get("view"),e=Bt.findIndex(a=>a.k===t);e>0&&(He=e,re=!0,r("camName").textContent=__T(Bt[e].n))}const ma=()=>Math.floor((_()-Vt)/Nt()/pn);r("autoCam").addEventListener("change",t=>{ua=t.target.checked,_e=ma()}),r("autoN").addEventListener("change",t=>{pn=+t.target.value,_e=ma()}),r("camCut").addEventListener("change",t=>{ha=t.target.value==="1"}),r("bamiDir").addEventListener("change",hn),r("bamiN").addEventListener("input",hn),r("cam").addEventListener("click",Ne);const m={on:!1,yaw:0,pitch:0,tYaw:0,tPitch:0,cYaw:0,cPitch:0,oYaw:0,oPitch:0,mul:1,baseB:null,baseG:null},ga=.09,Oe=Math.PI/10,ya=3,yi=.35/.09;function ba(t){if(!m.on)return;const e=t.beta,a=t.gamma;if(e==null||a==null)return;if(m.baseB==null){m.baseB=e,m.baseG=a;return}const i=(e-m.baseB)*Math.PI/180*ga,o=(a-m.baseG)*Math.PI/180*ga;m.tPitch=Math.max(-Oe,Math.min(Oe,i)),m.tYaw=Math.max(-Oe,Math.min(Oe,o)),m.oPitch=i-m.tPitch,m.oYaw=o-m.tYaw}async function bi(t){if(t){try{if(typeof DeviceOrientationEvent<"u"&&typeof DeviceOrientationEvent.requestPermission=="function"&&await DeviceOrientationEvent.requestPermission()!=="granted"){r("gyro").checked=!1;return}}catch{r("gyro").checked=!1;return}m.on=!0,m.baseB=null,m.baseG=null,m.yaw=0,m.pitch=0,M("gyro"),addEventListener("deviceorientation",ba,!0)}else m.on=!1,m.yaw=0,m.pitch=0,m.cYaw=0,m.cPitch=0,m.oYaw=0,m.oPitch=0,m.mul=1,removeEventListener("deviceorientation",ba,!0)}r("gyro").addEventListener("change",t=>{bi(t.target.checked),E("gyro",t.target.checked?"on":"off")});function Ea(){if(freeCamera.active)freeCamera.reset();M("look_reset"),m.cYaw=m.cPitch=m.yaw=m.pitch=m.tYaw=m.tPitch=m.oYaw=m.oPitch=0,m.baseB=m.baseG=null,W.yaw=W.pitch=0}r("lookReset").addEventListener("click",Ea);let xa=!1;
+let hudMode=0;
+function mn(){
+  M("hud_hide");
+  hudMode=(hudMode+1)%3;
+  document.body.classList.toggle("hud2",hudMode!==0);
+  document.body.classList.toggle("hud-names",hudMode===1);
+  queueViewportResize();
+  r("panel").classList.remove("open");
+  r("roomPanel").classList.remove("open");
+}
+r("hudBtn").addEventListener("click",mn),r("setBtn").addEventListener("click",()=>{const t=r("panel").classList.toggle("open");r("setBtn").setAttribute("aria-expanded",t),r("roomPanel").classList.remove("open")}),(function(){
   const sel=r("uoTypeSel"),rng=r("uoMaxFloor"),clr=r("uoClearFloor"),pkR=r("pkBri"),pkV=r("pkBriV");
   try{
     const sv=JSON.parse(localStorage.getItem(_UO_CFG_K)||"null");
@@ -2469,14 +2515,19 @@ function Ne(t){
   clr&&clr.addEventListener("click",()=>{_clearFloorUos();tt(__T("床のUOを片付けました"))});
   _updUoUi();_updFloorUi();
 })();let _fppStab="med";(function(){const K="masai.fppStab.v1",el=r("fppStab");try{const v=localStorage.getItem(K);if(v==="high"||v==="med"||v==="off")_fppStab=v}catch{}if(el){el.value=_fppStab;el.addEventListener("change",()=>{const v=el.value;if(v==="high"||v==="med"||v==="off"){_fppStab=v;try{localStorage.setItem(K,v)}catch{}}})}})();r("bpm").addEventListener("input",t=>{const e=_(),a=(e-Vt)/Nt();bt=+t.target.value,Vt=e-a*Nt(),r("bpmV").textContent=bt,T&&!u.applying&&(za(),bn())}),r("power").addEventListener("input",t=>{n.power=t.target.value/100,r("powerV").textContent=t.target.value+"%"}),(function(){const t="masai.panel.tab",e=[...document.querySelectorAll("#panel .tab")],a=[...document.querySelectorAll("#panel .tabp")];function i(c){e.some(s=>s.dataset.tab===c)||(c=e[0].dataset.tab),e.forEach(s=>{const f=s.dataset.tab===c;s.classList.toggle("on",f),s.setAttribute("aria-selected",f)}),a.forEach(s=>s.classList.toggle("on",s.dataset.tab===c));try{localStorage.setItem(t,c)}catch{}}e.forEach(c=>c.addEventListener("click",()=>i(c.dataset.tab)));let o="";try{o=localStorage.getItem(t)||""}catch{}i(o)})(),(function(){const t="masai.prefs.v1",e=["autoCam","autoN","camCut","bamiDir","bamiN","bpm","power"],a=c=>c.type==="checkbox"?c.checked:c.value;let i=null;try{i=JSON.parse(localStorage.getItem(t))}catch{}i&&typeof i=="object"&&e.forEach(c=>{if(!(c in i))return;const s=r(c);if(s.type==="checkbox")s.checked=!!i[c];else{if(s.tagName==="SELECT"&&![...s.options].some(f=>f.value===String(i[c])))return;s.value=i[c]}s.dispatchEvent(new Event("input")),s.dispatchEvent(new Event("change"))});const o=()=>{if(T)return;const c={};e.forEach(s=>{c[s]=a(r(s))});try{localStorage.setItem(t,JSON.stringify(c))}catch{}};e.forEach(c=>r(c).addEventListener("change",o)),e.forEach(c=>r(c).addEventListener("change",()=>E(c,String(a(r(c))))))})();const Ma="masai.config.mygo.v2";let b=Sn(),Q=b.members.slice(),ka=0,va=0,Pe=null;const Ta=(t,e)=>JSON.stringify(t)===JSON.stringify(e);function tt(t,e,a){const i=r("toast");if(i.textContent=t,e){const o=document.createElement("button");o.type="button",o.textContent=e,o.addEventListener("click",()=>{i.classList.remove("show"),a()}),i.appendChild(o)}i.classList.add("show"),clearTimeout(va),va=setTimeout(()=>i.classList.remove("show"),e?7e3:2600)}function Sa(){T||(clearTimeout(ka),ka=setTimeout(()=>{try{localStorage.setItem(Ma,JSON.stringify(b))}catch{}},250))}function fe(){r("shareOut").hidden=!0}function Zt(){const t=b.members.length,e=Bn(t);for(gt.length=0,b.members.forEach(a=>gt.push(parseInt(a.color.slice(1),16)));U.length>t;){const a=U.pop();P.remove(a.g),a.col.dispose(),a.hMat.dispose(),a.gtObj.mat.dispose(),a.baObj.mat.dispose()}for(;U.length<t;){const a=Za();P.add(a.g),U.push(a)}U.forEach((a,i)=>{a.i=i,a.bx=e[i].x,a.bz=e[i].z,a.col.color.setHex(gt[i]),a.col.emissive.setHex(gt[i]),_cfgBandMember(a,b.members[i],i,t),a.fresh&&(a.fresh=!1,a.cx=a.bx,a.cz=a.bz)}),_t.forEach((a,i)=>{kt.setHex(gt[Math.floor(a.fav*t)]),Jt.setColorAt(i,kt)}),Jt.instanceColor.needsUpdate=!0,cn(b.oshi),T&&!u.applying&&bn()}const wi=[[""],[__T("前"),__T("後")],[__T("前"),__T("中"),__T("後")]],Ei=t=>{const e=parseInt(t.slice(1),16);return(e>>16)*.299+(e>>8&255)*.587+(e&255)*.114>150?"#16121f":"#fff"};function La(t,e){t.style.background=e.color,t.style.color=Ei(e.color)}function ue(){const t=b.members.length,e=Bn(t),a=wi[t<=4?0:t<=10?1:2],i=r("memList"),o=r("memMap");Lt=-1,r("memNV").textContent=t,r("memDec").disabled=t<=1,r("memInc").disabled=t>=Ln,r("grpName").value!==b.group&&(r("grpName").value=b.group),i.textContent="",o.textContent="",b.members.forEach((c,s)=>{const f=document.createElement("li");f.dataset.i=s;const h=document.createElement("span");h.className="no",h.textContent=s+1;const d=document.createElement("input");d.type="color",d.value=c.color,d.setAttribute("aria-label",s+1+__T("番の色"));const k=document.createElement("input");k.type="text",k.value=c.name,k.maxLength=20,k.placeholder=__T("なまえ"),k.autocomplete="off",k.enterKeyHint="done",k.setAttribute("aria-label",s+1+__T("番の名前"));const S=document.createElement("span");S.className="tag",S.textContent=__T(a[e[s].row]);const p=document.createElement("label"),g=document.createElement("input");g.type="radio",g.name="memOshi",g.checked=s===b.oshi,p.append(g,__T("推し")),f.append(h,d,k,S,p),i.appendChild(f);const y=document.createElement("button");y.type="button",y.dataset.i=s,y.textContent=s+1,y.setAttribute("aria-pressed","false"),y.setAttribute("aria-label",s+1+__T("番")+(c.name?"（"+c.name+"）":"")+__T("。続けて別の番号を選ぶと立ち位置を交換")),y.style.left=50+e[s].x/5.6*46+"%",y.style.top=64-(-e[s].z-2.7)/2.8*48+"%",La(y,c),y.classList.toggle("oshi",s===b.oshi),o.appendChild(y)})}function xi(){document.querySelectorAll("#memList input[type=radio]").forEach((t,e)=>{t.checked=e===b.oshi}),document.querySelectorAll("#memMap button").forEach((t,e)=>t.classList.toggle("oshi",e===b.oshi))}function he(t){b=t,Q=t.members.slice(),Zt(),ue(),fe()}function Ra(t){if(t=Math.max(1,Math.min(Ln,t)),t!==b.members.length){for(;Q.length<t;){const e=Q.map(a=>a.color);Q.push({color:Qt.find(a=>!e.includes(a))||Qt[Q.length%Qt.length],name:""})}b.members=Q.slice(0,t),b.oshi=Math.min(b.oshi,t-1),Zt(),ue(),fe(),E("member_count",t)}}r("grpName").addEventListener("input",t=>{b.group=t.target.value,fe(),Sa(),T&&bn(),E("group_name")}),r("memDec").addEventListener("click",()=>Ra(b.members.length-1)),r("memInc").addEventListener("click",()=>Ra(b.members.length+1)),r("memList").addEventListener("input",t=>{const e=t.target.closest("li");if(!e)return;const a=+e.dataset.i,i=b.members[a];if(fe(),t.target.type==="radio"){cn(a),E("oshi");return}t.target.type==="color"?(i.color=t.target.value,La(r("memMap").children[a],i),E("member_color")):(i.name=t.target.value,E("member_name")),Zt()});let Lt=-1,gn=!1;function Mi(){[...r("memMap").children].forEach((t,e)=>{t.classList.toggle("sel",e===Lt),t.setAttribute("aria-pressed",e===Lt)})}function Ca(t,e){t===e||t<0||e<0||([Q[t],Q[e]]=[Q[e],Q[t]],b.members=Q.slice(0,b.members.length),[U[t],U[e]]=[U[e],U[t]],b.oshi=b.oshi===t?e:b.oshi===e?t:b.oshi,Zt(),ue(),fe(),E("member_swap"))}r("memMap").addEventListener("click",t=>{const e=t.target.closest("button");if(!e||gn)return;const a=+e.dataset.i;Lt<0||Lt===a?(Lt=Lt===a?-1:a,Mi()):Ca(Lt,a)}),(function(){const t=r("memMap");let e=null;t.addEventListener("pointerdown",i=>{const o=i.target.closest("button");if(!(!o||e)){e={el:o,i:+o.dataset.i,id:i.pointerId,x0:i.clientX,y0:i.clientY,on:!1,to:-1};try{o.setPointerCapture(i.pointerId)}catch{}}}),t.addEventListener("pointermove",i=>{if(!e||i.pointerId!==e.id)return;const o=i.clientX-e.x0,c=i.clientY-e.y0;if(!e.on){if(o*o+c*c<64)return;e.on=!0,e.el.classList.add("drag")}e.el.style.transform="translate("+o+"px,"+c+"px)";let s=-1,f=676;[...t.children].forEach((h,d)=>{if(h.classList.remove("drop"),d===e.i)return;const k=h.getBoundingClientRect(),S=i.clientX-k.left-k.width/2,p=i.clientY-k.top-k.height/2,g=S*S+p*p;g<f&&(f=g,s=d)}),e.to=s,s>=0&&t.children[s].classList.add("drop")});const a=i=>{if(!e||i.pointerId!==e.id)return;const{el:o,i:c,on:s,to:f}=e;e=null,o.classList.remove("drag"),o.style.transform="",[...t.children].forEach(h=>h.classList.remove("drop")),s&&(gn=!0,setTimeout(()=>{gn=!1},60),f>=0&&i.type==="pointerup"&&Ca(c,f))};t.addEventListener("pointerup",a),t.addEventListener("pointercancel",a)})(),r("memReset").addEventListener("click",()=>{E("member_reset");const t=b;he(Sn()),tt(__T("メンバーを初期設定に戻しました"),__T("元に戻す"),()=>he(t))});const ki=t=>btoa(String.fromCharCode.apply(null,new TextEncoder().encode(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),vi=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),e=>e.charCodeAt(0)));async function Ti(){const t=JSON.stringify(Gt(b));if(Pe&&Pe.body===t)return Pe.url;let e;try{const a=await fetch("/api/share",{method:"POST",headers:{"content-type":"application/json"},body:t});if(!a.ok)throw 0;const i=await a.json();if(!i||!i.token)throw 0;e=location.origin+"/s/"+i.token}catch{e=location.origin+location.pathname+"#m="+ki(JSON.stringify(qi(Gt(b))))}return Pe={body:t,url:e},e}async function Si(t,e){try{return await navigator.clipboard.writeText(t),!0}catch{}try{const a=e||r("shareUrl");a.focus(),a.setSelectionRange(0,t.length);const i=document.execCommand("copy");return a.blur(),i}catch{return!1}}const yn=(t,e)=>Promise.race([Si(t,e),new Promise(a=>setTimeout(()=>a(!1),800))]);r("memShare").addEventListener("click",async()=>{const t=r("memShare");t.disabled=!0;const e=await Ti();t.disabled=!1,r("shareUrl").value=e,r("shareOut").hidden=!1,v("share_create",{method:/\/s\//.test(e)?"short_link":"embedded",members:b.members.length,named:b.members.filter(a=>a.name.trim()).length,has_group:b.group.trim()?1:0}),tt(await yn(e)?__T("共有URLをコピーしました"):__T("共有URLができました。「コピー」を押してね"))}),r("shareCopy").addEventListener("click",async()=>{tt(await yn(r("shareUrl").value)?__T("共有URLをコピーしました"):__T("コピーできませんでした。URLを長押ししてコピーしてね"))});{let t=null;try{t=Gt(JSON.parse(localStorage.getItem(Ma)))}catch{}t&&(b=t,Q=t.members.slice())}Zt(),ue();function Aa(){const t=new URL(location.href),e=t.pathname.match(/^\/s\/([^/]+)\/?$/),a=e?e[1]:t.searchParams.get("t"),i=(t.hash.match(/[#&]m=([\w-]+)/)||[])[1]||t.searchParams.get("m");if(!a&&!i)return;t.searchParams.delete("t"),t.searchParams.delete("m"),history.replaceState(null,"",location.pathname+t.search);const o=s=>{if(!s){tt(__T("共有されたメンバー設定を読み込めませんでした"));return}const f=b,h=!Ta(f,s)&&!Ta(f,Sn());he(s),v("share_open",{members:s.members.length,has_group:s.group?1:0}),tt((s.group?"「"+s.group+__T("」の"):__T("共有された"))+__T("メンバー設定を読み込みました"),h?__T("元に戻す"):"",()=>he(f))},c=e&&r("sharedCfg");if(c){let s=null;try{s=Gt(JSON.parse(c.textContent))}catch{}o(s)}else if(a){if(!/^[0-9a-z]{8,12}$/.test(a)){o(null);return}fetch("/api/load?t="+a).then(s=>s.ok?s.json():null).then(s=>o(Gt(s)),()=>o(null))}else{let s=null;try{s=Gt(JSON.parse(vi(i)))}catch{}o(s)}}Aa(),addEventListener("hashchange",Aa);
+// setSize clears the drawing buffer. A ResizeObserver may run after drawing,
+// so apply its changes just before the next frame, including HUD/chat toggles.
+let viewportDirty=false;
+function queueViewportResize(){viewportDirty=true}
 function Ia(){
+  viewportDirty=false;
   const width=$.clientWidth||innerWidth,height=$.clientHeight||innerHeight;
   Yt.setSize(width,height,false);
   G.aspect=width/height;
-  G.fov=pa();
+  G.fov=Bt[He].t==="fpp"?mi():pa();
   G.updateProjectionMatrix();
 }
-addEventListener("resize",Ia),Ia(),document.addEventListener("click",t=>{const e=t.target.closest&&t.target.closest("button");e&&e.blur()});const Ha="masai.me.v1",Li=.78;
+addEventListener("resize",queueViewportResize),Ia(),document.addEventListener("click",t=>{const e=t.target.closest&&t.target.closest("button");e&&e.blur()});const Ha="masai.me.v1",Li=.78;
 const realPlayersOnly = r("realPlayersOnly");
 const realPlayersOnlyKey = "masai.realPlayersOnly.v1";
 let soloRealPlayersOnly = false;
@@ -2997,7 +3048,7 @@ function sendChat(raw){
 }
 (function(){
   const btn=r("chatBtn"),min=r("chatMin"),inp=r("chatIn"),snd=r("chatSend"),qk=r("chatQuick");
-  if(window.ResizeObserver)new ResizeObserver(Ia).observe($);
+  if(window.ResizeObserver)new ResizeObserver(queueViewportResize).observe($);
   const viewport=window.visualViewport;
   if(viewport&&inp){
     const updateKeyboardInset=()=>{
@@ -5069,12 +5120,31 @@ surfBtn.addEventListener('click', ev => {
   else surfStart();
 });
 
-function Wa(){requestAnimationFrame(Wa);const t=_();let e=Math.min(.05,t-Va);Va=t,Ki(e),surfUi(),n.landOn&&(n.landT+=e,n.landT>=LAND_LEN&&(n.landOn=0,n.landZ=0,surfEmit(0)));const a=Math.max(1,Math.ceil(e/.008)),i=e/a;n.surf&&surfStep(e);for(let p=0;p<a;p++)if(n.surf!==1&&!n.ground){const g=t-e+i*(p+1),y=n.lock?g-n.launchT<n.lockT:n.simT!=null?g-n.launchT<n.simT:n.live,K=n.vy>0?y?ta:si:ri;n.vy-=K*i,n.y+=n.vy*i,n.y<=0&&(n.lastHold=n.lock?n.lockT:n.simT!=null?n.simT:n.relT!=null?n.relT-n.launchT:1/0,n.y=0,n.surf>=3&&surfEmit(3,n.surf===4),n.surf===3&&(n.landOn=1,n.landT=0,n.landZ=n.z),n.surf=0,n.crouch=Math.min(1,Math.abs(n.vy)/5.5),Fe(.2*n.crouch,.15+.4*n.crouch,70),n.vy=0,n.ground=!0,n.live=!1,li(g),n.tatePend?(n.tatePend=!1,n.nx=null,n.pre=null,st(!0)):n.lock?n.wLift||Ae(g,null):tn(g)||Xe(g))}if(n.shake=0,n.tate){const p=(t-n.tateT0)/(Nt()*2),g=te(p),y=g/.5,K=Math.floor(p)%2===0;n.bob=y<1?1.04*y*(1-y):0,n.pump=K?Math.sin(Math.PI*Math.min(1,y)):0,y>=1&&(n.crouch=Math.max(n.crouch,.28*Math.sin(Math.PI*(g-.5)/.5)))}else n.bob=0,n.pump=0;if(n.gl+=((n.tate&&(n.gLh||n.gLk)?1:0)-n.gl)*Math.min(1,e*16),n.gr+=((n.tate&&(n.gRh||n.gRk)?1:0)-n.gr)*Math.min(1,e*16),n.init==="charge")n.swipe||(n.charge=Math.min(1,(t-n.initT)/$e)),n.crouch=.55*n.charge;else if(n.init==="arch"){const p=(t-n.initT)/n.dur;n.crouch*=.8,n.arch=n.amp*Math.sin(Math.PI*Math.min(1,p)),p>=1&&(n.init=null,n.arch=0,tn(t)||Xe(t))}else n.init==="flip"?(n.crouch*=.8,n.flipT=t-n.initT,n.flipT>=Qe&&!n.flipHit&&(n.flipHit=!0,Fe(1,1,380)),n.flipT>=hi&&(n.init=null,tn(t)||Xe(t))):n.crouch+=(0-n.crouch)*Math.min(1,e*(n.ground?9:16));if(n.shakeOn&&n.ground&&(!n.init||n.init==="charge")&&!n.wLift&&!n.wBack&&n.sit<.08){const p=t*Math.PI*4/Nt();n.shake=Math.sin(p)*.035,n.crouch=Math.max(n.crouch,.2+.12*Math.sin(p))}if(n.kickT!=null&&!ca()&&(n.kickT=null),n.kickT!=null){const p=(t-n.kickT)/ra;p>=.5&&n.kickHit<n.kickT&&(n.kickHit=n.kickT+ra*.5,Fe(.9,.6,130)),p>=1?(n.kickT=n.kickOn?t:null,n.ku=n.kickT!=null?0:-1):n.ku=p}else n.ku=-1;{const p=t-n.kickHit;n.kshake=p>=0&&p<.6?-.055*Math.exp(-9*p)*Math.cos(38*p):0}n.shake+=n.kshake,qa.position.z=mt+n.shake,$a.position.z=mt+n.kshake*1.6,n.lift+=((n.wLift&&n.ground?1:0)-n.lift)*Math.min(1,e*4),n.sit+=((n.wSit?1:0)-n.sit)*Math.min(1,e*5),window.mygoWotagei?.refreshCircleLayout?.(),(n.surf||n.landOn)?0:stepAvatarSeat(n,ie,u.myPid,n.bamiX,(n.bamiZ||Ft)+(n.wBack?.32:0)+(n.wLift?.3:0)+(n.wSit?.42:0),e),n.grip+=((n.wBack?0:1)-n.grip)*Math.min(1,e*10),n.pl+=((n.wL?1:0)-n.pl)*Math.min(1,e*18),n.pr+=((n.wR?1:0)-n.pr)*Math.min(1,e*18),(function(){const eL=t-n.swTL,eR=t-n.swTR,aL=eL>=0&&eL<n.swDL+.15&&!Wt(),aR=eR>=0&&eR<n.swDR+.15&&!Wt();if(eL>=0&&eL<n.swDL){const u=eL/n.swDL;n.swVL=u<.28?nt(0,.28,u):1-nt(.28,1,u)}else n.swVL=0;if(eR>=0&&eR<n.swDR){const u=eR/n.swDR;n.swVR=u<.28?nt(0,.28,u):1-nt(.28,1,u)}else n.swVR=0;n.rL=aL;n.rR=aR;r("bUL").classList.toggle("up",aL&&eL<n.swDL*.45);r("bUR").classList.toggle("up",aR&&eR<n.swDR*.45)})(),n.ul+=((n.rL?1:0)-n.ul)*Math.min(1,e*(n.rL?22:11)),n.ur+=((n.rR?1:0)-n.ur)*Math.min(1,e*(n.rR?22:11)),(function(){const ok=!Wt()&&!n.init;const stepH=(st,h,q,t0,tR,u,p)=>{if(!ok)return[0,!1,!1,tR,0,0,!1];if(st===1){const hd=h||(t-t0>=0&&t-t0<.22);if(hd){u=Math.min(1,u+e*7.2);if(u>.72)p=Math.min(1,p+e*10.5)}else{st=2}}else if(st===2){p=Math.max(0,p-e*8.5);u=Math.max(0,u-e*7.2);if(u<=0&&p<=0){u=p=0;if(h||q){st=1;q=!1;t0=t}else{st=0;tR=t}}}return[st,q,t0,tR,u,p,st===1||st===2||(t-tR>=0&&t-tR<.5)]};let rL=stepH(n.hiStL,n.hiHL,n.hiQL,n.hiTL,n.hiRL,n.hiUL,n.hiPL);n.hiStL=rL[0];n.hiQL=rL[1];n.hiTL=rL[2];n.hiRL=rL[3];n.hiUL=rL[4];n.hiPL=rL[5];let rR=stepH(n.hiStR,n.hiHR,n.hiQR,n.hiTR,n.hiRR,n.hiUR,n.hiPR);n.hiStR=rR[0];n.hiQR=rR[1];n.hiTR=rR[2];n.hiRR=rR[3];n.hiUR=rR[4];n.hiPR=rR[5];n.hiL+=((rL[6]?1:0)-n.hiL)*Math.min(1,e*(rL[6]?22:5.9));n.hiR+=((rR[6]?1:0)-n.hiR)*Math.min(1,e*(rR[6]?22:5.9));if(!n.tate){r("bL").classList.toggle("on",n.hiStL===1||n.hiHL);r("bR").classList.toggle("on",n.hiStR===1||n.hiHR)}})(),n.aa+=((n.ai?1:0)-n.aa)*Math.min(1,e*10),(function(){const ec=t-n.clT,act=ec>=0&&ec<n.clD+.26&&!Wt()&&n.init!=="flip";if(ec>=0&&ec<n.clD){const u=ec/n.clD;n.clGap=u<.26?.72*(1-nt(0,.26,u)):nt(.26,1,u);u>=.24&&n.clHit<n.clT&&(n.clHit=n.clT,Fe(.16,.22,30))}else n.clGap=1;n.clap=act;r("cClap").classList.toggle("on",act&&ec<n.clD*.55)})(),n.cl+=((n.clap?1:0)-n.cl)*Math.min(1,e*(n.clap?34:11)),(_stepUoState(n,e,!0),_updFloorUos(t),((window._uoUiT=(window._uoUiT||0)+e)>=.1&&(window._uoUiT=0,_updUoUi())),n.uoV>0&&(n.uoV*=Math.exp(-(t-n.uoT<.15?.9:3.6)*e),n.uoV<1.5&&(n.uoV=0)),n.uoPh=(n.uoPh+n.uoV*e)%2e4,n.uo=n.uoV>1.8&&n.uoSt!==1),(()=>{if(n.uoV>0){const _dr=n.uoV*e/(Math.PI*2),_cl=(v,m)=>Math.max(-m,Math.min(m,v));n.uoRev+=_dr;const _sg=Math.floor(n.uoRev/4);if(_sg!==n.uoSeg){n.uoSeg=_sg;_uoPickWalk()}n.uoDriftA+=n.uoWalkA*_dr;n.uoDriftC=_cl(n.uoDriftC+n.uoWalkC*_dr,.18);n.uoDriftY=_cl(n.uoDriftY+n.uoWalkY*_dr,.26);n.uoDriftZ=_cl(n.uoDriftZ+n.uoWalkZ*_dr,.24);n.uoDriftR=Math.max(.8,Math.min(1.24,n.uoDriftR+n.uoWalkR*_dr));n.uoDriftOx=_cl(n.uoDriftOx+n.uoWalkOx*_dr,.055);n.uoDriftOy=_cl(n.uoDriftOy+n.uoWalkOy*_dr,.055);n.uoDriftOz=_cl(n.uoDriftOz+n.uoWalkOz*_dr,.048)}if(Wt()||n.init==="arch"||n.init==="flip"){n.prSt=0;n.prPh=0;n.prEnd=0;n.prV=0;n.prW=0;n.prAng=0}else if(n.prSt===1){const _rS=Math.min(10,Math.max(4.5,n.prV*.6));n.prW=Math.min(1,n.prW+e*_rS);n.prAng=Math.PI/6;if(n.prW>=1){n.prSt=2}}else if(n.prSt===2){n.prW=1;n.prPh+=n.prV*e;if(n.prPh>=n.prEnd){n.prPh=0;n.prEnd=0;n.prAng=Math.PI/6;n.prSt=3}else{n.prAng=(Math.PI/6)*(.5+.5*Math.cos(n.prPh))}}else if(n.prSt===3){n.prAng=Math.PI/6;n.prW=Math.max(0,n.prW-e*5.2);if(n.prW<=0){n.prW=0;n.prV=0;n.prSt=0}}else{n.prW=0;n.prAng=0;n.prV=0}r("cPress")&&r("cPress").classList.toggle("on",n.prSt===1||n.prSt===2);r("pgBar")&&(r("pgBar").style.width=(n.prSt===1||n.prSt===2?Math.round(Math.min(100,n.prV/.24)):0)+"%")})(),(function(){if(n.init){n.hbA=0;n.hbSt=0;n.hbH=n.hbP=!1;r("cHb").classList.remove("on");return}if(n.hbSt===1){const hold=n.hbH||(t-n.hbT>=0&&t-n.hbT<.22);if(hold){n.hbA=Math.min(1.4835,n.hbA+e*6.2)}else{n.hbSt=2}}else if(n.hbSt===2){n.hbA-=e*6.4;if(n.hbA<=0&&(n.hbH||n.hbP)){n.hbA=0;n.hbSt=1;n.hbP=!1;n.hbT=t}else if(n.hbA<=-.1745){n.hbA=-.1745;n.hbSt=3}}else if(n.hbSt===3){n.hbA=Math.min(0,n.hbA+e*1.45);if(n.hbA>=0){n.hbA=0;n.hbSt=0}}r("cHb").classList.toggle("on",n.hbSt===1||n.hbH)})(),(()=>{if(n.wLift||n.init){n.kataV=0;n.kataEnd=0;n.kataPh=0;n.kata=!1}else if(n.kataV>0&&n.kataPh<n.kataEnd){if(n.kataV>4.6){n.kataV=Math.max(4.6,n.kataV*Math.exp(-(t-n.kataT<.68?.42:2.2)*e))}n.kataPh+=n.kataV*e;if(n.kataPh>=n.kataEnd){n.kataPh=0;n.kataEnd=0;n.kataV=0;n.kata=!1}else{n.kata=!0}}else{n.kataV=0;n.kataEnd=0;n.kata=!1}})(),n.kg+=((n.kata?1:0)-n.kg)*Math.min(1,e*(n.kata?14:7)),(r("cKata").classList.toggle("on",n.kata||!!ie.circleSway),r("kgBar")&&(r("kgBar").style.width=Math.round(Math.min(100,(ie.circleSway?.speed??n.kataV)/.145))+"%")),n.ug+=((n.uo&&!Wt()?1:0)-n.ug)*Math.min(1,e*(n.uo?18:9)),(r("cUo").classList.toggle("on",n.uo),r("ugBar")&&(r("ugBar").style.width=(n.uoV>0?Math.round(Math.min(100,n.uoV/.58)):0)+"%")),(n.fanV>0&&(n.fanV*=Math.exp(-(t-n.fanT<(n.fanHold||.34)?.35:6.2)*e),n.fanV<1.2&&(n.fanV=0)),n.fanPh=(n.fanPh+n.fanV*e)%2e4,n.fan=n.fanV>1.25&&!Wt()),n.fg+=((n.fan?1:0)-n.fg)*Math.min(1,e*(n.fan?22:14)),r("cFan").classList.toggle("on",n.fan),(n.pkOn&&_photo.st===0&&!_photo.ejected?(n.pkDur=(n.pkDur||0)+e,n.pkDur>=5&&_peacockEject()):(n.pkDur=0)),n.uoLit+=((Wt()||(n.uoBri||0)<=2?0:Math.max(n.uo?Math.min(1.35,.55+n.uoV/48):0,n.uoSt===1&&n.uoIgn?1.1:0,(n.itemL===2?.58:0)+(n.itemR===2?.58:0))*(n.uoBri/350))-n.uoLit)*Math.min(1,e*12),V&&n.ground&&t-V.land>.42&&fi();
+// Advance the previous frame's camera and aim by the player's jump delta
+// before easing. Blending the gains too keeps a mid-air view change smooth.
+let lastJump=0, cameraGain=0, aimGain=0;
+function Wa(){requestAnimationFrame(Wa);
+if(viewportDirty)Ia();
+const t=_();let e=Math.min(.05,t-Va);Va=t,Ki(e),surfUi(),n.landOn&&(n.landT+=e,n.landT>=LAND_LEN&&(n.landOn=0,n.landZ=0,surfEmit(0)));const a=Math.max(1,Math.ceil(e/.008)),i=e/a;n.surf&&surfStep(e);for(let p=0;p<a;p++)if(n.surf!==1&&!n.ground){const g=t-e+i*(p+1),y=n.lock?g-n.launchT<n.lockT:n.simT!=null?g-n.launchT<n.simT:n.live,K=n.vy>0?y?ta:si:ri;n.vy-=K*i,n.y+=n.vy*i,n.y<=0&&(n.lastHold=n.lock?n.lockT:n.simT!=null?n.simT:n.relT!=null?n.relT-n.launchT:1/0,n.y=0,n.surf>=3&&surfEmit(3,n.surf===4),n.surf===3&&(n.landOn=1,n.landT=0,n.landZ=n.z),n.surf=0,n.crouch=Math.min(1,Math.abs(n.vy)/5.5),Fe(.2*n.crouch,.15+.4*n.crouch,70),n.vy=0,n.ground=!0,n.live=!1,li(g),n.tatePend?(n.tatePend=!1,n.nx=null,n.pre=null,st(!0)):n.lock?n.wLift||Ae(g,null):tn(g)||Xe(g))}if(n.shake=0,n.tate){const p=(t-n.tateT0)/(Nt()*2),g=te(p),y=g/.5,K=Math.floor(p)%2===0;n.bob=y<1?1.04*y*(1-y):0,n.pump=K?Math.sin(Math.PI*Math.min(1,y)):0,y>=1&&(n.crouch=Math.max(n.crouch,.28*Math.sin(Math.PI*(g-.5)/.5)))}else n.bob=0,n.pump=0;if(n.gl+=((n.tate&&(n.gLh||n.gLk)?1:0)-n.gl)*Math.min(1,e*16),n.gr+=((n.tate&&(n.gRh||n.gRk)?1:0)-n.gr)*Math.min(1,e*16),n.init==="charge")n.swipe||(n.charge=Math.min(1,(t-n.initT)/$e)),n.crouch=.55*n.charge;else if(n.init==="arch"){const p=(t-n.initT)/n.dur;n.crouch*=.8,n.arch=n.amp*Math.sin(Math.PI*Math.min(1,p)),p>=1&&(n.init=null,n.arch=0,tn(t)||Xe(t))}else n.init==="flip"?(n.crouch*=.8,n.flipT=t-n.initT,n.flipT>=Qe&&!n.flipHit&&(n.flipHit=!0,Fe(1,1,380)),n.flipT>=hi&&(n.init=null,tn(t)||Xe(t))):n.crouch+=(0-n.crouch)*Math.min(1,e*(n.ground?9:16));if(n.shakeOn&&n.ground&&(!n.init||n.init==="charge")&&!n.wLift&&!n.wBack&&n.sit<.08){const p=t*Math.PI*4/Nt();n.shake=Math.sin(p)*.035,n.crouch=Math.max(n.crouch,.2+.12*Math.sin(p))}if(n.kickT!=null&&!ca()&&(n.kickT=null),n.kickT!=null){const p=(t-n.kickT)/ra;p>=.5&&n.kickHit<n.kickT&&(n.kickHit=n.kickT+ra*.5,Fe(.9,.6,130)),p>=1?(n.kickT=n.kickOn?t:null,n.ku=n.kickT!=null?0:-1):n.ku=p}else n.ku=-1;{const p=t-n.kickHit;n.kshake=p>=0&&p<.6?-.055*Math.exp(-9*p)*Math.cos(38*p):0}n.shake+=n.kshake,qa.position.z=mt+n.shake,$a.position.z=mt+n.kshake*1.6,n.lift+=((n.wLift&&n.ground?1:0)-n.lift)*Math.min(1,e*4),n.sit+=((n.wSit?1:0)-n.sit)*Math.min(1,e*5),window.mygoWotagei?.refreshCircleLayout?.(),(n.surf||n.landOn)?0:stepAvatarSeat(n,ie,u.myPid,n.bamiX,(n.bamiZ||Ft)+(n.wBack?.32:0)+(n.wLift?.3:0)+(n.wSit?.42:0),e),n.grip+=((n.wBack?0:1)-n.grip)*Math.min(1,e*10),n.pl+=((n.wL?1:0)-n.pl)*Math.min(1,e*18),n.pr+=((n.wR?1:0)-n.pr)*Math.min(1,e*18),(function(){const eL=t-n.swTL,eR=t-n.swTR,aL=eL>=0&&eL<n.swDL+.15&&!Wt(),aR=eR>=0&&eR<n.swDR+.15&&!Wt();if(eL>=0&&eL<n.swDL){const u=eL/n.swDL;n.swVL=u<.28?nt(0,.28,u):1-nt(.28,1,u)}else n.swVL=0;if(eR>=0&&eR<n.swDR){const u=eR/n.swDR;n.swVR=u<.28?nt(0,.28,u):1-nt(.28,1,u)}else n.swVR=0;n.rL=aL;n.rR=aR;r("bUL").classList.toggle("up",aL&&eL<n.swDL*.45);r("bUR").classList.toggle("up",aR&&eR<n.swDR*.45)})(),n.ul+=((n.rL?1:0)-n.ul)*Math.min(1,e*(n.rL?22:11)),n.ur+=((n.rR?1:0)-n.ur)*Math.min(1,e*(n.rR?22:11)),(function(){const ok=!Wt()&&!n.init;const stepH=(st,h,q,t0,tR,u,p)=>{if(!ok)return[0,!1,!1,tR,0,0,!1];if(st===1){const hd=h||(t-t0>=0&&t-t0<.22);if(hd){u=Math.min(1,u+e*7.2);if(u>.72)p=Math.min(1,p+e*10.5)}else{st=2}}else if(st===2){p=Math.max(0,p-e*8.5);u=Math.max(0,u-e*7.2);if(u<=0&&p<=0){u=p=0;if(h||q){st=1;q=!1;t0=t}else{st=0;tR=t}}}return[st,q,t0,tR,u,p,st===1||st===2||(t-tR>=0&&t-tR<.5)]};let rL=stepH(n.hiStL,n.hiHL,n.hiQL,n.hiTL,n.hiRL,n.hiUL,n.hiPL);n.hiStL=rL[0];n.hiQL=rL[1];n.hiTL=rL[2];n.hiRL=rL[3];n.hiUL=rL[4];n.hiPL=rL[5];let rR=stepH(n.hiStR,n.hiHR,n.hiQR,n.hiTR,n.hiRR,n.hiUR,n.hiPR);n.hiStR=rR[0];n.hiQR=rR[1];n.hiTR=rR[2];n.hiRR=rR[3];n.hiUR=rR[4];n.hiPR=rR[5];n.hiL+=((rL[6]?1:0)-n.hiL)*Math.min(1,e*(rL[6]?22:5.9));n.hiR+=((rR[6]?1:0)-n.hiR)*Math.min(1,e*(rR[6]?22:5.9));if(!n.tate){r("bL").classList.toggle("on",n.hiStL===1||n.hiHL);r("bR").classList.toggle("on",n.hiStR===1||n.hiHR)}})(),n.aa+=((n.ai?1:0)-n.aa)*Math.min(1,e*10),(function(){const ec=t-n.clT,act=ec>=0&&ec<n.clD+.26&&!Wt()&&n.init!=="flip";if(ec>=0&&ec<n.clD){const u=ec/n.clD;n.clGap=u<.26?.72*(1-nt(0,.26,u)):nt(.26,1,u);u>=.24&&n.clHit<n.clT&&(n.clHit=n.clT,Fe(.16,.22,30))}else n.clGap=1;n.clap=act;r("cClap").classList.toggle("on",act&&ec<n.clD*.55)})(),n.cl+=((n.clap?1:0)-n.cl)*Math.min(1,e*(n.clap?34:11)),(_stepUoState(n,e,!0),_updFloorUos(t),((window._uoUiT=(window._uoUiT||0)+e)>=.1&&(window._uoUiT=0,_updUoUi())),n.uoV>0&&(n.uoV*=Math.exp(-(t-n.uoT<.15?.9:3.6)*e),n.uoV<1.5&&(n.uoV=0)),n.uoPh=(n.uoPh+n.uoV*e)%2e4,n.uo=n.uoV>1.8&&n.uoSt!==1),(()=>{if(n.uoV>0){const _dr=n.uoV*e/(Math.PI*2),_cl=(v,m)=>Math.max(-m,Math.min(m,v));n.uoRev+=_dr;const _sg=Math.floor(n.uoRev/4);if(_sg!==n.uoSeg){n.uoSeg=_sg;_uoPickWalk()}n.uoDriftA+=n.uoWalkA*_dr;n.uoDriftC=_cl(n.uoDriftC+n.uoWalkC*_dr,.18);n.uoDriftY=_cl(n.uoDriftY+n.uoWalkY*_dr,.26);n.uoDriftZ=_cl(n.uoDriftZ+n.uoWalkZ*_dr,.24);n.uoDriftR=Math.max(.8,Math.min(1.24,n.uoDriftR+n.uoWalkR*_dr));n.uoDriftOx=_cl(n.uoDriftOx+n.uoWalkOx*_dr,.055);n.uoDriftOy=_cl(n.uoDriftOy+n.uoWalkOy*_dr,.055);n.uoDriftOz=_cl(n.uoDriftOz+n.uoWalkOz*_dr,.048)}if(Wt()||n.init==="arch"||n.init==="flip"){n.prSt=0;n.prPh=0;n.prEnd=0;n.prV=0;n.prW=0;n.prAng=0}else if(n.prSt===1){const _rS=Math.min(10,Math.max(4.5,n.prV*.6));n.prW=Math.min(1,n.prW+e*_rS);n.prAng=Math.PI/6;if(n.prW>=1){n.prSt=2}}else if(n.prSt===2){n.prW=1;n.prPh+=n.prV*e;if(n.prPh>=n.prEnd){n.prPh=0;n.prEnd=0;n.prAng=Math.PI/6;n.prSt=3}else{n.prAng=(Math.PI/6)*(.5+.5*Math.cos(n.prPh))}}else if(n.prSt===3){n.prAng=Math.PI/6;n.prW=Math.max(0,n.prW-e*5.2);if(n.prW<=0){n.prW=0;n.prV=0;n.prSt=0}}else{n.prW=0;n.prAng=0;n.prV=0}r("cPress")&&r("cPress").classList.toggle("on",n.prSt===1||n.prSt===2);r("pgBar")&&(r("pgBar").style.width=(n.prSt===1||n.prSt===2?Math.round(Math.min(100,n.prV/.24)):0)+"%")})(),(function(){if(n.init){n.hbA=0;n.hbSt=0;n.hbH=n.hbP=!1;r("cHb").classList.remove("on");return}if(n.hbSt===1){const hold=n.hbH||(t-n.hbT>=0&&t-n.hbT<.22);if(hold){n.hbA=Math.min(1.4835,n.hbA+e*6.2)}else{n.hbSt=2}}else if(n.hbSt===2){n.hbA-=e*6.4;if(n.hbA<=0&&(n.hbH||n.hbP)){n.hbA=0;n.hbSt=1;n.hbP=!1;n.hbT=t}else if(n.hbA<=-.1745){n.hbA=-.1745;n.hbSt=3}}else if(n.hbSt===3){n.hbA=Math.min(0,n.hbA+e*1.45);if(n.hbA>=0){n.hbA=0;n.hbSt=0}}r("cHb").classList.toggle("on",n.hbSt===1||n.hbH)})(),(()=>{if(n.wLift||n.init){n.kataV=0;n.kataEnd=0;n.kataPh=0;n.kata=!1}else if(n.kataV>0&&n.kataPh<n.kataEnd){if(n.kataV>4.6){n.kataV=Math.max(4.6,n.kataV*Math.exp(-(t-n.kataT<.68?.42:2.2)*e))}n.kataPh+=n.kataV*e;if(n.kataPh>=n.kataEnd){n.kataPh=0;n.kataEnd=0;n.kataV=0;n.kata=!1}else{n.kata=!0}}else{n.kataV=0;n.kataEnd=0;n.kata=!1}})(),n.kg+=((n.kata?1:0)-n.kg)*Math.min(1,e*(n.kata?14:7)),(r("cKata").classList.toggle("on",n.kata||!!ie.circleSway),r("kgBar")&&(r("kgBar").style.width=Math.round(Math.min(100,(ie.circleSway?.speed??n.kataV)/.145))+"%")),n.ug+=((n.uo&&!Wt()?1:0)-n.ug)*Math.min(1,e*(n.uo?18:9)),(r("cUo").classList.toggle("on",n.uo),r("ugBar")&&(r("ugBar").style.width=(n.uoV>0?Math.round(Math.min(100,n.uoV/.58)):0)+"%")),(n.fanV>0&&(n.fanV*=Math.exp(-(t-n.fanT<(n.fanHold||.34)?.35:6.2)*e),n.fanV<1.2&&(n.fanV=0)),n.fanPh=(n.fanPh+n.fanV*e)%2e4,n.fan=n.fanV>1.25&&!Wt()),n.fg+=((n.fan?1:0)-n.fg)*Math.min(1,e*(n.fan?22:14)),r("cFan").classList.toggle("on",n.fan),(n.pkOn&&_photo.st===0&&!_photo.ejected?(n.pkDur=(n.pkDur||0)+e,n.pkDur>=5&&_peacockEject()):(n.pkDur=0)),n.uoLit+=((Wt()||(n.uoBri||0)<=2?0:Math.max(n.uo?Math.min(1.35,.55+n.uoV/48):0,n.uoSt===1&&n.uoIgn?1.1:0,(n.itemL===2?.58:0)+(n.itemR===2?.58:0))*(n.uoBri/350))-n.uoLit)*Math.min(1,e*12),V&&n.ground&&t-V.land>.42&&fi();
 const stage=window.mayo?.sample(U,_photo.st,Nt()),show=stage?.ownCamera;
 updateFistCue(stage);
 originalSet.visible=!stage;
 In.visible=!stage||window.__biliOn;
-const o=(t-Vt)/Nt(),c=Math.pow(1-te(o),2.2);{const p=Qn*n.power/ta;let g=0,y=!1;n.pre?(y=!0,g=n.pre.dur==null?t-n.pre.t0:n.pre.dur):n.ground||(g=n.lock?Math.min(n.lockT,t-n.launchT):n.simT!=null?n.simT:n.relT!=null?n.relT-n.launchT:n.live?t-n.launchT:0);const K=Math.round(Math.min(1,g/p)*50)*2*(y?-1:1);if(K!==ja){ja=K;const j=r("jg");j.style.width=Math.abs(K)+"%",j.classList.toggle("pre",y)}let X=-1,At="var(--hot)";n.init==="charge"?X=n.charge:n.nx&&(X=n.nx.c==null?Math.min(1,(t-n.nx.t0)/$e):n.nx.c,At="var(--cy)");const R=X<0?"":At+Math.round(X*100);if(R!==Ja){Ja=R;const j=Math.round(X*100),Ut=r("ig");Ut.classList.toggle("show",X>=0),X>=0&&(Ut.classList.toggle("q",At!=="var(--hot)"),r("igF").style.clipPath="inset("+(100-j)+"% 0 0 0)")}}if(Fi(),Yi(o,e),_photo.ejected?_setRigHide(ie,!0):(_setRigHide(ie,!1),ea(t,n,ie),surfPose(ie)),updateHeldUoLight(t),zi(t,e),audience.visible&&((window._cf=(window._cf||0)+1)%2===1||n.lift>.01||n.kg>.01)&&Qa(o),!stage&&Gi(o,c),!stage?.performing&&!show&&ua){const p=Math.floor(o/pn);p!==_e&&(_e=p,Ne(!0))}const s=Bt[He],f=n.y+n.lift*.85+n.bob;let h=Math.min(1,e*5),d=Math.min(1,e*6);if(s.t==="tpp")L.set(n.x,2.55+f*.3-1.2*n.sit,n.z+2.6-.2*n.sit),Y.set(0,1.98+f*.3-1.5*n.sit,-2.5);else if(s.t==="fpp"){const p=n.init==="flip"?1:Math.max(nt(0,.3,n.arch),n.sit*.75*(1-.8*n.peek));le.subVectors(Fn,ii).normalize(),ze.set(0,le.z,-le.y),n.yaw&&(ze.multiplyScalar(Math.cos(n.yaw)),ze.x+=Math.sin(n.yaw));const _st=_fppStab==="off"?0:_fppStab==="high"?2:1,_oc=U[n.oshiI]||U[0];if(_st===0){L.copy(We.position).addScaledVector(le,.06),L.y+=.06,Y.set(_oc?_oc.cx:0,at+1.34,_oc?_oc.cz:-2.7).lerp(di,.45),Y.y=Math.max(at+1.05,Y.y-.3)+f*.4,Y.sub(L).normalize().lerp(ze,p).normalize();if(Math.abs(n.hbA)>.003){const _ha=n.hbA*.68,_ca=Math.cos(_ha),_sa=Math.sin(_ha),_ny=Y.y*_ca+Y.z*_sa,_nz=-Y.y*_sa+Y.z*_ca;Y.y=_ny;Y.z=_nz;Y.normalize()}L.addScaledVector(Y,.09),da.set(0,1,0).lerp(le,p).normalize(),Y.multiplyScalar(3).add(L),ut.distanceTo(L)<.3&&(h=1,d=1)}else{const _rm=n.init==="flip"?1:nt(0,.5,n.sit),_sx=_st===2?.12:.3,_sy=_st===2?.12:.32,_sz=_st===2?.1:.25,_hm=_st===2?.16:.36,_bx=n.x,_by=2.03+n.lift*.85,_bz=n.z-.02,_dx=We.position.x+le.x*.06-_bx,_dy=We.position.y+le.y*.06+.06-_by,_dz=We.position.z+le.z*.06-_bz,_sdy=_dy*(_sy+(1-_sy)*_rm);L.set(_bx+_dx*(_sx+(1-_sx)*_rm),_by+_sdy,_bz+_dz*(_sz+(1-_sz)*_rm));Y.set(_oc?_oc.cx:0,at+1.34,_oc?_oc.cz:-2.7).lerp(di,.45),Y.y=Math.max(at+1.05,Y.y-.3)+_sdy+n.lift*.6,Y.sub(L).normalize().lerp(ze,p*(_st===2?.45:.75)).normalize();if(Math.abs(n.hbA)>.003){const _ha=n.hbA*_hm,_ca=Math.cos(_ha),_sa=Math.sin(_ha),_ny=Y.y*_ca+Y.z*_sa,_nz=-Y.y*_sa+Y.z*_ca;Y.y=_ny;Y.z=_nz;Y.normalize()}L.addScaledVector(Y,.09),da.set(0,1,0).lerp(le,p*(_st===2?.45:.75)).normalize(),Y.multiplyScalar(3).add(L);h=Math.min(1,e*(_st===2?7.5:10.5));d=Math.min(1,e*(_st===2?9:12.5))}}else s.t==="oshi"?(L.copy(ae),L.y+=.02,L.z+=.16,Y.copy(Fn),ut.distanceTo(L)<.3&&(h=1)):(L.copy(s.p),L.y+=f*s.f-(s.sy||0)*n.sit,Y.copy(s.l),Y.y+=f*s.f-(s.f?.7:0)*n.sit);if(re&&(h=1,d=1),ut.lerp(L,h),ce.lerp(Y,d),m.on){const p=Math.min(1,e*8);m.pitch+=(m.tPitch-m.pitch)*p,m.yaw+=(m.tYaw-m.yaw)*p,m.cPitch+=(m.oPitch||0)*ya*e,m.cYaw+=(m.oYaw||0)*ya*e}{const p=s.t==="fpp"?yi:1;m.mul+=(p-m.mul)*Math.min(1,e*5);const g=(m.pitch+m.cPitch)*m.mul,y=(m.yaw+m.cYaw)*m.mul;(y||g)&&(ot.subVectors(ce,ut),ot.applyAxisAngle(zt,y),N.copy(ot).normalize().cross(zt),N.lengthSq()>1e-6&&(N.normalize(),ot.applyAxisAngle(N,g)),ce.copy(ut).add(ot))}const _cc=!!window.mygoWotagei?.circleCameraOn?.(),k=!_cc&&(s.t==="fpp"||ut.distanceTo(We.position)<.45);We.visible=ni.visible=!_photo.ejected&&(show||!k);{const p=!show&&s.t==="oshi"&&ut.distanceTo(ae)<.6;const showBand=showStagePerformers();ke.visible=showBand;U.forEach((g,y)=>{g.g.visible=showBand&&!(p&&y===n.oshiI)})}const S=s.t==="fpp"?mi():pa();Math.abs(G.fov-S)>.05&&(G.fov+=(S-G.fov)*(re?1:Math.min(1,e*5)),G.updateProjectionMatrix()),re=!1,G.position.copy(ut),s.t==="fpp"?G.up.copy(da):G.up.set(0,1,0);{const p=Math.abs(m.cYaw)+Math.abs(m.cPitch)+Math.abs(W.yaw)+Math.abs(W.pitch)>.002||m.on&&Math.abs(m.yaw)+Math.abs(m.pitch)>.004;p!==xa&&(xa=p,r("lookReset").hidden=!p)}vn.copy(ce),(W.yaw||W.pitch)&&(ot.subVectors(ce,ut).applyAxisAngle(zt,W.yaw),N.copy(ot).normalize().cross(zt),N.lengthSq()>1e-6&&ot.applyAxisAngle(N.normalize(),W.pitch),vn.copy(ut).add(ot)),_stepPhotoScene(t,e),G.lookAt(vn),window.mygoWotagei?.beforeRender(G,S,t*1000,stage?.views.label??__T(s.n),!show&&_photo.st===0),G.updateMatrixWorld(!0),fitVideoWithChat();
+const o=(t-Vt)/Nt(),c=Math.pow(1-te(o),2.2);{const p=Qn*n.power/ta;let g=0,y=!1;n.pre?(y=!0,g=n.pre.dur==null?t-n.pre.t0:n.pre.dur):n.ground||(g=n.lock?Math.min(n.lockT,t-n.launchT):n.simT!=null?n.simT:n.relT!=null?n.relT-n.launchT:n.live?t-n.launchT:0);const K=Math.round(Math.min(1,g/p)*50)*2*(y?-1:1);if(K!==ja){ja=K;const j=r("jg");j.style.width=Math.abs(K)+"%",j.classList.toggle("pre",y)}let X=-1,At="var(--hot)";n.init==="charge"?X=n.charge:n.nx&&(X=n.nx.c==null?Math.min(1,(t-n.nx.t0)/$e):n.nx.c,At="var(--cy)");const R=X<0?"":At+Math.round(X*100);if(R!==Ja){Ja=R;const j=Math.round(X*100),Ut=r("ig");Ut.classList.toggle("show",X>=0),X>=0&&(Ut.classList.toggle("q",At!=="var(--hot)"),r("igF").style.clipPath="inset("+(100-j)+"% 0 0 0)")}}if(Fi(),Yi(o,e),_photo.ejected?_setRigHide(ie,!0):(_setRigHide(ie,!1),ea(t,n,ie),surfPose(ie)),updateHeldUoLight(t),zi(t,e),audience.visible&&((window._cf=(window._cf||0)+1)%2===1||n.lift>.01||n.kg>.01)&&Qa(o),!stage&&Gi(o,c),!stage?.performing&&!show&&ua&&Bt[He]!==freeCamera.view){const p=Math.floor(o/pn);p!==_e&&(_e=p,Ne(!0))}
+const s=Bt[He],f=n.y+n.lift*.85+n.bob;
+freeCamera.step(e);
+const jump=n.surf?0:n.y;
+const follow=s.t==="fpp"?1:s.t==="tpp"?.3:(s.f||0);
+ut.y+=(jump-lastJump)*cameraGain;
+ce.y+=(jump-lastJump)*aimGain;
+lastJump=jump;
+let h=Math.min(1,e*5),d=Math.min(1,e*6);if(s.t==="tpp")L.set(n.x,2.55+f*follow-1.2*n.sit,n.z+2.6-.2*n.sit),Y.set(0,1.98+f*follow-1.5*n.sit,-2.5);else if(s.t==="fpp"){const p=n.init==="flip"?1:Math.max(nt(0,.3,n.arch),n.sit*.75*(1-.8*n.peek));le.subVectors(Fn,ii).normalize(),ze.set(0,le.z,-le.y),n.yaw&&(ze.multiplyScalar(Math.cos(n.yaw)),ze.x+=Math.sin(n.yaw));const _st=_fppStab==="off"?0:_fppStab==="high"?2:1,_oc=U[n.oshiI]||U[0];if(_st===0){L.copy(We.position).addScaledVector(le,.06),L.y+=.06,Y.set(_oc?_oc.cx:0,at+1.34,_oc?_oc.cz:-2.7).lerp(di,.45),Y.y=Math.max(at+1.05,Y.y-.3)+f*.4,Y.sub(L).normalize().lerp(ze,p).normalize();if(Math.abs(n.hbA)>.003){const _ha=n.hbA*.68,_ca=Math.cos(_ha),_sa=Math.sin(_ha),_ny=Y.y*_ca+Y.z*_sa,_nz=-Y.y*_sa+Y.z*_ca;Y.y=_ny;Y.z=_nz;Y.normalize()}L.addScaledVector(Y,.09),da.set(0,1,0).lerp(le,p).normalize(),Y.multiplyScalar(3).add(L),ut.distanceTo(L)<.3&&(h=1,d=1)}else{const _rm=n.init==="flip"?1:nt(0,.5,n.sit),_sx=_st===2?.12:.3,_sy=_st===2?.12:.32,_sz=_st===2?.1:.25,_hm=_st===2?.16:.36,_bx=n.x,_by=2.03+n.lift*.85+jump,_bz=n.z-.02,_dx=We.position.x+le.x*.06-_bx,_dy=We.position.y+le.y*.06+.06-_by,_dz=We.position.z+le.z*.06-_bz,_sdy=_dy*(_sy+(1-_sy)*_rm);L.set(_bx+_dx*(_sx+(1-_sx)*_rm),_by+_sdy,_bz+_dz*(_sz+(1-_sz)*_rm));Y.set(_oc?_oc.cx:0,at+1.34,_oc?_oc.cz:-2.7).lerp(di,.45),Y.y=Math.max(at+1.05,Y.y-.3)+_sdy+n.lift*.6+jump,Y.sub(L).normalize().lerp(ze,p*(_st===2?.45:.75)).normalize();if(Math.abs(n.hbA)>.003){const _ha=n.hbA*_hm,_ca=Math.cos(_ha),_sa=Math.sin(_ha),_ny=Y.y*_ca+Y.z*_sa,_nz=-Y.y*_sa+Y.z*_ca;Y.y=_ny;Y.z=_nz;Y.normalize()}L.addScaledVector(Y,.09),da.set(0,1,0).lerp(le,p*(_st===2?.45:.75)).normalize(),Y.multiplyScalar(3).add(L);h=Math.min(1,e*(_st===2?7.5:10.5));d=Math.min(1,e*(_st===2?9:12.5))}}else s.t==="oshi"?(L.copy(ae),L.y+=.02,L.z+=.16,Y.copy(Fn),ut.distanceTo(L)<.3&&(h=1)):(L.copy(s.p),L.y+=f*s.f-(s.sy||0)*n.sit,Y.copy(s.l),Y.y+=f*s.f-(s.f?.7:0)*n.sit);
+if(re||freeCamera.active)h=d=1;
+cameraGain+=(follow-cameraGain)*h;
+aimGain+=((s.t==="oshi"?1:follow)-aimGain)*d;
+ut.lerp(L,h);
+ce.lerp(Y,d);
+if(m.on){const p=Math.min(1,e*8);m.pitch+=(m.tPitch-m.pitch)*p,m.yaw+=(m.tYaw-m.yaw)*p,m.cPitch+=(m.oPitch||0)*ya*e,m.cYaw+=(m.oYaw||0)*ya*e}{const p=s.t==="fpp"?yi:1;m.mul+=(p-m.mul)*Math.min(1,e*5);const g=(m.pitch+m.cPitch)*m.mul,y=(m.yaw+m.cYaw)*m.mul;(y||g)&&(ot.subVectors(ce,ut),ot.applyAxisAngle(zt,y),N.copy(ot).normalize().cross(zt),N.lengthSq()>1e-6&&(N.normalize(),ot.applyAxisAngle(N,g)),ce.copy(ut).add(ot))}const _cc=!!window.mygoWotagei?.circleCameraOn?.(),k=!_cc&&(s.t==="fpp"||ut.distanceTo(We.position)<.45);We.visible=ni.visible=!_photo.ejected&&(show||!k);{const p=!show&&s.t==="oshi"&&ut.distanceTo(ae)<.6;const showBand=showStagePerformers();ke.visible=showBand;U.forEach((g,y)=>{g.g.visible=showBand&&!(p&&y===n.oshiI)})}const S=s.t==="fpp"?mi():pa();Math.abs(G.fov-S)>.05&&(G.fov+=(S-G.fov)*(re?1:Math.min(1,e*5)),G.updateProjectionMatrix()),re=!1,G.position.copy(ut),s.t==="fpp"?G.up.copy(da):G.up.set(0,1,0);{const p=freeCamera.moved||Math.abs(m.cYaw)+Math.abs(m.cPitch)+Math.abs(W.yaw)+Math.abs(W.pitch)>.002||m.on&&Math.abs(m.yaw)+Math.abs(m.pitch)>.004;p!==xa&&(xa=p,r("lookReset").hidden=!p)}vn.copy(ce),(W.yaw||W.pitch)&&(ot.subVectors(ce,ut).applyAxisAngle(zt,W.yaw),N.copy(ot).normalize().cross(zt),N.lengthSq()>1e-6&&ot.applyAxisAngle(N.normalize(),W.pitch),vn.copy(ut).add(ot)),_stepPhotoScene(t,e),G.lookAt(vn),window.mygoWotagei?.beforeRender(G,S,t*1000,stage?.views.label??__T(s.n),!show&&_photo.st===0),G.updateMatrixWorld(!0),fitVideoWithChat();
 if(stage)stage.draw(Yt,P,G,U,ke,audience,ie,t);
 else if(window.__useOriginalStage)Yt.render(P,G);
 else return;
@@ -5094,8 +5164,8 @@ Ni(stage?.camera??G);
 <script defer src="./assets/mayoiuta-contact.js?v=stage-3"></script>
 <script defer src="./assets/mayoiuta-idle.js?v=3"></script>
 <script defer src="./assets/audience-avatars.js?v=5"></script>
-<script defer src="./assets/mayoiuta-views.js?v=3"></script>
-<script defer src="./assets/mayoiuta.js?v=stage-11" onerror="window.__stageLoadFailed?.()"></script>
+<script defer src="./assets/mayoiuta-views.js?v=4"></script>
+<script defer src="./assets/mayoiuta.js?v=stage-12" onerror="window.__stageLoadFailed?.()"></script>
 <script>
 (function(){
   const $ = id => document.getElementById(id);
@@ -6268,6 +6338,30 @@ Ni(stage?.camera??G);
       : T("🖥️ タブ・ウィンドウをキャプチャ");
   }
 
+  // Keep the same 960×540 player (and playback clock) in both layouts.
+  // The stage rectangle already excludes the chat column or mobile dock.
+  let projected=false, contextLost=false, screenTransform="";
+  let lastFov="", lastCam="";
+  function fitFlatVideo() {
+    if (!active || projected) return;
+    const scale=Math.min(stageEl.clientWidth/960,stageEl.clientHeight/540);
+    scrEl.style.transform="translate(-50%,-50%) scale("+scale+")";
+  }
+  if (window.ResizeObserver) new ResizeObserver(fitFlatVideo).observe(stageEl);
+  else window.addEventListener("resize",fitFlatVideo);
+
+  const canvas=$("view").querySelector("canvas");
+  canvas?.addEventListener("webglcontextlost",()=>{
+    contextLost=true;
+    projected=false;
+    stageEl.classList.remove("projected");
+    stageEl.style.visibility="visible";
+    stageEl.style.perspective=lastFov="";
+    camEl.style.transform=lastCam="";
+    fitFlatVideo();
+  });
+  canvas?.addEventListener("webglcontextrestored",()=>{contextLost=false});
+
   // Exact Three.js CSS3DRenderer matrix math matching WebGL PerspectiveCamera G & screen at (0, 3.8, -7.55) size 9.6m x 5.4m
   const eps = v => Math.abs(v) < 1e-10 ? 0 : v;
   // Object matrix: scale 0.01 (960px -> 9.6m, 540px -> 5.4m) with negated Y axis for CSS +Y-down -> Three +Y-up, translated to (0, 3.8, -7.55)
@@ -6277,15 +6371,22 @@ Ni(stage?.camera??G);
     const cy = 1.06 + 2.7 * sc + yOff;
     sizeV.textContent = Math.round(sc * 100) + "%";
     yV.textContent = (yOff > 0 ? "+" : "") + yOff.toFixed(2) + "m";
-    scrEl.style.transform = "translate(-50%,-50%) matrix3d(" + sc + ",0,0,0,0," + (-sc) + ",0,0,0,0,1,0,0," + (cy * 100).toFixed(2) + ",-755,1)";
+    screenTransform = "translate(-50%,-50%) matrix3d(" + sc + ",0,0,0,0," + (-sc) + ",0,0,0,0,1,0,0," + (cy * 100).toFixed(2) + ",-755,1)";
+    if (projected) scrEl.style.transform=screenTransform;
+    else fitFlatVideo();
     if (active && window.__setBili3D) window.__setBili3D(true, hideChk.checked, sc, yOff, lightChk.checked, stageChk.checked);
   }
   applySize();
-  let lastFov = "";
-  let lastCam = "";
 
+  // The render loop only reaches here after drawing a complete stage.
+  // Apply the screen's Y flip together with the camera's matching flip.
   window.__syncBili = function(G, W, H) {
-    if (!active) return;
+    if (!active || contextLost) return;
+    if (!projected) {
+      projected=true;
+      scrEl.style.transform=screenTransform;
+      stageEl.classList.add("projected");
+    }
     // Check if camera is in front of the screen and facing roughly toward it (hide if behind or facing audience)
     const e = G.matrixWorldInverse.elements;
     // Screen center (0, 3.8, -7.55) in camera space Z:
