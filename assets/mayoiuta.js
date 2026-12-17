@@ -12,7 +12,6 @@ const positionSheets=()=>{
 new ResizeObserver(positionSheets).observe(bar);
 window.addEventListener('resize',positionSheets);
 positionSheets();
-
 window.__useOriginalStage=true;
 if(!Array.isArray(window.BGM_LIST))return;
 const track=window.BGM_LIST.find(t=>t.performance==='mayoiuta');
@@ -79,11 +78,15 @@ async function decodeTexture(url){
   return texture;
 }
 
+// iPad may request the desktop site and report a Macintosh user agent.
+const mobileDevice=navigator.userAgentData?.mobile ||
+  /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints>0);
+
 function stageTextures(urls,onStep){
   const fallback=new T.TextureLoader();
   // Keep decoded pixels reclaimable on memory-constrained devices.
-  if(!window.createImageBitmap||navigator.deviceMemory<=4||
-      /Android|iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.maxTouchPoints>1){
+  if(mobileDevice||!window.createImageBitmap||navigator.deviceMemory<=4||navigator.maxTouchPoints>1){
     return {load(url,ready,progress,failed){
       fallback.load(url,tex=>{onStep?.();ready(tex)},progress,failed);
     }};
@@ -102,8 +105,16 @@ function stageTextures(urls,onStep){
 async function inflateUrl(url){
   const response=await fetch(url);
   if(!response.ok)throw new Error('Missing motion asset');
-  const bytes=response.body.pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(bytes).arrayBuffer());
+  const stream=response.body?.pipeThrough
+    ?response.body.pipeThrough(new DecompressionStream('deflate'))
+    :(await response.blob()).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function fetchBuffer(url){
+  const response=await fetch(url);
+  if(!response.ok)throw new Error('Missing motion asset');
+  return response.arrayBuffer();
 }
 
 function decodeDelta(bytes,stride){
@@ -119,15 +130,22 @@ function decodeFloat32(bytes){
 
 async function loadStageBase(){
   const stage=track.stage;
-  if(!stage||typeof DecompressionStream!=='function'){
+  const mobile=mobileDevice&&stage?.mobile;
+  const layout=mobile||stage;
+  const streaming=typeof DecompressionStream==='function';
+  if(!stage||(!streaming&&!mobile)){
     basePct=-1;syncHdButton();
     await loadConcert('mayoiuta',track);
     mayoMotionLoaded=true;
     return;
   }
-  const hasIdle=Array.isArray(stage.idle?.sizes)&&typeof stage.idle?.url==='string';
+  const preload=document.createElement('link');
+  preload.rel='preload';preload.as='script';preload.href=layout.script;
+  document.head.appendChild(preload);
+
+  const hasIdle=streaming&&Array.isArray(stage.idle?.sizes)&&typeof stage.idle?.url==='string';
   const motionCount=hasIdle?1:stage.motion.length;
-  const totalSteps=stage.textures.length+motionCount+2;
+  const totalSteps=layout.textures.length+motionCount+2;
   let doneSteps=0;
   const step=()=>{
     doneSteps++;
@@ -136,7 +154,7 @@ async function loadStageBase(){
   };
   basePct=0;syncHdButton();
 
-  const loader=stageTextures(stage.textures,step);
+  const loader=stageTextures(layout.textures,step);
   const motionJob=hasIdle
     ?inflateUrl(stage.idle.url).then(all=>{
       step();
@@ -147,16 +165,20 @@ async function loadStageBase(){
         return slice;
       });
     })
-    :Promise.all(stage.motion.map(url=>inflateUrl(url).then(b=>{step();return b}))).then(list=>{
+    :Promise.all(stage.motion.map(url=>
+      (streaming?inflateUrl(url):fetchBuffer(url)).then(b=>{step();return b})
+    )).then(list=>{
       mayoMotionLoaded=true;
       return list;
     });
 
   try{
     window.mayoDecoded={loader,motion:await motionJob};
-    await loadConcert('mayoiuta',track,stage.script);
+    await loadConcert('mayoiuta',track,layout.script);
     step();
   }catch(error){
+    // A failed mobile request must not trigger a second, full-size decode.
+    if(mobile)throw error;
     console.warn('Loading the self-contained stage instead',error);
     basePct=-1;syncHdButton();
     await loadConcert('mayoiuta',track);

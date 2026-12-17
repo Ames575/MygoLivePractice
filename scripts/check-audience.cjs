@@ -199,7 +199,7 @@ function checkPenlightGrips(){
       await page.click('#cam');
       await page.waitForFunction(key=>mayo.view===key&&!mayo.performing,key);
     }
-    await nextCam('tpp-fist');await nextCam('fpp-fist');await nextCam('side-fist');await nextCam('stage-fist');
+    await nextCam('free');await nextCam('tpp-fist');await nextCam('fpp-fist');await nextCam('side-fist');await nextCam('stage-fist');
     const glError=await page.evaluate(()=>qaRenderer.getContext().getError());
     assert.equal(glError,0);
     console.log('errors',JSON.stringify({errors,consoleErrors:consoleErrors.slice(0,5)}));

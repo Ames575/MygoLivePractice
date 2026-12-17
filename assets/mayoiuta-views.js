@@ -17,8 +17,10 @@ window.createMayoViews = function(T, cast, host) {
   const label = document.getElementById('camName');
   const picker = document.getElementById('camPick');
   const select = document.getElementById('viewSelect');
-  const options = new Map([['auto','自动运镜'], ...fixed.map(v=>[v.k,v.n]),
+  const options = new Map([['auto','自动运镜'], ...fixed.filter(v=>v.k!=='free').map(v=>[v.k,v.n]),
                            ...Array.from(members, ([k,v])=>[k,v.name])]);
+  const free = fixed.find(v=>v.k==='free');
+  if (free) options.set(free.k,free.n);
   const keys = [...options.keys()];
   for (const [key,name] of options) select.add(new Option(name,key));
   const params = new URLSearchParams(location.search);

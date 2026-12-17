@@ -199,7 +199,7 @@ async function inspect(){
   const eyes=['Tomori','Anon','Soyo','Raana','Taki'];
   const poses=()=>p.evaluate(()=>Object.values(mayo.cast).map(c=>c.byName.Head.quaternion.toArray()));
   const heldPose=await poses();
-  for(const key of ['tpp','fpp','side','stage','oshi','wide',...eyes.map(id=>id.toLowerCase()),'auto']){
+  for(const key of ['tpp','fpp','side','stage','oshi','wide',...eyes.map(id=>id.toLowerCase()),'free','auto']){
    await p.click('#cam');await step();
    assert.equal(await p.evaluate(()=>mayo.view),key);
    assert.equal(await p.inputValue('#viewSelect'),key);
@@ -288,7 +288,7 @@ async function inspect(){
   await p.click('#bgmStop');await assertIdle('stop during fist cue');
   // Exercise generic playback with a local import, independent of the built-in catalogue.
   const expected=['迷星叫 (190 BPM)'];
-  if(await p.evaluate(()=>!!mayo.tanebi))expected.push('焚音打 (190 BPM)');
+  if(await p.evaluate(()=>BGM_LIST.some(t=>t.performance==='tanebi')))expected.push('焚音打 (190 BPM)');
   assert.deepEqual(await p.locator('#bgmOptions .bgmOption').allTextContents(),expected);
   const audio=await p.request.get(new URL('music/迷星叫.mp3',fixture).href);
   assert.equal(audio.status(),200);
