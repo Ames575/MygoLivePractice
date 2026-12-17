@@ -7,6 +7,7 @@ const url=new URL(process.env.SIM_URL||'http://127.0.0.1:18772/');
 assert.equal(url.hostname,'127.0.0.1');
 assert.equal(url.protocol,'http:');
 url.searchParams.set('song','tanebi');
+url.searchParams.set('avatar','tomori');
 const chrome=process.argv.includes('--chrome');
 const app=chrome?'Google Chrome':'Microsoft Edge';
 const dir=path.join(process.env.CHECK_DIR||require('node:os').tmpdir(),chrome?'tanebi-chrome':'tanebi-edge');
@@ -26,6 +27,30 @@ function frame(){
   }));
   return {actors,view:mayo.view,playing:!bgmAudio.paused,at:mayo.time,
     camera:[...mayo.camera.position.toArray(),...mayo.camera.quaternion.toArray(),mayo.camera.fov]};
+}
+
+// Read the skinned audience joints, since the gameplay rig can have a
+// different shoulder and wrist from the avatar it drives.
+function audienceElbow(id){
+  const skin=mayo.cast[id].skins.find(m=>/^body_base_obj$/i.test(m.name));
+  const body=__scene.getObjectByName(id+' · '+skin.name);
+  const {fanInfo,fanJoints}=body.geometry.attributes;
+  const shader={...THREE.ShaderLib.basic,uniforms:{}};
+  body.material.onBeforeCompile(shader);
+  const {data,height}=shader.uniforms.audienceBones.value.image;
+  // The local player is first in the palette in third-person view.
+  if(!body.visible||!body.geometry.instanceCount||Math.floor(fanInfo.getX(0)*height)!==0)
+    throw Error('Missing local audience mesh for '+id);
+  const joint=name=>{
+    const index=skin.skeleton.bones.indexOf(mayo.cast[id].byName[name]);
+    const slot=skin.geometry.attributes.skinIndex.array.indexOf(index);
+    if(index<0||slot<0)throw Error('Missing '+id+' '+name);
+    const pose=new THREE.Matrix4().fromArray(data,16*fanJoints.array[slot]);
+    const bind=skin.skeleton.boneInverses[index].clone().invert();
+    return new THREE.Vector3().setFromMatrixPosition(bind).applyMatrix4(pose);
+  };
+  const elbow=joint('RForeArm');
+  return THREE.MathUtils.radToDeg(joint('RArm').sub(elbow).angleTo(joint('RHand').sub(elbow)));
 }
 
 (async()=>{
@@ -164,6 +189,19 @@ function frame(){
         const arm=__playerRig.limbs[1];
         return arm.W.z-arm.S.z<-.48&&tomoriFist.classList.contains('contact');
       }));
+      await menu(false);
+      await p.selectOption('#viewSelect','tpp');
+      const angles={};
+      for(const id of cast){
+        await tick();
+        const angle=await p.evaluate(audienceElbow,id);
+        assert(angle>168, id+' bent elbow at '+meet+'s: '+angle.toFixed(1)+' degrees');
+        angles[id]=+angle.toFixed(1);
+        await p.click('#audienceAvatar');
+      }
+      console.log('Audience elbow angles at '+meet+'s',angles);
+      await p.selectOption('#viewSelect','auto');await tick();
+      assert(await p.evaluate(()=>mayo.view==='auto'&&__playerRig.avatar==='tomori'));
       await seek(release);assert(!await fist.isVisible());
       await seek(end);assert(await p.evaluate(()=>__playerRig.pens[1].visible));
       await seek(ready);assert.equal(await fist.getAttribute('aria-pressed'),'false');
