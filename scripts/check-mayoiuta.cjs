@@ -96,8 +96,7 @@ async function inspect(){
   const select=async i=>{
    await menu(true);await p.click('#bgmSel');await p.click('#bgmOption-'+i);
   };
-  // Hold the data request open after the UI becomes interactive. No legacy
-  // canvas should be painted before the first complete five-person frame.
+  // Lightweight stage renders immediately with zero concert downloads until requested.
   let release;
   const hold=new Promise(resolve=>{release=resolve});
   const dataRoute='**/*mayoiuta.local.js*';
@@ -105,10 +104,15 @@ async function inspect(){
   try{
    await p.goto(fixture.href,{waitUntil:'domcontentloaded'});
    await p.click('#snCloseX');
+   await step();
+   assert.equal(await p.getAttribute('#view','aria-busy'),null);
+   assert.equal(await p.isVisible('#view canvas'),true);
+   assert.equal(await p.evaluate(()=>document.querySelectorAll('script[src*="mayoiuta.local.js"]').length),0);
+   assert.equal(await p.getAttribute('#hdModelBtn','aria-pressed'),'false');
+   await p.click('#hdModelBtn');
    await p.waitForSelector('script[src*="mayoiuta.local.js"]',{state:'attached'});
    await step();
-   assert.equal(await p.getAttribute('#view','aria-busy'),'true');
-   assert.equal(await p.isVisible('#view canvas'),false);
+   assert.equal(await p.isVisible('#view canvas'),true);
    await menu(true);await menu(false);
    await shot('loading');
   }finally{release()}
@@ -284,7 +288,7 @@ async function inspect(){
   await p.click('#bgmStop');await assertIdle('stop during fist cue');
   // Exercise generic playback with a local import, independent of the built-in catalogue.
   const expected=['迷星叫 (190 BPM)'];
-  if(await p.evaluate(()=>!!mayo.tanebi))expected.push('焚音打 (190 BPM)');
+  if(await p.evaluate(()=>BGM_LIST.some(t=>t.performance==='tanebi')))expected.push('焚音打 (190 BPM)');
   assert.deepEqual(await p.locator('#bgmOptions .bgmOption').allTextContents(),expected);
   const audio=await p.request.get(new URL('music/迷星叫.mp3',fixture).href);
   assert.equal(audio.status(),200);

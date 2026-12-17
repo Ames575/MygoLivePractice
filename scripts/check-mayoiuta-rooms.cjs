@@ -330,7 +330,7 @@ async function song(host,guest) {
     await panel(p,'bgm',true);
     await p.click('#bgmSel');
     const options=p.locator('#bgmOptions .bgmOption');
-    assert.equal(await options.count(),await p.evaluate(()=>mayo.tanebi?2:1));
+    assert.equal(await options.count(),await p.evaluate(()=>BGM_LIST.some(t=>t.performance==='tanebi')?2:1));
     assert.match(await options.first().textContent(),/^迷星叫/);
     await options.first().click();
     await p.click('#bgmGo');

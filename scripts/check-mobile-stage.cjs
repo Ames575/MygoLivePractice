@@ -34,11 +34,18 @@ async function check(browser, label, options, mobile, legacy=false) {
     for (const reload of (label==='iPhone' ? [false,true] : [false])) {
       if (reload) await page.reload({waitUntil:'domcontentloaded'});
       else await page.goto(base.href,{waitUntil:'domcontentloaded'});
+      if (await page.isVisible('#snCloseX')) await page.click('#snCloseX');
+      const startupRequests=await page.evaluate(()=>
+        performance.getEntriesByType('resource').filter(r=>new URL(r.name).pathname.startsWith('/assets/concert/')).length
+      );
+      assert.equal(startupRequests,0);
+      await page.click('#hdModelBtn');
       await page.waitForFunction(()=>window.mayo?.active&&mayo.camera||!document.querySelector('#stageRetry').hidden);
-      const result=await page.evaluate(mobile=>{
+      const result=await page.evaluate(({mobile,legacy})=>{
         const stage=BGM_LIST.find(t=>t.performance==='mayoiuta').stage;
         const chosen=mobile?stage.mobile:stage;
-        const expected=new Set([chosen.script,...chosen.textures,...stage.motion]);
+        const motionParts=!legacy&&stage.idle?[stage.idle.url]:stage.motion;
+        const expected=new Set([chosen.script,...chosen.textures,...motionParts]);
         const requests=performance.getEntriesByType('resource').filter(r=>new URL(r.name).pathname.startsWith('/assets/concert/'));
         const seen=new Set(requests.map(r=>new URL(r.name).pathname));
         return {
@@ -47,7 +54,7 @@ async function check(browser, label, options, mobile, legacy=false) {
           legacy:performance.getEntriesByType('resource').some(r=>new URL(r.name).pathname==='/assets/mayoiuta.local.js'),
           people:Object.keys(window.mayo?.cast||{}).length
         };
-      },mobile);
+      },{mobile,legacy});
       console.log(label, reload?'reload':'first', JSON.stringify(result));
       assert.deepEqual(errors,[]);
       assert.equal(result.people,5);

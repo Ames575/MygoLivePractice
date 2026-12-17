@@ -540,9 +540,8 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
 .sheet .tabp[data-tab=help] .helpTopBtns .tutBtn { margin-bottom: 0; }
 </style>
 <link rel="stylesheet" href="./assets/wotagei.css?v=12">
-<link rel="stylesheet" href="./assets/mayoiuta.css?v=stage-7">
+<link rel="stylesheet" href="./assets/mayoiuta.css?v=stage-8">
 <link rel="stylesheet" href="./assets/action-slots.css?v=a7928748b876">
-<link rel="preload" as="script" href="./assets/wotagei-public-poses.js" fetchpriority="low">
 </head>
 <body>
 
@@ -568,13 +567,14 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
 <h1 class="sr">Live模拟器：在浏览器中还原偶像 Live 最前排打 Call 与地下艺应援的免费 3D 模拟器</h1>
 
 <div id="biliStage" data-nosnippet><div id="biliCam"><div id="biliScreen"></div></div></div>
-<div id="view" aria-busy="true"></div>
+<div id="view"></div>
 <button type="button" id="stageRetry" hidden data-nosnippet></button>
 <div id="err" data-nosnippet>无法启动 3D 渲染，请使用支持 WebGL 的浏览器打开。</div>
 
 <div id="bar" data-nosnippet>
   <div class="grp">
     <button class="b" id="bgmBtn" type="button" aria-expanded="false" aria-controls="bgmPanel">🎵 BGM</button>
+    <button class="b" id="hdModelBtn" type="button" aria-pressed="false" title="按需加载五人精细角色与舞台模型" hidden>✨ 精细模型</button>
     <div id="modes" hidden>
       <button class="b" id="normalMode" type="button" aria-pressed="false">普通</button>
       <button class="b" id="liveMode" type="button" aria-pressed="true">演出</button>
@@ -1141,7 +1141,7 @@ body.photo-mode #pad { opacity: 0; pointer-events: none; }
 </div>
 
 <script src="./assets/three.min.js"></script>
-<script src="./assets/mayoiuta-crowd.js?v=2"></script>
+<script src="./assets/mayoiuta-crowd.js?v=3"></script>
 <script src="./assets/free-camera.js?v=1"></script>
 <script src="./assets/room-voice.js?v=zh-only-1"></script>
 <script>
@@ -1942,7 +1942,7 @@ function followTomori(t,state,rig,arm){
   const weight=nt(0,.16,t-start)*(1-nt(cue.hide,cue.end,time));
   if(weight<=0)return false;
   const {S,E,W,pt,idle}=arm;
-  if(cue.id){
+  if(cue.id&&window.mayo?.cast?.Tomori){
     // Close by the chest on an early tap. Reach toward the singer on
     // her downbeat, independent of camera choice and player seating.
     const reach=nt(cue.send,cue.meet,time);
@@ -2071,7 +2071,7 @@ vt(l.upper,l.S,l.E),vt(l.fore,l.E,l.W),l.hand.position.copy(l.W);const z=Math.ma
 l.uprightGrip=canHold&&!armPose&&!prShow&&!fShow;
 const swingPitch = hiShow ? .05-.45*hUp+.72*hPn : .05+.66*bSw;
 l.finger.visible=!crkShow&&!uShow&&!fShow&&!swShow&&!hiShow&&!(canHold&&hItem>0)&&(prShow||H||q||!e.wave&&C>.6&&lt<.3&&O<.3&&e.kc<.3&&e.cl<.3),l.finger.visible&&(prShow?l.tip.set(0,Math.sin(e.prAng||0),-Math.cos(e.prAng||0)):H?l.tip.set(0,1,0):q&&l.tip.set(0,-1,0),l.tip.multiplyScalar(.12).add(l.W),vt(l.finger,l.W,l.tip));if(crkShow){pSt.visible=pGl.visible=uRg.visible=!1;uRig.g.visible=!0;l.hand.visible=!1;l.gripG.visible=!0;if(uHs&&uTr){const _tN=uTr.length;for(let _k=0;_k<_tN;_k++)uTr[_k].visible=!1;for(let _k=0;_k<=_tN;_k++)uHs[_k].on=!1}const _cp=Math.min(1,(e.uoCrkT||0)/.46),fl=.92+.08*Math.sin(t*48+w);N.set(-w*.62,.72,-.3).normalize();uRig.g.position.copy(l.W);uRig.g.quaternion.setFromUnitVectors(zt,N);l.gripG.position.copy(l.W);l.gripG.quaternion.copy(uRig.g.quaternion);_applyUoRig(uRig,e.uoType,e.uoBri||0,fl,1);if(w>0&&a.uoSpark){const _sp=_cp>=.48&&_cp<=.82&&(e.uoBri||0)>5;a.uoSpark.visible=_sp;if(_sp){const _sf=Math.pow(1-(_cp-.48)/.34,1.35),_bm=Math.min(1.75,(e.uoBri||350)/350),_ud=a.uoSpark.userData;a.uoSpark.position.copy(l.W).addScaledVector(N,.22);const other=a.uoRigs[0].g;Jn.set(0,.22,0).applyQuaternion(other.quaternion).add(other.position);a.uoSpark.position.lerp(Jn,.5);const _r=.42+.55*(1-_sf)*_bm;_ud.s1.scale.set(_r,_r,1);_ud.m1.opacity=Math.min(1,_sf*1.05*_bm);_ud.s2.scale.set(_r*2.4,_r*.45,1);_ud.m2.opacity=Math.min(.95,_sf*.9*_bm)}}}else if(uShow){if(w>0&&a.uoSpark)a.uoSpark.visible=!1;pSt.visible=pGl.visible=!1;uRig.g.visible=!0;l.hand.visible=!1;l.gripG.visible=!0;const uA=(e.uoPh||0)+(w>0?Math.PI+(e.uoDriftA||0):0),uSpd=Math.min(1.35,Math.max(.25,(e.uoV||20)/34)),fl=.88+.12*Math.sin(uA*2+w),_cAng=.384+(e.uoDriftC||0)*(w>0?1:.85),_cS=Math.sin(_cAng),_cC=Math.cos(_cAng),_dY=(e.uoDriftY||0)*(w>0?1:-.8),_dZ=(e.uoDriftZ||0)*(w>0?1:-.8),_uRs=e.uoDriftR||1;N.set(-w*_cC,Math.cos(uA)*_cS+_dY*.45,-Math.sin(uA)*_cS+_dZ*.45).normalize();uRig.g.position.copy(l.W);uRig.g.quaternion.setFromUnitVectors(zt,N);l.gripG.position.copy(l.W);l.gripG.quaternion.copy(uRig.g.quaternion);const _bn=_applyUoRig(uRig,e.uoType,e.uoBri||0,fl,e.ug*(.88+.18*uSpd));Jn.copy(l.W).addScaledVector(N,.265);const _lit=_bn>.01;uRg.visible=_lit;if(uHs&&uTr){const _tN=uTr.length;if(_lit){for(let _k=_tN;_k>0;_k--){uHs[_k].t.copy(uHs[_k-1].t);uHs[_k].on=uHs[_k-1].on}uHs[0].t.copy(Jn);uHs[0].on=!0;for(let _k=0;_k<_tN;_k++){const _m=uTr[_k],_ok=uHs[_k].on&&uHs[_k+1].on&&uHs[_k].t.distanceToSquared(uHs[_k+1].t)>1e-5;_m.visible=_ok;if(_ok){vt(_m,uHs[_k].t,uHs[_k+1].t);_m.material.opacity=Math.min(.92,Math.pow(1-_k/_tN,1.35)*(.62+.14*fl)*e.ug*uSpd*Math.min(1.65,_bn))}}}else{for(let _k=0;_k<_tN;_k++)uTr[_k].visible=!1;for(let _k=0;_k<=_tN;_k++)uHs[_k].on=!1}}if(_lit){uRg.position.copy(Jn);uRg.rotation.set(_dZ*.45,_dY*.45,-w*Math.PI/2+_dY*.22);uRg.scale.set(_uRs,.75+.25*e.ug,_uRs);uRg.material.opacity=Math.min(.42,e.ug*uSpd*(.16+.05*Math.sin(uA*1.5+w))*Math.min(1.65,_bn))}}else{if(w>0&&a.uoSpark)a.uoSpark.visible=!1;uRg.visible=!1;if(uHs&&uTr){const _tN=uTr.length;for(let _k=0;_k<_tN;_k++)uTr[_k].visible=!1;for(let _k=0;_k<=_tN;_k++)uHs[_k].on=!1}const zAim=Math.max(C,e.kc,lt,O*.55,e.aa*.45);if(canHold&&hItem===1){uRig.g.visible=!1;pSt.visible=pGl.visible=!0;(hiShow||swShow?N.set(w*.1,Math.cos(swingPitch),-Math.sin(swingPitch)):prShow?N.set(0,Math.sin(e.prAng||0),-Math.cos(e.prAng||0)):fShow?N.subVectors(l.W,l.S):N.subVectors(l.W,l.E).normalize().multiplyScalar(zAim).addScaledVector(zt,1-zAim)).normalize();l.hand.visible=!1;l.gripG.visible=!0;l.gripG.position.copy(l.W);l.gripG.quaternion.setFromUnitVectors(zt,N);Jn.copy(l.W).addScaledVector(N,-.03);N.multiplyScalar(.35).add(l.W);vt(pSt,Jn,N);vt(pGl,l.W,N)}else if(canHold&&hItem===2){pSt.visible=pGl.visible=!1;uRig.g.visible=!0;l.hand.visible=!1;l.gripG.visible=!0;const fl=.9+.1*Math.sin(t*42+w);(hiShow||swShow?N.set(w*.1,Math.cos(swingPitch),-Math.sin(swingPitch)):prShow?N.set(0,Math.sin(e.prAng||0),-Math.cos(e.prAng||0)):fShow?N.subVectors(l.W,l.S):N.subVectors(l.W,l.E).normalize().multiplyScalar(zAim).addScaledVector(zt,1-zAim)).normalize();uRig.g.position.copy(l.W);uRig.g.quaternion.setFromUnitVectors(zt,N);l.gripG.position.copy(l.W);l.gripG.quaternion.copy(uRig.g.quaternion);_applyUoRig(uRig,e.uoType,e.uoBri||0,fl,1)}else if(canHold&&w>0&&hItem===3&&pkRig){pSt.visible=pGl.visible=uRig.g.visible=!1;pkRig.g.visible=!0;l.hand.visible=!1;l.gripG.visible=!0;(hiShow||swShow?N.set(w*.1,Math.cos(swingPitch),-Math.sin(swingPitch)):prShow?N.set(0,Math.sin(e.prAng||0),-Math.cos(e.prAng||0)):fShow?N.subVectors(l.W,l.S):N.subVectors(l.W,l.E).normalize().multiplyScalar(zAim).addScaledVector(zt,1-zAim)).normalize();const _pw=armPose?0:(l._pkW||0);_pkY.set(.06,.995,-.07).normalize().multiplyScalar(_pw).addScaledVector(N,1-_pw).normalize();const _yw=e.yaw||0;_pkBack.set(-Math.sin(_yw),0,Math.cos(_yw));_pkX.crossVectors(_pkY,_pkBack);if(_pkX.lengthSq()<1e-4)_pkX.set(Math.cos(_yw),0,Math.sin(_yw));_pkX.normalize();_pkZ.crossVectors(_pkX,_pkY).normalize();_pkMat4.makeBasis(_pkX,_pkY,_pkZ);pkRig.g.quaternion.setFromRotationMatrix(_pkMat4);pkRig.g.position.copy(l.W).addScaledVector(_pkZ,-.024).addScaledVector(_pkY,.01);l.gripG.position.copy(l.W);l.gripG.quaternion.copy(pkRig.g.quaternion);_applyPeacockRig(pkRig,e.pkBri||900,t)}else{pSt.visible=pGl.visible=uRig.g.visible=!1;l.hand.visible=!0;l.gripG.visible=!1}}});
-window.mayo?.fans?.player(a,e.yaw,a.wotPid||a.avatarKey||(a===ie&&T?window.__myPid:null));
+if(window.mayo?.enabled)window.mayo.fans?.player(a,e.yaw,a.wotPid||a.avatarKey||(a===ie&&T?window.__myPid:null));
 }let bt=140,Vt=0;window.__resetBeat=(seconds=0)=>{Vt=_()-seconds};const _=()=>performance.now()/1e3,Nt=()=>60/bt;let V=null;function ci(t){V||(V={n:0,land:t}),V.n++}function li(t){V&&(V.land=t)}function fi(){V=null}function Ae(t,e){n.jumps=(n.jumps||0)+1,M("jump"),n.vy=Qn*n.power,n.ground=!1,n.launchT=t,n.relT=null,n.simT=e??null,n.live=e==null&&n.held,ci(t),!n.lock&&window.__emitAct&&window.__emitAct("j0",{p:+n.power.toFixed(2),d:e==null?null:+e.toFixed(3)})}const Wt=()=>n.wSit||n.sit>.08,wt=()=>n.wLift||Wt()||!!n.surf||!!n.landOn;function Xe(t){const e=n.pre;return n.pre=null,!e||wt()?!1:(Ae(t,e.dur),!0)}function Ot(t){t&&(wt()||n.init==="flip")||(t&&M("lock"),t&&n.tate&&st(!1),n.lock=t,r("bJ").classList.toggle("lock",t),r("bJt").textContent=t?__T("LOCK"):__T("JUMP"),t&&(n.pre=null,n.lockT=V&&V.n>1&&isFinite(n.lastHold)?n.lastHold:1/0,n.ground&&!n.init&&Ae(_(),null)),window.__emitAct&&window.__emitAct("lk",{v:t?1:0,lt:isFinite(n.lockT)?+n.lockT.toFixed(3):99}))}function Xt(t,e){e&&M("guts_lock"),n[t<0?"gLk":"gRk"]=e,r(t<0?"bL":"bR").classList.toggle("glock",e),window.__emitAct&&window.__emitAct("gt",{s:t<0?-1:1,v:e?1:0})}function st(t){t&&(wt()||n.init)||(t&&M("tate"),t&&Ot(!1),n.tate=t,n.tatePend=!1,t?(n.tateT0=_(),n.pre=null,n.nx=null):(n.bob=0,Xt(-1,!1),Xt(1,!1),n.gLh=n.gRh=!1,r("bL").classList.remove("on"),r("bR").classList.remove("on")),r("bJ").classList.toggle("tate",t),r("bJt").textContent=t?__T("縦揺れ"):__T("JUMP"),r("bLt").textContent=t?__T("ガッツ"):__T("左上げ振り"),r("bRt").textContent=t?__T("ガッツ"):__T("右上げ振り"),r("bLe").textContent=t?__T("→ 固定"):"",r("bRe").textContent=t?__T("← 固定"):""),window.__emitAct&&window.__emitAct("tt",{v:t?1:0})}function qe(){if(n.wSit){Ie();return}if(n.lock){Ot(!1);return}if(n.tate&&st(!1),n.held=!0,r("bJ").classList.add("on"),wt())return;const t=_();n.ground&&!n.init?Ae(t,null):n.pre={t0:t,dur:null}}function se(){const t=_(),wasLive=n.live;n.pre&&n.pre.dur==null&&n.held?n.pre.dur=t-n.pre.t0:n.live&&(n.live=!1,n.relT=t),n.held=!1,r("bJ").classList.remove("on"),wasLive&&window.__emitAct&&window.__emitAct("j1")}function ui(t,e){}function ptR(e){n.wR!==e&&(e&&(n.init==="arch"||n.init==="flip")||(n.wR=e,e&&M("point"),r("cPoint").classList.toggle("on",e),window.__emitAct&&window.__emitAct("pt",{v:e?1:0})))}function na(t,e,a){t.addEventListener("pointerdown",i=>{i.preventDefault();try{t.setPointerCapture(i.pointerId)}catch{}e()}),["pointerup","pointercancel","lostpointercapture"].forEach(i=>t.addEventListener(i,o=>{a()})),t.addEventListener("contextmenu",i=>i.preventDefault())}const $e=.4,aa=.8;function Ze(t,e){if(t>aa){M("flip"),n.init="flip",n.initT=e,n.flipT=0,n.flipHit=!1,n.arch=0,window.__emitAct&&window.__emitAct("ar",{fl:1});return}const a=t/aa;n.amp=.35+.65*a,n.dur=.42+.28*a,n.init="arch",n.initT=e,M("shodo"),window.__emitAct&&window.__emitAct("ar",{fl:0,a:+n.amp.toFixed(2),d:+n.dur.toFixed(2)})}const qt=Math.PI,Qe=1.02,ia=2.9,$t=[[0,1.43,.6,.93,.62,.05,.62,.05,.62,1,0],[.28,1.35,.46,1.56,.91,2.19,1.55,2.19,1.55,1,0],[.5,1.45,.22,1.95,.24,2.85,.27,2.85,.27,1,0],[.68,1.3,-.02,1.66,-.36,1.98,-1.2,1.98,-1.2,1,0],[.88,.62,-.25,.55,-.74,1.05,-1.45,.95,-1.45,.3,0],[1.02,.24,-.32,.17,-.82,.42,-1.46,.3,-1.5,0,0],[2.9,.24,-.32,.17,-.82,.1,-1.6,.1,-1.62,0,0],[3.35,.8,-.38,.4,-.62,.05,-.95,.05,-.9,.3,.4],[3.8,1.43,-.34,.93,-.36,.05,-.36,.05,-.36,1,qt],[4.02,1.62,-.08,1.15,-.05,.2,-.3,1.35,.05,1,qt],[4.2,1.72,.14,1.24,.2,.5,-.12,.62,.56,1,qt],[4.55,1.74,.26,1.26,.22,.52,-.1,.45,.62,1,qt],[4.9,1.62,.52,1.14,.5,1.25,.22,.05,.62,1,qt],[5.25,1.43,.62,.93,.62,.05,.62,.05,.62,.2,qt],[5.75,1.43,.6,.93,.62,.05,.62,.05,.62,1,0]],hi=$t[$t.length-1][0],oa=new Array(11);function pi(t){let e=0;for(;e<$t.length-2&&t>=$t[e+1][0];)e++;const a=$t[e],i=$t[e+1],o=Math.min(1,Math.max(0,(t-a[0])/(i[0]-a[0])));for(let c=1;c<11;c++)oa[c]=a[c]+(i[c]-a[c])*o;return oa}
 // Ground half of the flip above, rebased so t=0 is the touchdown pose.
 // Columns match $t: chestY/Z, hipY/Z, leg A Y/Z, leg B Y/Z, arm weight, yaw.
@@ -2464,10 +2464,10 @@ function Ne(t){
     if(t!==true)window.mygoWotagei.toggleCircleCamera();
     return;
   }
-  if(t!==true&&window.mayo?.views.next())return;
+  if(t!==true&&window.mayo?.enabled&&window.mayo.views.next())return;
   // Only manual cycling may enter the free camera.
   gi((He+1)%(t===true ? Bt.length-1 : Bt.length),t===true);
-  if(window.mayo)r("viewSelect").value=Bt[He].k;
+  if(window.mayo?.enabled)r("viewSelect").value=Bt[He].k;
 }{const t=new URLSearchParams(location.search).get("view"),e=Bt.findIndex(a=>a.k===t);e>0&&(He=e,re=!0,r("camName").textContent=__T(Bt[e].n))}const ma=()=>Math.floor((_()-Vt)/Nt()/pn);r("autoCam").addEventListener("change",t=>{ua=t.target.checked,_e=ma()}),r("autoN").addEventListener("change",t=>{pn=+t.target.value,_e=ma()}),r("camCut").addEventListener("change",t=>{ha=t.target.value==="1"}),r("bamiDir").addEventListener("change",hn),r("bamiN").addEventListener("input",hn),r("cam").addEventListener("click",Ne);const m={on:!1,yaw:0,pitch:0,tYaw:0,tPitch:0,cYaw:0,cPitch:0,oYaw:0,oPitch:0,mul:1,baseB:null,baseG:null},ga=.09,Oe=Math.PI/10,ya=3,yi=.35/.09;function ba(t){if(!m.on)return;const e=t.beta,a=t.gamma;if(e==null||a==null)return;if(m.baseB==null){m.baseB=e,m.baseG=a;return}const i=(e-m.baseB)*Math.PI/180*ga,o=(a-m.baseG)*Math.PI/180*ga;m.tPitch=Math.max(-Oe,Math.min(Oe,i)),m.tYaw=Math.max(-Oe,Math.min(Oe,o)),m.oPitch=i-m.tPitch,m.oYaw=o-m.tYaw}async function bi(t){if(t){try{if(typeof DeviceOrientationEvent<"u"&&typeof DeviceOrientationEvent.requestPermission=="function"&&await DeviceOrientationEvent.requestPermission()!=="granted"){r("gyro").checked=!1;return}}catch{r("gyro").checked=!1;return}m.on=!0,m.baseB=null,m.baseG=null,m.yaw=0,m.pitch=0,M("gyro"),addEventListener("deviceorientation",ba,!0)}else m.on=!1,m.yaw=0,m.pitch=0,m.cYaw=0,m.cPitch=0,m.oYaw=0,m.oPitch=0,m.mul=1,removeEventListener("deviceorientation",ba,!0)}r("gyro").addEventListener("change",t=>{bi(t.target.checked),E("gyro",t.target.checked?"on":"off")});function Ea(){if(freeCamera.active)freeCamera.reset();M("look_reset"),m.cYaw=m.cPitch=m.yaw=m.pitch=m.tYaw=m.tPitch=m.oYaw=m.oPitch=0,m.baseB=m.baseG=null,W.yaw=W.pitch=0}r("lookReset").addEventListener("click",Ea);let xa=!1;
 let hudMode=0;
 function mn(){
@@ -2551,7 +2551,7 @@ window.addEventListener("roommediachange", ({detail}) => {
   applyRealPlayersOnly(code !== null || soloRealPlayersOnly);
 });
 function showStagePerformers(){
-  return !window.__hideBand && (window.mayo?.active || !realPlayersOnly.checked);
+  return !window.__hideBand && ((window.mayo?.enabled && window.mayo?.active) || !realPlayersOnly.checked);
 }
 function _roomPlayerId(){
   const key="masai.room.player";
@@ -4090,7 +4090,7 @@ function Ui(t,e,a){
       o.arms[1].rotation.set(-.72+.08*Math.sin(ph*Math.PI/2),0,-.48+.1*Math.sin(ph*Math.PI/2))
     }
   });
-  if(window.mayo?.active){
+  if(window.mayo?.enabled&&window.mayo?.active){
     for(const member of U){
       member.g.position.set(member.cx,at+.04,member.cz);
       member.g.rotation.set(0,0,0);
@@ -5126,7 +5126,7 @@ let lastJump=0, cameraGain=0, aimGain=0;
 function Wa(){requestAnimationFrame(Wa);
 if(viewportDirty)Ia();
 const t=_();let e=Math.min(.05,t-Va);Va=t,Ki(e),surfUi(),n.landOn&&(n.landT+=e,n.landT>=LAND_LEN&&(n.landOn=0,n.landZ=0,surfEmit(0)));const a=Math.max(1,Math.ceil(e/.008)),i=e/a;n.surf&&surfStep(e);for(let p=0;p<a;p++)if(n.surf!==1&&!n.ground){const g=t-e+i*(p+1),y=n.lock?g-n.launchT<n.lockT:n.simT!=null?g-n.launchT<n.simT:n.live,K=n.vy>0?y?ta:si:ri;n.vy-=K*i,n.y+=n.vy*i,n.y<=0&&(n.lastHold=n.lock?n.lockT:n.simT!=null?n.simT:n.relT!=null?n.relT-n.launchT:1/0,n.y=0,n.surf>=3&&surfEmit(3,n.surf===4),n.surf===3&&(n.landOn=1,n.landT=0,n.landZ=n.z),n.surf=0,n.crouch=Math.min(1,Math.abs(n.vy)/5.5),Fe(.2*n.crouch,.15+.4*n.crouch,70),n.vy=0,n.ground=!0,n.live=!1,li(g),n.tatePend?(n.tatePend=!1,n.nx=null,n.pre=null,st(!0)):n.lock?n.wLift||Ae(g,null):tn(g)||Xe(g))}if(n.shake=0,n.tate){const p=(t-n.tateT0)/(Nt()*2),g=te(p),y=g/.5,K=Math.floor(p)%2===0;n.bob=y<1?1.04*y*(1-y):0,n.pump=K?Math.sin(Math.PI*Math.min(1,y)):0,y>=1&&(n.crouch=Math.max(n.crouch,.28*Math.sin(Math.PI*(g-.5)/.5)))}else n.bob=0,n.pump=0;if(n.gl+=((n.tate&&(n.gLh||n.gLk)?1:0)-n.gl)*Math.min(1,e*16),n.gr+=((n.tate&&(n.gRh||n.gRk)?1:0)-n.gr)*Math.min(1,e*16),n.init==="charge")n.swipe||(n.charge=Math.min(1,(t-n.initT)/$e)),n.crouch=.55*n.charge;else if(n.init==="arch"){const p=(t-n.initT)/n.dur;n.crouch*=.8,n.arch=n.amp*Math.sin(Math.PI*Math.min(1,p)),p>=1&&(n.init=null,n.arch=0,tn(t)||Xe(t))}else n.init==="flip"?(n.crouch*=.8,n.flipT=t-n.initT,n.flipT>=Qe&&!n.flipHit&&(n.flipHit=!0,Fe(1,1,380)),n.flipT>=hi&&(n.init=null,tn(t)||Xe(t))):n.crouch+=(0-n.crouch)*Math.min(1,e*(n.ground?9:16));if(n.shakeOn&&n.ground&&(!n.init||n.init==="charge")&&!n.wLift&&!n.wBack&&n.sit<.08){const p=t*Math.PI*4/Nt();n.shake=Math.sin(p)*.035,n.crouch=Math.max(n.crouch,.2+.12*Math.sin(p))}if(n.kickT!=null&&!ca()&&(n.kickT=null),n.kickT!=null){const p=(t-n.kickT)/ra;p>=.5&&n.kickHit<n.kickT&&(n.kickHit=n.kickT+ra*.5,Fe(.9,.6,130)),p>=1?(n.kickT=n.kickOn?t:null,n.ku=n.kickT!=null?0:-1):n.ku=p}else n.ku=-1;{const p=t-n.kickHit;n.kshake=p>=0&&p<.6?-.055*Math.exp(-9*p)*Math.cos(38*p):0}n.shake+=n.kshake,qa.position.z=mt+n.shake,$a.position.z=mt+n.kshake*1.6,n.lift+=((n.wLift&&n.ground?1:0)-n.lift)*Math.min(1,e*4),n.sit+=((n.wSit?1:0)-n.sit)*Math.min(1,e*5),window.mygoWotagei?.refreshCircleLayout?.(),(n.surf||n.landOn)?0:stepAvatarSeat(n,ie,u.myPid,n.bamiX,(n.bamiZ||Ft)+(n.wBack?.32:0)+(n.wLift?.3:0)+(n.wSit?.42:0),e),n.grip+=((n.wBack?0:1)-n.grip)*Math.min(1,e*10),n.pl+=((n.wL?1:0)-n.pl)*Math.min(1,e*18),n.pr+=((n.wR?1:0)-n.pr)*Math.min(1,e*18),(function(){const eL=t-n.swTL,eR=t-n.swTR,aL=eL>=0&&eL<n.swDL+.15&&!Wt(),aR=eR>=0&&eR<n.swDR+.15&&!Wt();if(eL>=0&&eL<n.swDL){const u=eL/n.swDL;n.swVL=u<.28?nt(0,.28,u):1-nt(.28,1,u)}else n.swVL=0;if(eR>=0&&eR<n.swDR){const u=eR/n.swDR;n.swVR=u<.28?nt(0,.28,u):1-nt(.28,1,u)}else n.swVR=0;n.rL=aL;n.rR=aR;r("bUL").classList.toggle("up",aL&&eL<n.swDL*.45);r("bUR").classList.toggle("up",aR&&eR<n.swDR*.45)})(),n.ul+=((n.rL?1:0)-n.ul)*Math.min(1,e*(n.rL?22:11)),n.ur+=((n.rR?1:0)-n.ur)*Math.min(1,e*(n.rR?22:11)),(function(){const ok=!Wt()&&!n.init;const stepH=(st,h,q,t0,tR,u,p)=>{if(!ok)return[0,!1,!1,tR,0,0,!1];if(st===1){const hd=h||(t-t0>=0&&t-t0<.22);if(hd){u=Math.min(1,u+e*7.2);if(u>.72)p=Math.min(1,p+e*10.5)}else{st=2}}else if(st===2){p=Math.max(0,p-e*8.5);u=Math.max(0,u-e*7.2);if(u<=0&&p<=0){u=p=0;if(h||q){st=1;q=!1;t0=t}else{st=0;tR=t}}}return[st,q,t0,tR,u,p,st===1||st===2||(t-tR>=0&&t-tR<.5)]};let rL=stepH(n.hiStL,n.hiHL,n.hiQL,n.hiTL,n.hiRL,n.hiUL,n.hiPL);n.hiStL=rL[0];n.hiQL=rL[1];n.hiTL=rL[2];n.hiRL=rL[3];n.hiUL=rL[4];n.hiPL=rL[5];let rR=stepH(n.hiStR,n.hiHR,n.hiQR,n.hiTR,n.hiRR,n.hiUR,n.hiPR);n.hiStR=rR[0];n.hiQR=rR[1];n.hiTR=rR[2];n.hiRR=rR[3];n.hiUR=rR[4];n.hiPR=rR[5];n.hiL+=((rL[6]?1:0)-n.hiL)*Math.min(1,e*(rL[6]?22:5.9));n.hiR+=((rR[6]?1:0)-n.hiR)*Math.min(1,e*(rR[6]?22:5.9));if(!n.tate){r("bL").classList.toggle("on",n.hiStL===1||n.hiHL);r("bR").classList.toggle("on",n.hiStR===1||n.hiHR)}})(),n.aa+=((n.ai?1:0)-n.aa)*Math.min(1,e*10),(function(){const ec=t-n.clT,act=ec>=0&&ec<n.clD+.26&&!Wt()&&n.init!=="flip";if(ec>=0&&ec<n.clD){const u=ec/n.clD;n.clGap=u<.26?.72*(1-nt(0,.26,u)):nt(.26,1,u);u>=.24&&n.clHit<n.clT&&(n.clHit=n.clT,Fe(.16,.22,30))}else n.clGap=1;n.clap=act;r("cClap").classList.toggle("on",act&&ec<n.clD*.55)})(),n.cl+=((n.clap?1:0)-n.cl)*Math.min(1,e*(n.clap?34:11)),(_stepUoState(n,e,!0),_updFloorUos(t),((window._uoUiT=(window._uoUiT||0)+e)>=.1&&(window._uoUiT=0,_updUoUi())),n.uoV>0&&(n.uoV*=Math.exp(-(t-n.uoT<.15?.9:3.6)*e),n.uoV<1.5&&(n.uoV=0)),n.uoPh=(n.uoPh+n.uoV*e)%2e4,n.uo=n.uoV>1.8&&n.uoSt!==1),(()=>{if(n.uoV>0){const _dr=n.uoV*e/(Math.PI*2),_cl=(v,m)=>Math.max(-m,Math.min(m,v));n.uoRev+=_dr;const _sg=Math.floor(n.uoRev/4);if(_sg!==n.uoSeg){n.uoSeg=_sg;_uoPickWalk()}n.uoDriftA+=n.uoWalkA*_dr;n.uoDriftC=_cl(n.uoDriftC+n.uoWalkC*_dr,.18);n.uoDriftY=_cl(n.uoDriftY+n.uoWalkY*_dr,.26);n.uoDriftZ=_cl(n.uoDriftZ+n.uoWalkZ*_dr,.24);n.uoDriftR=Math.max(.8,Math.min(1.24,n.uoDriftR+n.uoWalkR*_dr));n.uoDriftOx=_cl(n.uoDriftOx+n.uoWalkOx*_dr,.055);n.uoDriftOy=_cl(n.uoDriftOy+n.uoWalkOy*_dr,.055);n.uoDriftOz=_cl(n.uoDriftOz+n.uoWalkOz*_dr,.048)}if(Wt()||n.init==="arch"||n.init==="flip"){n.prSt=0;n.prPh=0;n.prEnd=0;n.prV=0;n.prW=0;n.prAng=0}else if(n.prSt===1){const _rS=Math.min(10,Math.max(4.5,n.prV*.6));n.prW=Math.min(1,n.prW+e*_rS);n.prAng=Math.PI/6;if(n.prW>=1){n.prSt=2}}else if(n.prSt===2){n.prW=1;n.prPh+=n.prV*e;if(n.prPh>=n.prEnd){n.prPh=0;n.prEnd=0;n.prAng=Math.PI/6;n.prSt=3}else{n.prAng=(Math.PI/6)*(.5+.5*Math.cos(n.prPh))}}else if(n.prSt===3){n.prAng=Math.PI/6;n.prW=Math.max(0,n.prW-e*5.2);if(n.prW<=0){n.prW=0;n.prV=0;n.prSt=0}}else{n.prW=0;n.prAng=0;n.prV=0}r("cPress")&&r("cPress").classList.toggle("on",n.prSt===1||n.prSt===2);r("pgBar")&&(r("pgBar").style.width=(n.prSt===1||n.prSt===2?Math.round(Math.min(100,n.prV/.24)):0)+"%")})(),(function(){if(n.init){n.hbA=0;n.hbSt=0;n.hbH=n.hbP=!1;r("cHb").classList.remove("on");return}if(n.hbSt===1){const hold=n.hbH||(t-n.hbT>=0&&t-n.hbT<.22);if(hold){n.hbA=Math.min(1.4835,n.hbA+e*6.2)}else{n.hbSt=2}}else if(n.hbSt===2){n.hbA-=e*6.4;if(n.hbA<=0&&(n.hbH||n.hbP)){n.hbA=0;n.hbSt=1;n.hbP=!1;n.hbT=t}else if(n.hbA<=-.1745){n.hbA=-.1745;n.hbSt=3}}else if(n.hbSt===3){n.hbA=Math.min(0,n.hbA+e*1.45);if(n.hbA>=0){n.hbA=0;n.hbSt=0}}r("cHb").classList.toggle("on",n.hbSt===1||n.hbH)})(),(()=>{if(n.wLift||n.init){n.kataV=0;n.kataEnd=0;n.kataPh=0;n.kata=!1}else if(n.kataV>0&&n.kataPh<n.kataEnd){if(n.kataV>4.6){n.kataV=Math.max(4.6,n.kataV*Math.exp(-(t-n.kataT<.68?.42:2.2)*e))}n.kataPh+=n.kataV*e;if(n.kataPh>=n.kataEnd){n.kataPh=0;n.kataEnd=0;n.kataV=0;n.kata=!1}else{n.kata=!0}}else{n.kataV=0;n.kataEnd=0;n.kata=!1}})(),n.kg+=((n.kata?1:0)-n.kg)*Math.min(1,e*(n.kata?14:7)),(r("cKata").classList.toggle("on",n.kata||!!ie.circleSway),r("kgBar")&&(r("kgBar").style.width=Math.round(Math.min(100,(ie.circleSway?.speed??n.kataV)/.145))+"%")),n.ug+=((n.uo&&!Wt()?1:0)-n.ug)*Math.min(1,e*(n.uo?18:9)),(r("cUo").classList.toggle("on",n.uo),r("ugBar")&&(r("ugBar").style.width=(n.uoV>0?Math.round(Math.min(100,n.uoV/.58)):0)+"%")),(n.fanV>0&&(n.fanV*=Math.exp(-(t-n.fanT<(n.fanHold||.34)?.35:6.2)*e),n.fanV<1.2&&(n.fanV=0)),n.fanPh=(n.fanPh+n.fanV*e)%2e4,n.fan=n.fanV>1.25&&!Wt()),n.fg+=((n.fan?1:0)-n.fg)*Math.min(1,e*(n.fan?22:14)),r("cFan").classList.toggle("on",n.fan),(n.pkOn&&_photo.st===0&&!_photo.ejected?(n.pkDur=(n.pkDur||0)+e,n.pkDur>=5&&_peacockEject()):(n.pkDur=0)),n.uoLit+=((Wt()||(n.uoBri||0)<=2?0:Math.max(n.uo?Math.min(1.35,.55+n.uoV/48):0,n.uoSt===1&&n.uoIgn?1.1:0,(n.itemL===2?.58:0)+(n.itemR===2?.58:0))*(n.uoBri/350))-n.uoLit)*Math.min(1,e*12),V&&n.ground&&t-V.land>.42&&fi();
-const stage=window.mayo?.sample(U,_photo.st,Nt()),show=stage?.ownCamera;
+const stage=window.mayo?.enabled?window.mayo.sample(U,_photo.st,Nt()):null,show=stage?.ownCamera;
 updateFistCue(stage);
 originalSet.visible=!stage;
 In.visible=!stage||window.__biliOn;
@@ -5146,8 +5146,11 @@ ut.lerp(L,h);
 ce.lerp(Y,d);
 if(m.on){const p=Math.min(1,e*8);m.pitch+=(m.tPitch-m.pitch)*p,m.yaw+=(m.tYaw-m.yaw)*p,m.cPitch+=(m.oPitch||0)*ya*e,m.cYaw+=(m.oYaw||0)*ya*e}{const p=s.t==="fpp"?yi:1;m.mul+=(p-m.mul)*Math.min(1,e*5);const g=(m.pitch+m.cPitch)*m.mul,y=(m.yaw+m.cYaw)*m.mul;(y||g)&&(ot.subVectors(ce,ut),ot.applyAxisAngle(zt,y),N.copy(ot).normalize().cross(zt),N.lengthSq()>1e-6&&(N.normalize(),ot.applyAxisAngle(N,g)),ce.copy(ut).add(ot))}const _cc=!!window.mygoWotagei?.circleCameraOn?.(),k=!_cc&&(s.t==="fpp"||ut.distanceTo(We.position)<.45);We.visible=ni.visible=!_photo.ejected&&(show||!k);{const p=!show&&s.t==="oshi"&&ut.distanceTo(ae)<.6;const showBand=showStagePerformers();ke.visible=showBand;U.forEach((g,y)=>{g.g.visible=showBand&&!(p&&y===n.oshiI)})}const S=s.t==="fpp"?mi():pa();Math.abs(G.fov-S)>.05&&(G.fov+=(S-G.fov)*(re?1:Math.min(1,e*5)),G.updateProjectionMatrix()),re=!1,G.position.copy(ut),s.t==="fpp"?G.up.copy(da):G.up.set(0,1,0);{const p=freeCamera.moved||Math.abs(m.cYaw)+Math.abs(m.cPitch)+Math.abs(W.yaw)+Math.abs(W.pitch)>.002||m.on&&Math.abs(m.yaw)+Math.abs(m.pitch)>.004;p!==xa&&(xa=p,r("lookReset").hidden=!p)}vn.copy(ce),(W.yaw||W.pitch)&&(ot.subVectors(ce,ut).applyAxisAngle(zt,W.yaw),N.copy(ot).normalize().cross(zt),N.lengthSq()>1e-6&&ot.applyAxisAngle(N.normalize(),W.pitch),vn.copy(ut).add(ot)),_stepPhotoScene(t,e),G.lookAt(vn),window.mygoWotagei?.beforeRender(G,S,t*1000,stage?.views.label??__T(s.n),!show&&_photo.st===0),G.updateMatrixWorld(!0),fitVideoWithChat();
 if(stage)stage.draw(Yt,P,G,U,ke,audience,ie,t);
-else if(window.__useOriginalStage)Yt.render(P,G);
-else return;
+else{
+  const liteDpr=Math.min(window.devicePixelRatio||1,1);
+  if(Yt.getPixelRatio()!==liteDpr)Yt.setPixelRatio(liteDpr);
+  Yt.render(P,G);
+}
 if(firstStageFrame){
   firstStageFrame=false;
   $.removeAttribute('aria-busy');
@@ -5163,9 +5166,9 @@ Ni(stage?.camera??G);
 <script defer src="./assets/mayoiuta-stage.js?v=stage-3"></script>
 <script defer src="./assets/mayoiuta-contact.js?v=stage-3"></script>
 <script defer src="./assets/mayoiuta-idle.js?v=3"></script>
-<script defer src="./assets/audience-avatars.js?v=5"></script>
+<script defer src="./assets/audience-avatars.js?v=6"></script>
 <script defer src="./assets/mayoiuta-views.js?v=4"></script>
-<script defer src="./assets/mayoiuta.js?v=stage-12" onerror="window.__stageLoadFailed?.()"></script>
+<script defer src="./assets/mayoiuta.js?v=stage-13" onerror="window.__stageLoadFailed?.()"></script>
 <script>
 (function(){
   const $ = id => document.getElementById(id);
@@ -5673,6 +5676,9 @@ Ni(stage?.camera??G);
       stopAll(true);
       return;
     }
+    if (track.performance && (song.playing || song.position > 0)) {
+      window.requestConcertStage?.(track.performance, { auto: true });
+    }
     if (loadedKey !== track.key || reload) {
       audio.pause();
       if (loadedKey !== track.key) rebuildSelect(track.key);
@@ -5830,6 +5836,9 @@ Ni(stage?.camera??G);
   async function loadSelectedAndCountdown() {
     const tr = shownTracks.find(t => t.key === selectedKey);
     if (!tr || !canControl()) return;
+    if (tr.performance) {
+      window.requestConcertStage?.(tr.performance, { auto: true });
+    }
     if (roomJoined) {
       unlockAudio(!loadedKey);
       setRoomSong(tr, 0, true, 5000);
@@ -5981,6 +5990,7 @@ Ni(stage?.camera??G);
       return;
     }
     if (audio.paused) {
+      if (curTrack?.performance) window.requestConcertStage?.(curTrack.performance, { auto: true });
       if (audio.ended) audio.currentTime = 0;
       audio.play().then(() => { state = "playing"; updStatusText(); }).catch(() => {});
     } else {

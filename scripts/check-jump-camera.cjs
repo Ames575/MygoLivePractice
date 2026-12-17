@@ -20,6 +20,7 @@ assert.equal(new URL(base).hostname, '127.0.0.1');
     });
     await page.goto(base, {waitUntil:'domcontentloaded'});
     if (await page.isVisible('#snCloseX')) await page.click('#snCloseX');
+    await page.click('#hdModelBtn');
     await page.waitForFunction(() => window.mayo?.active && mayo.camera);
     await page.evaluate(() => {
       const draw = mayo.draw;

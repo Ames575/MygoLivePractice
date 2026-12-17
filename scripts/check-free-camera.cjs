@@ -22,7 +22,7 @@ assert.equal(base.hostname, '127.0.0.1');
         for(const k of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen'])localStorage.setItem(k,'1');
       });
       p.on('pageerror',e=>errors.push(e.message));
-      await p.goto(new URL('?view=free',base).href,{waitUntil:'domcontentloaded'});
+      await p.goto(new URL('?view=free&hd=1',base).href,{waitUntil:'domcontentloaded'});
       if (await p.isVisible('#snCloseX')) await p.click('#snCloseX');
       await p.waitForFunction(()=>window.mayo?.camera&&mayo.view==='free',null,{timeout:30000});
       const tick=()=>p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));

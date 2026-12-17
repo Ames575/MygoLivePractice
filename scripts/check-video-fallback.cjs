@@ -64,6 +64,12 @@ async function check(browser, scenario) {
     await page.goto(base.href,{waitUntil:'commit'});
     await page.waitForFunction(()=>window.RoomMedia && window.__syncBili);
     if (await page.isVisible('#snCloseX')) await page.click('#snCloseX');
+    const context=await page.evaluateHandle(()=>{
+      const canvas=document.querySelector('#view canvas');
+      const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+      return gl.getExtension('WEBGL_lose_context');
+    });
+    if (phone) await context.evaluate(ext=>ext.loseContext());
     if (scenario==='native') {
       await page.click('#roomBtn');
       await page.fill('#meName','视频测试');
@@ -81,8 +87,8 @@ async function check(browser, scenario) {
       await page.waitForFunction(()=>document.querySelector('#biliScreen video')?.currentTime>.1);
       assert(await page.evaluate(()=>document.getElementById('biliStage').clientWidth<innerWidth));
     }
-    await flat(page,scenario);
     if(phone) {
+      await flat(page,scenario);
       await page.locator('#stageRetry').waitFor();
       await page.locator('#stageRetry').click({trial:true});
       await page.setViewportSize({width:390,height:844});
@@ -99,18 +105,16 @@ async function check(browser, scenario) {
       await page.locator('#biliStage').waitFor({state:'hidden'});
       assert(await page.isVisible('#stageRetry'));
     } else {
+      await page.waitForSelector('#biliStage.projected');
       const player=await node.elementHandle();
       const start=await player.evaluate(el=>el.currentTime||0);
       resume();
+      await page.waitForSelector('#hdModelBtn:not([hidden])');
+      await page.click('#hdModelBtn');
       await page.waitForFunction(()=>window.mayo?.camera&&document.querySelector('#biliStage.projected'),null,{timeout:45000});
       assert(await player.evaluate(el=>el===document.querySelector('#biliScreen > :first-child')));
       if(scenario==='native')assert(await player.evaluate((el,t)=>!el.paused&&el.currentTime>t,start));
       else {
-        const context=await page.evaluateHandle(()=>{
-          const canvas=document.querySelector('#view canvas');
-          const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
-          return gl.getExtension('WEBGL_lose_context');
-        });
         await context.evaluate(ext=>ext.loseContext());
         await page.waitForSelector('#biliStage.on:not(.projected)');
         await flat(page,'lost WebGL context');

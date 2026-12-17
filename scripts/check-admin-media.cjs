@@ -48,9 +48,10 @@ async function openClient(browser, name) {
   p.setDefaultTimeout(22000);
   p.on('pageerror',e=>errors.push(name+': '+String(e.stack||e).slice(0,320)));
   await p.goto(target.href,{waitUntil:'domcontentloaded'});
+  if(await p.isVisible('#snCloseX')) await p.click('#snCloseX');
+  await p.click('#hdModelBtn');
   await p.waitForFunction(()=>window.__mygoBackend&&window.RoomMedia&&window.mayo?.active&&mayo.camera,
     null,{timeout:85000});
-  if(await p.isVisible('#snCloseX')) await p.click('#snCloseX');
   await p.click('#roomBtn');
   await p.fill('#meName',name);
   return p;
