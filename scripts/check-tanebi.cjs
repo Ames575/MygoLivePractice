@@ -139,9 +139,9 @@ function audienceElbow(id){
     });
     console.log(app,browser.version(),url.href);
     await p.goto(url.href,{waitUntil:'domcontentloaded'});
-    await p.waitForFunction(()=>window.mayo?.active&&mayo.camera&&document.querySelector('#view canvas')&&
-      document.querySelector('#view').getAttribute('aria-busy')!=='true',null,{timeout:65000});
     if(await p.isVisible('#snCloseX'))await p.click('#snCloseX');
+    await p.click('#hdModelBtn');
+    await p.waitForFunction(()=>window.mayo?.active&&mayo.camera&&document.querySelector('#view canvas'),null,{timeout:65000});
     assert.equal(await p.evaluate(()=>practiceMusic.performance),'tanebi');
     assert(await p.evaluate(()=>mayo.performing&&mayo.view==='auto'));
     const options=await p.locator('#bgmOptions .bgmOption').allTextContents();

@@ -508,15 +508,36 @@ window.createAudienceAvatars = function (T, cast) {
   }
 
   const view = new T.Frustum(), projection = new T.Matrix4(), sphere = new T.Sphere(V(),1.38);
-  const tracked = new Set(), avatars = new WeakMap();
+  const tracked = new Set(), avatars = new WeakMap(), hiddenRigs = new Map();
   const rod = V(), look = V(), footFrame = Q();
+  let enabled = true, lastAudience = null;
+
+  function setEnabled(on, audience = lastAudience) {
+    enabled = !!on;
+    root.visible = enabled;
+    button.hidden = !enabled;
+    if (enabled) return;
+    tracked.clear();
+    for (const [rig, bodyParts] of hiddenRigs) {
+      for (const part of bodyParts) part.traverse(m => m.layers.enable(0));
+      avatars.delete(rig);
+    }
+    hiddenRigs.clear();
+    const crowd = audience?.userData?.avatars;
+    if (crowd) {
+      for (const part of crowd.original) part.visible = true;
+      for (const helper of crowd.helpers) helper.layers.enable(0);
+    }
+  }
 
   function player(rig, facing, pid) {
+    if (!enabled) return;
     if (!avatars.has(rig)) {
       const bodyParts = [rig.torso,rig.hairM,rig.headM,...rig.penGlows];
       for (const l of rig.limbs) bodyParts.push(l.upper,l.fore,l.hand,l.gripG,l.finger,l.thigh,l.shin,l.foot);
       // Keep logical visibility and original joints for name tags, camera and effects.
       for (const part of bodyParts) part.traverse(m => m.layers.disable(0));
+      hiddenRigs.set(rig, bodyParts);
       avatars.set(rig,{rig,fallback:ids[0],seed:1});
     }
     const avatar = avatars.get(rig);
@@ -637,6 +658,8 @@ window.createAudienceAvatars = function (T, cast) {
     emit(batch,.84+.098*o.ph-.019*Math.max(0,z-1.),true,null,clock,o.ph*8,cheer);
   }
   function draw(scene, camera, audience, clock, cues) {
+    lastAudience = audience;
+    if (!enabled) return;
     if (!root.parent) scene.add(root);
     const crowd = audience.userData.avatars;
     if (crowd) {
@@ -680,5 +703,5 @@ window.createAudienceAvatars = function (T, cast) {
     glow.visible=halos.instanceCount>0;
     palette.needsUpdate = true;
   }
-  return {player,draw};
+  return {player,draw,setEnabled};
 };

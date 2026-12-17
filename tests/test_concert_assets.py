@@ -1,3 +1,4 @@
+from array import array
 import base64
 import gzip
 from hashlib import sha256
@@ -91,3 +92,65 @@ class ConcertAssetTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(stage)
                 async with client.get("/assets/concert/" + sha256(POSE).hexdigest()[:24] + ".bin") as response:
                     self.assertEqual(response.status, 404)
+
+    async def test_five_actor_idle_pack_preserves_idle_and_groove_frames(self):
+        n_frames, stride = 920, 8
+        actors = ("Anon", "Soyo", "Tomori", "Taki", "Raana")
+        parts = []
+        expected_pose = {}
+        expected_goals = {}
+        for idx, actor in enumerate(actors):
+            deltas = array("h", (((f * 7 + k * 13 + idx * 3) % 90) - 45 for f in range(n_frames) for k in range(stride)))
+            raw_pose = deltas.tobytes()
+            acc = array("h", deltas)
+            for i in range(stride, len(acc)):
+                acc[i] = ((acc[i] + acc[i - stride] + 32768) & 65535) - 32768
+            expected_pose[actor] = acc
+            raw_off = array("h", [1] * (n_frames * 4)).tobytes()
+            raw_goals = b"".join(
+                (f * 10 + idx).to_bytes(4, "little") * 16 for f in range(n_frames)
+            )
+            expected_goals[actor] = raw_goals
+            parts.append(
+                f'"{actor}":{{"rig":{{}},'
+                f'"pose":"{base64.b64encode(zlib.compress(raw_pose)).decode()}",'
+                f'"off":"{base64.b64encode(zlib.compress(raw_off)).decode()}",'
+                f'"goals":"{base64.b64encode(zlib.compress(raw_goals)).decode()}"}}'
+            )
+        full = (
+            f'/* 489 */\nwindow.nativeSource={{"meta":{{"N":{n_frames}}},"actors":{{{",".join(parts)}}},'
+            f'"tex":{{"materials/face.webp":"{WEBP.decode()}"}}}};\n'.encode()
+            + b"const maps={},loader=new T.TextureLoader();\n"
+            + b"const unpack=txt=>{return atob(txt)};\n"
+            + b"const image=key=>'data:image/webp;base64,'+assets.tex[key];\n"
+        )
+        client, stage = await self.install(full)
+        self.assertIn("idle", stage)
+        idle = stage["idle"]
+        self.assertEqual(len(idle["sizes"]), 15)
+        self.assertEqual(len(idle["targets"]), 15)
+        async with client.get(idle["url"]) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("immutable", response.headers["Cache-Control"])
+            inflated = zlib.decompress(await response.read())
+        self.assertEqual(len(inflated), sum(idle["sizes"]))
+        offset = 0
+        for size, (actor, key) in zip(idle["sizes"], idle["targets"]):
+            chunk = inflated[offset : offset + size]
+            offset += size
+            if key == "pose":
+                arr = array("h")
+                arr.frombytes(chunk)
+                for i in range(stride, len(arr)):
+                    arr[i] = ((arr[i] + arr[i - stride] + 32768) & 65535) - 32768
+                for frame in (0, 1, 2, 108, 207, 225, 886, 896, 908):
+                    self.assertEqual(
+                        arr[frame * stride : (frame + 1) * stride],
+                        expected_pose[actor][frame * stride : (frame + 1) * stride],
+                    )
+            elif key == "goals":
+                for frame in (0, 1, 207, 896, 908):
+                    self.assertEqual(
+                        chunk[frame * 64 : (frame + 1) * 64],
+                        expected_goals[actor][frame * 64 : (frame + 1) * 64],
+                    )

@@ -102,6 +102,7 @@ function checkPenlightGrips(){
     const start=Date.now();
     await page.goto(base,{waitUntil:'domcontentloaded'});
     if(await page.isVisible('#snCloseX'))await page.click('#snCloseX');
+    await page.click('#hdModelBtn');
     await page.waitForFunction(()=>window.mayo?.active&&mayo.camera,null,{timeout:30000});
     assert(await page.isVisible('#view canvas'));
     assert(await page.evaluate(()=>mayo.performing&&Object.values(mayo.cast).every(c=>c.group.visible)));

@@ -96,8 +96,7 @@ async function inspect(){
   const select=async i=>{
    await menu(true);await p.click('#bgmSel');await p.click('#bgmOption-'+i);
   };
-  // Hold the data request open after the UI becomes interactive. No legacy
-  // canvas should be painted before the first complete five-person frame.
+  // Lightweight stage renders immediately with zero concert downloads until requested.
   let release;
   const hold=new Promise(resolve=>{release=resolve});
   const dataRoute='**/*mayoiuta.local.js*';
@@ -105,10 +104,15 @@ async function inspect(){
   try{
    await p.goto(fixture.href,{waitUntil:'domcontentloaded'});
    await p.click('#snCloseX');
+   await step();
+   assert.equal(await p.getAttribute('#view','aria-busy'),null);
+   assert.equal(await p.isVisible('#view canvas'),true);
+   assert.equal(await p.evaluate(()=>document.querySelectorAll('script[src*="mayoiuta.local.js"]').length),0);
+   assert.equal(await p.getAttribute('#hdModelBtn','aria-pressed'),'false');
+   await p.click('#hdModelBtn');
    await p.waitForSelector('script[src*="mayoiuta.local.js"]',{state:'attached'});
    await step();
-   assert.equal(await p.getAttribute('#view','aria-busy'),'true');
-   assert.equal(await p.isVisible('#view canvas'),false);
+   assert.equal(await p.isVisible('#view canvas'),true);
    await menu(true);await menu(false);
    await shot('loading');
   }finally{release()}
