@@ -8,6 +8,61 @@ const base = process.env.SIM_URL||'http://127.0.0.1:18771/';
 assert.equal(new URL(base).hostname,'127.0.0.1');
 const id = 'audience-'+(process.argv.includes('--chrome')?'chrome':'edge');
 fs.mkdirSync(dir,{recursive:true});
+
+// Exercise the simulator's full pen swing, including the near-parallel
+// forearm/shaft pose. Read the rendered hand, not the stick-figure proxy.
+function checkPenlightGrips(){
+  const crowd=qaAudience.userData.avatars;
+  const seat=crowd.points[0], saved={...seat.o};
+  const audience={visible:true,userData:{avatars:{...crowd,points:[seat]}}};
+  const camera=new THREE.OrthographicCamera(-8,8,4,-4,.1,25);
+  camera.position.set(0,2,10);camera.updateMatrixWorld();
+  const sample=beat=>{
+    crowd.update(beat);
+    if(!seat.held)throw Error('Expected a lit penlight');
+    mayo.fans.draw(__scene,camera,audience,beat,{house:1,front:1,rim:1,side:1,phase:0});
+  };
+  try{
+    Object.assign(seat.o,{pen:true,ph:0,h:1.18});
+    sample(0);
+    const body=__scene.getObjectByName('MyGO audience').children.find(m=>m.visible&&/body_base_obj$/i.test(m.name));
+    const avatar=mayo.cast[body.name.split(' · ')[0]];
+    const skin=avatar.skins.find(m=>/^body_base_obj$/i.test(m.name));
+    const {fanJoints,fanInfo}=body.geometry.attributes;
+    const shader={...THREE.ShaderLib.basic,uniforms:{}};
+    body.material.onBeforeCompile(shader);
+    const {data,width,height}=shader.uniforms.audienceBones.value.image;
+    const joint=name=>{
+      const bone=skin.skeleton.bones.indexOf(avatar.byName[name]);
+      const slot=skin.geometry.attributes.skinIndex.array.indexOf(bone);
+      if(bone<0||slot<0)throw Error('Missing grip joint '+name);
+      const matrix=new THREE.Matrix4();
+      return ()=>matrix.fromArray(data,Math.floor(fanInfo.getX(0)*height)*width*4+fanJoints.array[slot]*16);
+    };
+    const spine=joint('Spine2'), pen=new THREE.Matrix4();
+    let samples=0,minInward=1,minTip=1;
+    for(const side of [-1,1]){
+      const hand=joint(side<0?'LHand':'RHand');
+      for(const x of [-4.45,0,4.45]){
+        Object.assign(seat.o,{x,side});
+        for(let i=0;i<60;i++){
+          sample(i/60);
+          crowd.pens.getMatrixAt(0,pen);
+          // Native T pose has palms down and index fingers on the +Z side.
+          const inward=new THREE.Vector3(side,0,0).transformDirection(spine());
+          const palm=new THREE.Vector3(0,-1,0).transformDirection(hand());
+          const index=new THREE.Vector3(0,0,1).transformDirection(hand());
+          const tip=new THREE.Vector3(0,1,0).transformDirection(pen);
+          const a=palm.dot(inward), b=index.dot(tip);
+          if(!(a>0&&b>0))throw Error(`Reversed pen grip at x=${x}, side=${side}, frame=${i}: palm=${a}, index=${b}`);
+          minInward=Math.min(minInward,a);minTip=Math.min(minTip,b);samples++;
+        }
+      }
+    }
+    return {samples,minInward,minTip};
+  }finally{Object.assign(seat.o,saved)}
+}
+
 (async()=>{
   const browser = await chromium.launch({
     executablePath:'/Applications/'+app+'.app/Contents/MacOS/'+app,
@@ -128,6 +183,7 @@ fs.mkdirSync(dir,{recursive:true});
     assert.equal(solo.glows,1);
     await toggleCrowd(false);
     assert.equal((await audit()).count,wide.count);
+    console.log('NPC penlight grips',await page.evaluate(checkPenlightGrips));
     await page.click('#liveMode');
     await page.waitForFunction(()=>mayo.performing);
     await page.click('#bgmBtn');await page.click('#bgmGo');

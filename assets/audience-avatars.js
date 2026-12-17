@@ -207,7 +207,15 @@ window.createAudienceAvatars = function (T, cast) {
     if (morph) mat.defines = {...mat.defines, AUDIENCE_EXPRESSION:1};
     if (/^eye/i.test(part)) mat.defines = {...mat.defines, AUDIENCE_EYES:1};
     if (!/^body/i.test(part)) mat.defines = {...mat.defines, AUDIENCE_HEAD:1};
+    // Share the stage's painted shadow map and cel thresholds without
+    // modifying its material or creating duplicate textures for each row.
+    const native = {uniforms:{},fragmentShader:''};
+    src.onBeforeCompile(native);
+    const tone = native.uniforms;
     mat.onBeforeCompile = program => {
+      program.uniforms.inkTone = tone.inkTone || {value:src.map};
+      program.uniforms.celInfo = tone.celInfo || {value:new T.Vector4(-.3,.03,.3,.85)};
+      program.uniforms.skinTint = tone.skinTint || {value:1};
       program.uniforms.house = {value:wash};
       program.uniforms.audienceBones = {value:palette};
       program.vertexShader = `
@@ -217,8 +225,8 @@ window.createAudienceAvatars = function (T, cast) {
           attribute vec3 fanBlink, fanCheer;
         #endif
         uniform highp sampler2D audienceBones;
-        varying vec3 fanLight, fanRim;
-        uniform vec4 house;
+        varying vec3 fanPosition, fanNormal, fanSpill;
+        varying float fanLevel;
         vec3 stickSpill(vec4 src,vec3 color,vec3 n,vec3 p){
           if (src.w<=0.) return vec3(0.);
           vec3 d=src.xyz-p;
@@ -248,39 +256,52 @@ window.createAudienceAvatars = function (T, cast) {
         #ifdef AUDIENCE_HEAD
           if (fanInfo.z < 0.) transformed = vec3(0.,-50.,0.);
         #endif
-        vec3 n = normalize(mat3(pose)*normal);
-        vec3 view = normalize(-(modelViewMatrix*vec4(transformed,1.)).xyz);
-        // The stage is at negative Z. Keep the front rows readable and
-        // let the overhead wash fall away along the floor and down the legs.
-        float nearStage = 1.-smoothstep(.45,7.,transformed.z);
-        float top = smoothstep(.15,1.92,transformed.y);
-        vec3 keyDir = normalize(vec3(-.32-.079*transformed.x,.71,-1.));
-        float nl = dot(n,keyDir);
-        float key = smoothstep(-.16,.22,nl);
-        float edge = pow(max(0.,1.-abs(dot(view,mat3(modelViewMatrix)*n))),2.55);
-        float wing = smoothstep(-4.,4.,transformed.x);
-        vec3 tint = mix(vec3(.26,.72,1.),vec3(.68,.47,1.),wing);
-        float side = max(0.,dot(n,normalize(vec3(1.-2.*wing,.55,-.28))));
-        float cone = .5+.5*sin(1.27*transformed.x-.39*transformed.z+house.w);
-        float wash = (.55+.45*nearStage)*(.51+.49*top)*fanInfo.y;
-        vec3 fill = vec3(.21,.263,.405)*house.x;
-        vec3 keyColor = mix(vec3(.3,.44,.63),vec3(.55,.57,.61),nearStage);
-        vec3 bounce = tint*side*side*(.07+.09*cone)*house.z;
-        fanLight = (fill+keyColor*key*house.y+bounce)*wash;
-        fanRim = tint*edge*(.095+.26*max(nl,0.)+.11*max(n.y,0.))*wash*house.z;
-        fanRim += tint*.052*pow(max(n.y,0.),4.)*wash;
+        // Joint transforms include non-uniform stretch. The cofactors
+        // transform normals like an inverse transpose, up to normalization.
+        mat3 m = mat3(pose);
+        vec3 n = normal.x*cross(m[1],m[2]) + normal.y*cross(m[2],m[0]) + normal.z*cross(m[0],m[1]);
+        n *= inversesqrt(max(dot(n,n),1.e-8));
+        fanNormal = n;
+        fanPosition = transformed;
+        fanLevel = fanInfo.y;
         mat4 sticks = jointAt(${joints.length}.0);
-        vec3 spill = stickSpill(sticks[0],sticks[1].rgb,n,transformed)
-                   + stickSpill(sticks[2],sticks[3].rgb,n,transformed);
-        fanLight += spill*.75;
-        fanRim += spill*.24;
+        fanSpill = stickSpill(sticks[0],sticks[1].rgb,n,transformed)
+                 + stickSpill(sticks[2],sticks[3].rgb,n,transformed);
       `);
-      program.fragmentShader = 'varying vec3 fanLight, fanRim;\n' +
-        program.fragmentShader.replace('#include <envmap_fragment>', `
+      program.fragmentShader = `
+        varying vec3 fanPosition, fanNormal, fanSpill;
+        varying float fanLevel;
+        uniform vec4 house, celInfo;
+        uniform sampler2D inkTone;
+        uniform float skinTint;
+      ` + program.fragmentShader.replace('#include <envmap_fragment>', `
           #ifdef AUDIENCE_OPAQUE
             diffuseColor.a = 1.0;
           #endif
-          outgoingLight = min(vec3(.975), outgoingLight*fanLight + fanRim);
+          vec3 n = normalize(fanNormal);
+          #ifdef DOUBLE_SIDED
+            if (!gl_FrontFacing) n = -n;
+          #endif
+          // Keep the stage-facing key, with soft fill from the house
+          // behind the audience. Shade the actual pixel, not triangle corners.
+          vec3 view = normalize(cameraPosition-fanPosition);
+          vec3 keyDir = normalize(vec3(-.28-.075*fanPosition.x,.64,-1.));
+          float nl = dot(n,keyDir);
+          float key = smoothstep(-.35,.38,nl);
+          float shade = smoothstep(celInfo.x-.07,celInfo.y+.09,nl);
+          vec3 low = texture2D(inkTone,vUv).rgb;
+          vec3 base = mix(outgoingLight,low,(1.-shade)*.55*skinTint);
+          float frontRow = 1.-smoothstep(.65,7.,fanPosition.z);
+          float top = smoothstep(.07,1.8,fanPosition.y);
+          float level = (.76+.24*frontRow)*(.80+.20*top)*fanLevel;
+          vec3 fill = vec3(.46,.49,.57)*(.77+.23*house.x);
+          vec3 light = fill + vec3(.29,.30,.31)*key*house.y;
+          float wing = smoothstep(-4.,4.,fanPosition.x);
+          vec3 tint = mix(vec3(.42,.78,1.),vec3(.74,.62,1.),wing);
+          float edge = 1.-clamp(abs(dot(n,view)),0.,1.);
+          vec3 rim = tint * edge*edge * (.045+.11*max(nl,0.)+.055*max(n.y,0.))*house.z;
+          vec3 spill = fanSpill/(vec3(1.)+1.35*fanSpill);
+          outgoingLight = min(vec3(.98),(base*light+rim)*level + spill*(base*.38+.13));
         `);
     };
     return mat;
@@ -395,8 +416,37 @@ window.createAudienceAvatars = function (T, cast) {
     segment(side+'Leg',side+'Foot',knee,foot,yaw,false);
     place(side+'Foot',foot,footQ);
   }
+  // The gameplay wrist describes the front of the fist. Solve to that
+  // knuckle from the avatar's own shoulder, keeping both bone lengths.
+  const gripOffset = .074, bumpEnd = V(), bumpElbow = V();
+  function bump(l, side) {
+    const a = rest[side+'Arm'].distanceTo(rest[side+'ForeArm'])*size;
+    const b = rest[side+'ForeArm'].distanceTo(rest[side+'Hand'])*size + gripOffset*size;
+    dir.subVectors(l.W,shoulder);
+    // Side seats aim diagonally across the chest. Ease to the same
+    // reach there, leaving about five degrees of flexion at contact.
+    const limit = (a+b)*.999;
+    const distance = T.MathUtils.lerp(dir.length(),limit,l.bumpReach*l.bumpReach);
+    const d = T.MathUtils.clamp(distance,Math.abs(a-b)+.001,limit);
+    dir.normalize();
+    const along = (a*a-b*b+d*d)/(2*d);
+    bend.set(.55*l.s,-1,.05);
+    bend.addScaledVector(dir,-bend.dot(dir)).normalize();
+    bumpElbow.copy(shoulder).addScaledVector(dir,along)
+      .addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
+    elbow.lerp(bumpElbow,l.bumpWeight);
+    bumpEnd.copy(shoulder).addScaledVector(dir,d);
+    return bumpEnd.lerp(l.W,1-l.bumpWeight);
+  }
+  // Start held arms reaching forward, so raising them does not force
+  // a half-turn through the wrist or elbow of the skinned mesh.
+  const gripFrames = sides.map((_,i) => {
+    const s = 2*i-1;
+    return Q().setFromAxisAngle(up,s*Math.PI/2).multiply(Q().setFromAxisAngle(right,-1.12));
+  });
+  const armFrame = Q();
   const handFrame = new T.Matrix4(), handY = V(), handZ = V();
-  function arm(side, s, end, grip, pointing, pointingDir, rod, rail = 0) {
+  function arm(side, s, end, grip, pointing, pointingDir, rod, rail = 0, upright = true) {
     dir.subVectors(end,elbow).normalize();
     if (pointing) dir.copy(pointingDir).normalize();
     if (rod) {
@@ -405,9 +455,13 @@ window.createAudienceAvatars = function (T, cast) {
       handZ.copy(rod).normalize();
       const along = dir.dot(handZ);
       dir.addScaledVector(handZ,-along);
-      // A raised rod can become nearly parallel to the forearm. Bias the
-      // grip forward there instead of flipping the wrist around the shaft.
-      if (dir.lengthSq()<.24) {
+      // The forearm may cross the stick axis mid-swing. Keep the back
+      // of the hand on the outside while the elbow moves across the chest.
+      local.copy(right).applyQuaternion(torso).cross(handZ);
+      if (upright && local.lengthSq()>.01) {
+        local.normalize();
+        dir.addScaledVector(local,Math.max(0,.37-dir.dot(local)));
+      } else if (dir.lengthSq()<.24) {
         const bias = .55*(1.-T.MathUtils.smoothstep(dir.lengthSq(),.01,.24));
         local.copy(front).applyQuaternion(torso);
         if (Math.abs(local.dot(handZ))>.9) local.copy(right).multiplyScalar(-s).applyQuaternion(torso);
@@ -427,14 +481,15 @@ window.createAudienceAvatars = function (T, cast) {
       wrist.slerp(rot.setFromAxisAngle(up, -s*Math.PI/2),rail);
       dir.lerp(basis.set(0,0,-1),rail).normalize();
     }
-    palm.copy(end).addScaledVector(dir,-size*(grip?.074:.049));
+    palm.copy(end).addScaledVector(dir,-size*(grip?gripOffset:.049));
     if (rail) {
       palm.y+=.048*rail;
       palm.z-=.026*rail;
     }
     if (rod) palm.addScaledVector(handY,.019*size);
-    segment(side+'Arm',side+'ForeArm',shoulder,elbow,torso,true);
-    segment(side+'ForeArm',side+'Hand',elbow,palm,torso,true);
+    const frame = rod && upright ? armFrame.multiplyQuaternions(torso, gripFrames[s>0?1:0]) : torso;
+    segment(side+'Arm',side+'ForeArm',shoulder,elbow,frame,true);
+    segment(side+'ForeArm',side+'Hand',elbow,palm,frame,true);
     place(side+'Hand',palm,wrist);
     fingers(side,s,grip,pointing,grip&&!rod,rail>.55);
   }
@@ -514,7 +569,8 @@ window.createAudienceAvatars = function (T, cast) {
       }
       const rail = stick || l.finger.visible || l.gripG.visible ? 0 :
         1-T.MathUtils.smoothstep(Math.hypot(l.W.y-1.13,l.W.z-.22),.024,.136);
-      arm(side,l.s,l.W,!!stick||l.gripG.visible,l.finger.visible,diff.subVectors(l.tip,l.W),axis,rail);
+      const goal = l.bumpWeight ? bump(l,side) : l.W;
+      arm(side,l.s,goal,!!stick||l.gripG.visible,l.finger.visible,diff.subVectors(l.tip,l.W),axis,rail,l.uprightGrip);
     }
     const raised = Math.max(rig.limbs[0].W.y,rig.limbs[1].W.y)-rig.chest.y;
     const cheer = .12+.31*T.MathUtils.smoothstep(raised,-.2,.26);
