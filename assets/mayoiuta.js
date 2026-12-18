@@ -3,6 +3,14 @@
 // Start instantly on the lightweight stage and load fine models / song motion on demand.
 (()=>{
 'use strict';
+const dependencies=document.querySelectorAll('script[data-stage-export]');
+if(!window.createConcertAssets||Array.from(dependencies).some(tag=>{
+  const name=tag.dataset.stageExport;
+  return name!=='requestConcertStage'&&typeof window[name]!=='function';
+})){
+  window.__stageLoadFailed?.();
+  return;
+}
 // Avoid covering play, settings or room controls when the toolbar wraps.
 const bar=document.getElementById('bar');
 const positionSheets=()=>{
@@ -30,11 +38,13 @@ function syncHdButton(){
   if(!hdBtn)return;
   hdBtn.hidden=false;
   const loadingBase=!!basePromise&&!api;
-  const loadingSong=!!api&&enabled&&(!!mayoMotionPromise||!!tanebiPromise);
+  const perf=music?.performance;
+  const loadingSong=!!api&&enabled&&(perf==='mayoiuta'?!!mayoMotionPromise:perf==='tanebi'&&!!tanebiPromise);
+  const songFailed=!!api&&enabled&&failedMotions.has(perf);
   hdBtn.disabled=loadingBase;
   hdBtn.classList.toggle('on',!!api&&enabled);
   hdBtn.classList.toggle('loading',loadingBase||loadingSong);
-  hdBtn.classList.toggle('err',baseFailed&&!loadingBase);
+  hdBtn.classList.toggle('err',songFailed||baseFailed&&!loadingBase);
   hdBtn.setAttribute('aria-pressed',String(!!api&&enabled));
   if(loadingBase){
     hdBtn.textContent=basePct>=0?`⏳ 精细模型 ${basePct}%`:'⏳ 加载模型…';
@@ -42,8 +52,11 @@ function syncHdButton(){
   }else if(baseFailed&&!api){
     hdBtn.textContent='⚠️ 重试模型';
     hdBtn.title='精细模型加载失败，点击重试';
+  }else if(songFailed){
+    hdBtn.textContent='⚠️ 重试动作';
+    hdBtn.title='演出动作加载失败，点击重试';
   }else if(loadingSong){
-    hdBtn.textContent=motionPct>=0?`⏳ 演出动作 ${motionPct}%`:'⏳ 演出动作…';
+    hdBtn.textContent=perf==='mayoiuta'&&motionPct>=0?`⏳ 演出动作 ${motionPct}%`:'⏳ 演出动作…';
     hdBtn.title='正在按需加载当前曲目的专属演出动作';
   }else if(api&&enabled){
     hdBtn.textContent='✨ 精细模型';
@@ -54,176 +67,34 @@ function syncHdButton(){
   }
 }
 
-function loadConcert(name,item,src){
-  return new Promise((resolve,reject)=>{
-    const script=document.createElement('script');
-    script.src=src||'./assets/'+name+'.local.js'+(item.version?'?v='+encodeURIComponent(item.version):'');
-    script.onload=resolve;
-    script.onerror=()=>{script.remove();reject(new Error('Missing concert data for '+name))};
-    document.head.appendChild(script);
-  });
-}
-
-// WebGL cannot flip a bitmap at upload time. Decode it in the same
-// orientation and with the same unmodified alpha as the original WebP.
-async function decodeTexture(url){
-  const response=await fetch(url);
-  if(!response.ok)throw new Error('Missing stage texture');
-  const bitmap=await createImageBitmap(await response.blob(),{
-    imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none',
-  });
-  const texture=new T.Texture(bitmap);
-  texture.flipY=false;
-  texture.needsUpdate=true;
-  return texture;
-}
-
-// iPad may request the desktop site and report a Macintosh user agent.
-const mobileDevice=navigator.userAgentData?.mobile ||
-  /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints>0);
-
-function stageTextures(urls,onStep){
-  const fallback=new T.TextureLoader();
-  // Keep decoded pixels reclaimable on memory-constrained devices.
-  if(mobileDevice||!window.createImageBitmap||navigator.deviceMemory<=4||navigator.maxTouchPoints>1){
-    return {load(url,ready,progress,failed){
-      fallback.load(url,tex=>{onStep?.();ready(tex)},progress,failed);
-    }};
-  }
-  const decoding=new Map(urls.map(url=>[url,decodeTexture(url).then(tex=>{onStep?.();return tex}).catch(()=>{onStep?.();return null})]));
-  return {load(url,ready,progress,failed){
-    const job=decoding.get(url);
-    if(!job){fallback.load(url,ready,progress,failed);return}
-    job.then(texture=>{
-      if(texture)ready(texture);
-      else fallback.load(url,ready,progress,failed);
-    });
-  }};
-}
-
-async function inflateUrl(url){
-  const response=await fetch(url);
-  if(!response.ok)throw new Error('Missing motion asset');
-  const stream=response.body?.pipeThrough
-    ?response.body.pipeThrough(new DecompressionStream('deflate'))
-    :(await response.blob()).stream().pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function fetchBuffer(url){
-  const response=await fetch(url);
-  if(!response.ok)throw new Error('Missing motion asset');
-  return response.arrayBuffer();
-}
+const assets=createConcertAssets(T,track);
+const failedMotions=new Set();
 
 function decodeDelta(bytes,stride){
-  const out=new Int16Array(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+  const out=new Int16Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/2);
   for(let i=stride;i<out.length;i++)out[i]+=out[i-stride];
   return out;
 }
 
 function decodeFloat32(bytes){
-  const copy=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-  return new Float32Array(copy);
-}
-
-async function loadStageBase(){
-  const stage=track.stage;
-  const mobile=mobileDevice&&stage?.mobile;
-  const layout=mobile||stage;
-  const streaming=typeof DecompressionStream==='function';
-  if(!stage||(!streaming&&!mobile)){
-    basePct=-1;syncHdButton();
-    await loadConcert('mayoiuta',track);
-    mayoMotionLoaded=true;
-    return;
-  }
-  const preload=document.createElement('link');
-  preload.rel='preload';preload.as='script';preload.href=layout.script;
-  document.head.appendChild(preload);
-
-  const hasIdle=streaming&&Array.isArray(stage.idle?.sizes)&&typeof stage.idle?.url==='string';
-  const motionCount=hasIdle?1:stage.motion.length;
-  const totalSteps=layout.textures.length+motionCount+2;
-  let doneSteps=0;
-  const step=()=>{
-    doneSteps++;
-    basePct=Math.min(98,Math.round(doneSteps/totalSteps*100));
-    syncHdButton();
-  };
-  basePct=0;syncHdButton();
-
-  const loader=stageTextures(layout.textures,step);
-  const motionJob=hasIdle
-    ?inflateUrl(stage.idle.url).then(all=>{
-      step();
-      let offset=0;
-      return stage.idle.sizes.map(size=>{
-        const slice=all.subarray(offset,offset+size);
-        offset+=size;
-        return slice;
-      });
-    })
-    :Promise.all(stage.motion.map(url=>
-      (streaming?inflateUrl(url):fetchBuffer(url)).then(b=>{step();return b})
-    )).then(list=>{
-      mayoMotionLoaded=true;
-      return list;
-    });
-
-  try{
-    window.mayoDecoded={loader,motion:await motionJob};
-    await loadConcert('mayoiuta',track,layout.script);
-    step();
-  }catch(error){
-    // A failed mobile request must not trigger a second, full-size decode.
-    if(mobile)throw error;
-    console.warn('Loading the self-contained stage instead',error);
-    basePct=-1;syncHdButton();
-    await loadConcert('mayoiuta',track);
-    mayoMotionLoaded=true;
-  }finally{
-    delete window.mayoDecoded;
-  }
+  return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);
 }
 
 function ensureMayoMotion(){
-  if(mayoMotionLoaded)return Promise.resolve();
+  if(mayoMotionLoaded||failedMotions.has('mayoiuta'))return Promise.resolve();
   if(mayoMotionPromise)return mayoMotionPromise;
-  const stage=track.stage;
-  const targets=stage?.idle?.targets;
-  if(!stage||!Array.isArray(targets)||targets.length!==stage.motion.length||typeof DecompressionStream!=='function'){
-    return ensureBase();
-  }
-  const jobs=[];
-  for(let i=0;i<stage.motion.length;i++){
-    const [actor,field]=targets[i];
-    // Off-IK quaternions are unused when ikOn is active.
-    if(field==='off'&&window.ikOn!==false)continue;
-    jobs.push({actor,field,url:stage.motion[i]});
-  }
-  let done=0;
-  motionPct=0;syncHdButton();
-  const downloads=Promise.all(jobs.map(async job=>{
-    const bytes=await inflateUrl(job.url);
-    done++;
-    motionPct=Math.min(99,Math.round(done/jobs.length*100));
-    syncHdButton();
-    return {...job,bytes};
-  }));
-
-  mayoMotionPromise=Promise.all([ensureBase(),downloads]).then(([,loaded])=>{
+  motionPct=0;
+  mayoMotionPromise=assets.motion(pct=>{motionPct=pct;syncHdButton()}).then(loaded=>{
     const cast=api.cast;
     for(const {actor,field,bytes} of loaded){
       const c=cast[actor];
-      if(!c)continue;
       if(field==='pose')c.pose=decodeDelta(bytes,c.stride);
       else if(field==='off')c.off=decodeDelta(bytes,4*c.alt.length);
       else if(field==='goals')c.goals=decodeFloat32(bytes);
     }
     mayoMotionLoaded=true;
   }).catch(error=>{
+    failedMotions.add('mayoiuta');
     console.warn('Failed to load Mayoiuta full motion',error);
   }).finally(()=>{
     mayoMotionPromise=null;
@@ -235,13 +106,14 @@ function ensureMayoMotion(){
 }
 
 function ensureTanebi(){
-  if(!second||tanebi)return Promise.resolve();
+  if(!second||window.createTanebi||failedMotions.has('tanebi'))return Promise.resolve();
   if(tanebiPromise)return tanebiPromise;
-  motionPct=-1;
-  const scriptJob=window.createTanebi?Promise.resolve():loadConcert('tanebi',second);
-  tanebiPromise=Promise.all([ensureBase(),scriptJob]).then(()=>{
-    if(!tanebi&&window.createTanebi)api.attachTanebi();
+  // The script only registers a factory. Install it from sample() at a frame
+  // boundary, and only if this song is still selected when the download ends.
+  tanebiPromise=assets.concert(second).then(()=>{
+    if(!window.createTanebi)throw new Error('Invalid Tanebi bundle');
   }).catch(error=>{
+    failedMotions.add('tanebi');
     console.warn('Optional concert unavailable',error);
   }).finally(()=>{
     tanebiPromise=null;
@@ -251,12 +123,63 @@ function ensureTanebi(){
   return tanebiPromise;
 }
 
+function rememberRestPose(root){
+  const restore=[];
+  root.traverse(o=>{
+    const pos=o.position.clone(),rot=o.quaternion.clone(),scale=o.scale.clone(),visible=o.visible;
+    const color=o.isDirectionalLight?o.color:o.isSprite?o.material.color:null;
+    const original=color?.clone();
+    restore.push(()=>{
+      o.position.copy(pos);o.quaternion.copy(rot);o.scale.copy(scale);o.visible=visible;
+      if(color)color.copy(original);
+    });
+  });
+  return ()=>{for(const apply of restore)apply()};
+}
+
+// Three r128 fixes its morph-target work array length on the first draw of a
+// geometry ID. The optional adapter appends expressions after that draw.
+// Give only expanded faces a fresh ID. Audience instances already share the
+// original vertex/index buffers, so detach those before disposing the old VAO.
+function installTanebi(cast,root,offset){
+  const faces=Object.values(cast).flatMap(c=>c.faces.map(face=>({
+    face,active:face.active,count:face.skin.geometry.morphAttributes.position.length
+  })));
+  const children=root.children.length;
+  let adapter;
+  try{
+    adapter=createTanebi(T,cast,root,offset);
+  }catch(error){
+    for(const {face,active,count} of faces){
+      face.skin.geometry.morphAttributes.position.length=count;
+      face.active=active;
+      face.skin.updateMorphTargets();
+    }
+    root.remove(...root.children.slice(children));
+    throw error;
+  }
+  for(const {face,count} of faces){
+    const old=face.skin.geometry;
+    if(old.morphAttributes.position.length===count)continue;
+    const replacement=old.clone();
+    for(const key of Object.keys(replacement.attributes)){
+      if(/^morph(Target|Normal)\d+$/.test(key))replacement.deleteAttribute(key);
+    }
+    face.skin.geometry=replacement;
+    old.setIndex(null);
+    for(const key of ['position','normal','uv','skinWeight'])old.deleteAttribute(key);
+    old.dispose();
+  }
+  return adapter;
+}
+
 function ensureBase(){
   if(api)return Promise.resolve(api);
   if(basePromise)return basePromise;
   baseFailed=false;
+  const attempt=new AbortController();
   basePromise=(async()=>{
-    await loadStageBase();
+    mayoMotionLoaded=await assets.loadBase(pct=>{basePct=pct;syncHdButton()},attempt.signal);
     const duration=window.liveDuration;
     let time=0,position=null,practiceBeat=null,active=false,hasTrack=false,requested=true,performing=false,activeCamera=null;
     const cast={},members=['Anon','Soyo','Tomori','Taki','Raana'],roles=['gt2','ba','vo','dr','gt1'];
@@ -285,6 +208,9 @@ function ensureBase(){
     const views=createMayoViews(T,cast,window.practiceViews);
     requested=views.live;
     let canChoose=false;
+    // The adapter records the scene it receives for later reset(). A late
+    // download must not capture a frame of the previous song as the rest pose.
+    let rest=second?rememberRestPose(root):null;
     const sampleMotion=createMayoMotion(T,cast,correctContacts);
     function place(c,m,concert){
       const p=c.group.position;
@@ -295,7 +221,7 @@ function ensureBase(){
       }
       p.y+=c.ground;
     }
-    let usingTanebi=false;
+    let usingTanebi=false,previousPerformance;
     const viewSize=new T.Vector2();
 
     function controls(){
@@ -339,8 +265,17 @@ function ensureBase(){
       syncHdButton();
     }
     function attachTanebi(){
-      if(!tanebi&&second&&window.createTanebi){
-        tanebi=createTanebi(T,cast,root,offset);
+      if(!tanebi&&second&&window.createTanebi&&!failedMotions.has('tanebi')){
+        try{
+          rest();
+          tanebi=installTanebi(cast,root,offset);
+          rest=null;
+        }catch(error){
+          failedMotions.add('tanebi');
+          syncHdButton();
+          console.warn('Invalid Tanebi performance',error);
+          return;
+        }
         api.tanebi=tanebi;
         active=null;
       }
@@ -350,6 +285,11 @@ function ensureBase(){
       const ok=slots.length===5&&roles.every(role=>slots.some(slot=>slot.role===role));
       const wantTanebi=ok&&!window.__biliOn&&music.performance==='tanebi';
       const wantMayo=ok&&!window.__biliOn&&music.performance==='mayoiuta';
+      if(previousPerformance!==music.performance){
+        previousPerformance=music.performance;
+        syncHdButton();
+      }
+      if(wantTanebi&&!tanebi&&window.createTanebi)attachTanebi();
       if(!music.idle){
         if(wantMayo&&!mayoMotionLoaded)ensureMayoMotion();
         else if(wantTanebi&&!tanebi)ensureTanebi();
@@ -418,17 +358,17 @@ function ensureBase(){
     }
     normal.onclick=()=>setMode(false);
     live.onclick=()=>setMode(true);
-    api=window.mayo={draw,sample,cast,setMode,setEnabled,attachTanebi,tanebi,fans,views,
+    api=window.mayo={draw,sample,cast,setMode,setEnabled,tanebi,fans,views,
       ensureMayoMotion,ensureTanebi,
       get enabled(){return enabled},
       get duration(){return usingTanebi?tanebi.duration:duration},
       get ownCamera(){return enabled&&(views.directed||views.member)},get view(){return views.key},
       get active(){return enabled&&!!active},get camera(){return activeCamera},
       get performing(){return enabled&&performing},get time(){return time}};
-    attachTanebi();
     setEnabled(!manualOff);
     return api;
   })().catch(error=>{
+    attempt.abort();
     console.error(error);
     baseFailed=true;
     throw error;
@@ -442,14 +382,15 @@ function ensureBase(){
 }
 
 function requestConcertStage(perf,options={}){
-  if(options.auto&&manualOff)return Promise.resolve(null);
+  if(options.auto&&(manualOff||baseFailed))return Promise.resolve(null);
   if(!options.auto)manualOff=false;
-  const jobs=[ensureBase()];
-  const targetPerf=perf||(!music?.idle?music?.performance:'');
-  if(targetPerf==='mayoiuta')jobs.push(ensureMayoMotion());
-  else if(targetPerf==='tanebi')jobs.push(ensureTanebi());
-  return Promise.all(jobs).then(([stage])=>{
-    if(stage&&!manualOff)stage.setEnabled(true);
+  const target=perf||(!music?.idle?music?.performance:'');
+  return ensureBase().then(stage=>{
+    if(!manualOff){
+      stage.setEnabled(true);
+      if(target==='mayoiuta')ensureMayoMotion();
+      else if(target==='tanebi')ensureTanebi();
+    }
     return stage;
   }).catch(()=>null);
 }
@@ -459,7 +400,10 @@ window.requestConcertStage=requestConcertStage;
 if(hdBtn){
   hdBtn.addEventListener('click',()=>{
     if(basePromise&&!api)return;
-    if(api){
+    if(api?.enabled&&failedMotions.delete(music.performance)){
+      requestConcertStage(music.performance);
+      syncHdButton();
+    }else if(api){
       const next=!api.enabled;
       manualOff=!next;
       api.setEnabled(next);

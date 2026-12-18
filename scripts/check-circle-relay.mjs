@@ -17,10 +17,13 @@ const CHROME = process.env.CHROME_PATH || [
 const ROOT = (process.argv[2] || 'http://127.0.0.1:8781/').replace(/\/+$/, '') + '/';
 const PORT = process.argv.includes('--solo') ? 9342 : process.argv.includes('--legacy') ? 9343 : 9341;
 const profile = mkdtempSync(join(tmpdir(), 'cdp-circle-'));
-const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+const chrome = spawn(CHROME, ['--headless=new', '--enable-gpu', '--disable-component-update',
+  '--disable-background-networking', '--disable-sync', '--mute-audio', '--no-first-run', '--no-default-browser-check',
   '--autoplay-policy=no-user-gesture-required',
   `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 
+// Wait for Chrome to finish flushing Preferences and other profile files.
+const closed = new Promise(resolve => chrome.once('close', resolve));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const errors = [];
 
@@ -63,7 +66,7 @@ async function openPage(url) {
   const evaluate = async (expression) => {
     const reply = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (reply.error) throw new Error(JSON.stringify(reply.error));
-    if (reply.result?.exceptionDetails) throw new Error(reply.result.exceptionDetails.text);
+    if (reply.result?.exceptionDetails) throw new Error(reply.result.exceptionDetails.exception?.description || reply.result.exceptionDetails.text);
     return reply.result?.result?.value;
   };
   await send('Runtime.enable');
@@ -77,7 +80,7 @@ async function openPage(url) {
       } catch {}
       await sleep(interval);
     }
-    throw new Error(`timeout waiting for: ${expression}`);
+    throw new Error(`timeout waiting for: ${expression}\n${errors.join('\n')}`);
   };
   return { id: target.id, ws, evaluate, until, bringToFront: () => send('Page.bringToFront'), close: () => ws.close() };
 }
@@ -615,8 +618,6 @@ try {
   assert(relevant.length === 0, 'no page errors during the circle session');
 } finally {
   chrome.kill();
-  try { rmSync(profile, { recursive: true, force: true }); } catch (error) {
-    if (process.platform !== 'win32' || !['EBUSY', 'EPERM'].includes(error.code)) throw error;
-  }
+  await closed;
+  rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
 }
-process.exit(0);
