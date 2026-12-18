@@ -16,6 +16,9 @@ async function visit(profile, cold) {
   const context = await chromium.launchPersistentContext(profile,options);
   try {
     const page = context.pages()[0];
+    await page.addInitScript(()=>{
+      for(const key of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen'])localStorage.setItem(key,'1');
+    });
     const errors = [];
     page.on('pageerror',e=>errors.push(e.message));
     for (const label of (cold ? ['first','reload','reload'] : ['reopen'])) {
@@ -24,6 +27,7 @@ async function visit(profile, cold) {
       if (await page.isVisible('#snCloseX')) await page.click('#snCloseX');
       const coldReport = await page.evaluate(()=>{
         const layout = BGM_LIST.find(t=>t.performance==='mayoiuta').stage;
+        if(!layout?.idle)throw Error('Expected an idle pack for the installed five-member stage');
         const parts = new Set([layout.script,...layout.textures,...layout.motion,...(layout.idle?[layout.idle.url]:[])]);
         return performance.getEntriesByType('resource').filter(r=>parts.has(new URL(r.name).pathname)).length;
       });

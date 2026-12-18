@@ -88,6 +88,27 @@ class StageRecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(gzip.decompress(await response.read()), path.read_bytes())
         self.assertEqual(path.stat().st_ino, original)
 
+    async def test_same_length_damage_repaired_including_precompressed_script(self):
+        for url in (self.motion, self.texture, self.script, self.script + ".gz"):
+            with self.subTest(url=url):
+                path = self.path(url)
+                original = path.read_bytes()
+                path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                await self.check_part(url.removesuffix(".gz"))
+                self.assertEqual(path.read_bytes(), original)
+
+    async def test_equal_length_damage_no_cache_when_source_unavailable(self):
+        path = self.path(self.motion)
+        path.write_bytes(b"x" * path.stat().st_size)
+        self.bundle.write_bytes(b"invalid")
+        async with self.client.get(self.motion) as response:
+            self.assertEqual(response.status, 503)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.headers["Retry-After"], "1")
+        await self.check_part(self.texture)
+        self.bundle.write_bytes(bundle())
+        await self.check_part(self.motion)
+
     async def test_mobile_script_and_textures_restore_together(self):
         source = base64.b64encode(webp((2048, 1024)))
         self.bundle.write_bytes(bundle(texture=source) + b'const props={"face":"' + source + b'"};')
