@@ -10,6 +10,8 @@ stage_port=${MYGO_LIVE_STAGE_PORT:-18744}
 dashboard_url=${MYGO_LIVE_DASHBOARD_CHECK_URL:-}
 dashboard_connect_to=${MYGO_LIVE_DASHBOARD_CONNECT_TO:-}
 request_file=${MYGO_LIVE_DEPLOY_REQUEST_FILE:-}
+wss_route=${MYGO_LIVE_WSS_ROUTE:-inherit}
+health_seconds=${MYGO_LIVE_HEALTH_TIMEOUT:-45}
 upstream=Ames575/MygoLivePractice
 
 die() {
@@ -20,6 +22,13 @@ die() {
 [[ "$root" == /* ]] || die 'MYGO_LIVE_ROOT must be an absolute directory other than /'
 root=$(realpath -m -- "$root")
 [[ "$root" != / ]] || die 'MYGO_LIVE_ROOT must be an absolute directory other than /'
+[[ "$health_seconds" =~ ^[1-9][0-9]{0,2}$ ]] && (( health_seconds <= 180 )) ||
+    die 'MYGO_LIVE_HEALTH_TIMEOUT must be between 1 and 180 seconds'
+[[ "$wss_route" == inherit || "$wss_route" == same-origin || "$wss_route" == wss://* ]] ||
+    die 'MYGO_LIVE_WSS_ROUTE must be inherit, same-origin or a WSS URL'
+if [[ -z "${MYGO_MAYOIUTA_DIR:-}" && -n "${MYGO_TANEBI_DIR:-}${MYGO_LIVE_MAYOIUTA_VERSION:-}${MYGO_LIVE_TANEBI_VERSION:-}" ]]; then
+    die 'Concert preflight needs MYGO_MAYOIUTA_DIR'
+fi
 [[ "$live_port" =~ ^[0-9]{1,5}$ && "$stage_port" =~ ^[0-9]{1,5}$ ]] || die 'Invalid listener port'
 (( 10#$live_port > 0 && 10#$live_port <= 65535 && 10#$stage_port > 0 && 10#$stage_port <= 65535 && 10#$live_port != 10#$stage_port )) || die 'Use different valid live and staging ports'
 (( EUID == 0 )) || die 'Run as root to activate the release and restart its systemd unit'
@@ -68,8 +77,8 @@ switch_tmp=
 rollback=0
 
 preserve_direct_wss() {
-    [[ -n "$previous" ]] || return 0
-    "$python" -I - "$previous/index.html" "$release/index.html" <<'PY'
+    [[ -n "$previous" || "$wss_route" != inherit ]] || return 0
+    "$python" -I - "${previous:+$previous/index.html}" "$release/index.html" "$wss_route" <<'PY'
 import os
 import re
 import sys
@@ -118,17 +127,27 @@ def check_wss(value):
     raise SystemExit("mygo-live: invalid direct WSS address")
 
 
-previous, candidate = map(Path, sys.argv[1:])
-if any(path.is_symlink() or not path.is_file() for path in (previous, candidate)):
+previous, candidate, route = sys.argv[1:]
+candidate = Path(candidate)
+if candidate.is_symlink() or not candidate.is_file():
     raise SystemExit("mygo-live: expected regular release index files")
-_, deployed_url = read_meta(previous.read_text(encoding="utf-8"))
-if not deployed_url.strip():
-    sys.exit(0)
-check_wss(deployed_url)
 document = candidate.read_text(encoding="utf-8")
 tag, upstream_url = read_meta(document)
-if upstream_url.strip():
-    check_wss(upstream_url)
+if route == "inherit":
+    previous = Path(previous)
+    if previous.is_symlink() or not previous.is_file():
+        raise SystemExit("mygo-live: expected a regular previous index")
+    _, deployed_url = read_meta(previous.read_text(encoding="utf-8"))
+    if upstream_url.strip():
+        check_wss(upstream_url)
+        sys.exit(0)
+    if not deployed_url.strip():
+        sys.exit(0)
+else:
+    deployed_url = "" if route == "same-origin" else route
+if deployed_url:
+    check_wss(deployed_url)
+if upstream_url == deployed_url:
     sys.exit(0)
 if tag is None or document.count(tag) != 1:
     raise SystemExit("mygo-live: candidate cannot inherit configured direct WSS")
@@ -179,8 +198,8 @@ assert status.get("enabled") is True and status.get("authenticated") is False
 }
 
 wait_for_health() {
-    local port=$1 pid=${2:-} reply attempt
-    for ((attempt = 0; attempt < 15; attempt++)); do
+    local port=$1 pid=${2:-} reply deadline=$((SECONDS + health_seconds))
+    while (( SECONDS < deadline )); do
         if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
             return 1
         fi
@@ -190,6 +209,48 @@ wait_for_health() {
         sleep 1
     done
     return 1
+}
+
+defer_while_busy() {
+    # Check once before preparing a heavy candidate and again after rechecking
+    # main. Only the verified dashboard request overrides the occupied-room gate.
+    [[ "${MYGO_LIVE_DEFER_ACTIVE_ROOMS:-0}" == 1 && -n "$previous" ]] || return 0
+    [[ -z "$requested_revision" || "$requested_revision" != "$approved_revision" ]] || return 0
+    local players
+    players=$(
+        curl --disable --noproxy '*' --fail --silent --show-error --max-time 3 "http://127.0.0.1:$live_port/rooms" |
+            "$python" -I -c '
+import json
+import sys
+
+rooms = json.load(sys.stdin)["rooms"]
+assert isinstance(rooms, list)
+counts = [room["players"] for room in rooms]
+assert all(type(count) is int and count >= 0 for count in counts)
+print(sum(counts))
+'
+    ) || die 'Unable to verify active room occupancy'
+    if [[ "$players" != 0 ]]; then
+        printf 'mygo-live: deferring %s while %s players are online\n' "$revision" "$players"
+        exit 0
+    fi
+}
+
+prepare_candidate_env() {
+    # No login keys, room storage, deployment request path or dashboard listener.
+    stage_app=("${as_app[@]}")
+    local name
+    for name in MYGO_MAX_ROOM_PLAYERS MYGO_MAYOIUTA_DIR MYGO_TANEBI_DIR \
+        MYGO_LIVE_MAYOIUTA_VERSION MYGO_LIVE_TANEBI_VERSION; do
+        if [[ -n "${!name:-}" ]]; then
+            stage_app+=("$name=${!name}")
+        fi
+    done
+}
+
+check_concerts() {
+    # Always run the candidate's code as the service user, including probes.
+    "${stage_app[@]}" "$release/.venv/bin/python" -I "$release/deploy/check_concerts.py" "$@"
 }
 
 switch_release() {
@@ -345,6 +406,7 @@ if [[ "$previous" == "$release" ]] || [[ -f "$skipped" && "$(< "$skipped")" == "
     exit 0
 fi
 
+defer_while_busy
 if [[ ! -d "$release" || -L "$release" || ! -f "$release/.ready" || ! -O "$release/.ready" || -L "$release/.ready" ||
       "$(< "$release/.ready")" != "$revision" || ! -f "$release/server/app.py" || ! -f "$release/requirements.txt" ||
       ! -x "$release/.venv/bin/python" ]]; then
@@ -369,10 +431,7 @@ if [[ ! -d "$release" || -L "$release" || ! -f "$release/.ready" || ! -O "$relea
 fi
 
 preserve_direct_wss
-stage_app=("${as_app[@]}")
-if [[ -n "${MYGO_MAX_ROOM_PLAYERS:-}" ]]; then
-    stage_app+=("MYGO_MAX_ROOM_PLAYERS=$MYGO_MAX_ROOM_PLAYERS")
-fi
+prepare_candidate_env
 if ( : <"/dev/tcp/127.0.0.1/$stage_port" ) 2>/dev/null; then
     die 'The staging port is already in use'
 fi
@@ -382,6 +441,10 @@ fi
 ) &
 candidate=$!
 wait_for_health "$stage_port" "$candidate" || die 'The staged server failed its health check'
+if [[ -n "${MYGO_MAYOIUTA_DIR:-}" ]]; then
+    staged_playlist=$(check_concerts "$stage_port") || die 'The staged performance check failed'
+    [[ "$staged_playlist" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid staged playlist digest'
+fi
 stop_candidate
 
 if [[ -n "$incomplete" ]]; then
@@ -394,24 +457,6 @@ fi
 
 if [[ -n "$requested_revision" && "$requested_revision" == "$approved_revision" ]]; then
     printf 'mygo-live: processing dashboard deployment request for %s\n' "$revision"
-elif [[ "${MYGO_LIVE_DEFER_ACTIVE_ROOMS:-0}" == 1 ]]; then
-    players=$(
-        curl --disable --noproxy '*' --fail --silent --show-error --max-time 3 "http://127.0.0.1:$live_port/rooms" |
-            "$python" -I -c '
-import json
-import sys
-
-rooms = json.load(sys.stdin)["rooms"]
-assert isinstance(rooms, list)
-counts = [room["players"] for room in rooms]
-assert all(type(count) is int and count >= 0 for count in counts)
-print(sum(counts))
-'
-    ) || die 'Unable to verify active room occupancy'
-    if [[ "$players" != 0 ]]; then
-        printf 'mygo-live: deferring %s while %s players are online\n' "$revision" "$players"
-        exit 0
-    fi
 fi
 
 if [[ -n "$approved_revision" ]]; then
@@ -422,10 +467,14 @@ if [[ -n "$approved_revision" ]]; then
     fi
 fi
 
+defer_while_busy
 rollback=1
 switch_release "$release"
 systemctl restart "$service"
 wait_for_health "$live_port" && systemctl is-active --quiet "$service" || die 'The activated server failed its health check'
+if [[ -n "${MYGO_MAYOIUTA_DIR:-}" ]]; then
+    check_concerts "$live_port" --match "$staged_playlist" >/dev/null || die 'The activated performance check failed'
+fi
 check_dashboard || die 'The activated dashboard failed HTTPS or session endpoint validation'
 rollback=0
 if [[ "$(readlink -f -- "$current")" == "$release" ]]; then
