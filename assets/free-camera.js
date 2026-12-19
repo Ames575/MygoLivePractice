@@ -115,7 +115,7 @@ window.createFreeCamera = function(T, view, isTyping, selected) {
     target.copy(position).add(forward);
   }
   return {
-    view:{k:'free',t:'free',n:'自由视角',p:position,l:target,f:0},
+    view:{k:'free',t:'free',get n(){return window.__I18N?.lang==='ja'?'自由視点':'自由视角'},p:position,l:target,f:0},
     keyDown,step,reset,
     get active(){return active},
     get moved(){return active && moved}

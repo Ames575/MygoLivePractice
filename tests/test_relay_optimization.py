@@ -1,11 +1,14 @@
 import asyncio
 import json
+import sqlite3
 import unittest
+from unittest.mock import patch
 
 from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
 from server.app import create_app
+from server.chat_store import ChatStore
 from server.realtime import (
     ACTION_BATCH_MIN_PLAYERS, MAX_ACTIONS_PER_BATCH, _Action, _Peer, _Room, _encode,
     _room_frame_prefix,
@@ -137,6 +140,38 @@ class MixedRosterTests(unittest.IsolatedAsyncioTestCase):
         await ws.send_json({
             "topic": ROOM, "event": "presence", "payload": {"event": "track", "payload": {"n": name}},
         })
+
+    async def test_chat_ack_follows_storage_and_is_opt_in(self):
+        modern, reply = await self.join("modern", ["chat_ack"])
+        self.assertEqual(reply["capabilities"], ["chat_ack"])
+        await self.track(modern, "Modern")
+        await self.packet(modern, "presence_state")
+        legacy, _ = await self.join("legacy")
+        await self.track(legacy, "Legacy")
+        for ws in (legacy, modern):
+            await self.packet(ws, "presence_state")
+
+        async def send(ws, ref):
+            await ws.send_json({
+                "topic": ROOM, "event": "broadcast", "ref": ref,
+                "payload": {"event": "act", "payload": {"k": "msg", "m": ref}},
+            })
+
+        with patch.object(ChatStore, "append", side_effect=sqlite3.OperationalError("disk unavailable")):
+            await send(modern, "failed")
+            reply = await modern.receive_json(timeout=3)
+            self.assertEqual(reply["ref"], "failed")
+            self.assertEqual(reply["payload"]["response"]["reason"], "chat_storage_unavailable")
+
+        await send(modern, "accepted")
+        reply = await modern.receive_json(timeout=3)
+        self.assertEqual((reply["event"], reply["ref"], reply["payload"]["status"]), ("phx_reply", "accepted", "ok"))
+        self.assertEqual((await self.packet(legacy, "broadcast"))["payload"]["m"], "accepted")
+        await send(legacy, "legacy")
+        self.assertEqual((await self.packet(modern, "broadcast"))["payload"]["m"], "legacy")
+        # A heartbeat is an ordering barrier. Legacy success must have no reply.
+        await legacy.send_json({"topic": "phoenix", "event": "heartbeat", "ref": "barrier"})
+        self.assertEqual((await legacy.receive_json(timeout=3))["ref"], "barrier")
 
     async def test_mixed_snapshot_delta_and_rejoin(self):
         legacy, reply = await self.join("legacy")

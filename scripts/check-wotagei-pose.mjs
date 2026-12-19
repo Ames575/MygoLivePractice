@@ -12,7 +12,8 @@ const makeElement = () => ({
 const menuIds = [];
 const extraMenu = { ...makeElement(), append(button) { menuIds.push(button.dataset.technique); } };
 const menuStatus = makeElement();
-const window = { addEventListener() {} };
+let langChange;
+const window = { addEventListener(type, fn) { if (type === 'langchange') langChange = fn; } };
 const document = {
   body: makeElement(), head: makeElement(), documentElement: { lang: 'zh' },
   currentScript: { src: asset('wotagei.js').href },
@@ -107,6 +108,20 @@ assert.ok(menuIds.includes('extra-村正式诸刃'), 'extra techniques remain in
 for (const { id } of presets) {
   assert.ok(!menuIds.includes(id), id + ' belongs only to the call controls');
 }
+const initial = window.mygoWotagei.catalog();
+document.documentElement.lang = 'ja';
+langChange();
+const localized = window.mygoWotagei.catalog();
+assert.deepEqual(localized.map(({id})=>id), initial.map(({id})=>id));
+assert.ok(localized.every(action=>action.label===action.ja && action.label!==action.zh));
+assert.deepEqual(Array.from(localized.filter(action => action.category === 'call'),
+  action => action.label), ['裏打ち', '裏跳び', '速振り']);
+assert.deepEqual(['extra-二步','extra-电波蛇','extra-功夫蛇'].map(id=>localized.find(action=>action.id===id).label),
+  ['ツーステップ','電波スネーク','カンフースネーク']);
+document.documentElement.lang = 'zh';
+langChange();
+assert.deepEqual(window.mygoWotagei.catalog(), initial);
+console.log('Japanese technique names, call presets and stable action IDs passed');
 
 const actions = window.mygoWotagei;
 const self = () => actions.pose(elapsedMs, 0, 0, 0);

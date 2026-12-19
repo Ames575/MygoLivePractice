@@ -109,8 +109,9 @@ async function inspect(){
    assert.equal(await p.isVisible('#view canvas'),true);
    assert.equal(await p.evaluate(()=>document.querySelectorAll('script[src*="mayoiuta.local.js"]').length),0);
    assert.equal(await p.getAttribute('#hdModelBtn','aria-pressed'),'false');
+   const loading=p.waitForRequest(dataRoute);
    await p.click('#hdModelBtn');
-   await p.waitForSelector('script[src*="mayoiuta.local.js"]',{state:'attached'});
+   await loading;
    await step();
    assert.equal(await p.isVisible('#view canvas'),true);
    await menu(true);await menu(false);

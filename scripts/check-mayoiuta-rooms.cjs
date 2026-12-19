@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const path = require('node:path'), fs = require('node:fs');
-const url = new URL(process.argv[2]||'http://127.0.0.1:18768/');
+const url = new URL(process.argv[2]||process.env.SIM_URL||'http://127.0.0.1:18768/');
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(url.origin) && url.href===url.origin+'/', 'Specify http://127.0.0.1:PORT');
 const baseline = process.argv.includes('--baseline');
 const out = path.join(process.env.CHECK_DIR||require('node:os').tmpdir(),'rooms-'+url.port);

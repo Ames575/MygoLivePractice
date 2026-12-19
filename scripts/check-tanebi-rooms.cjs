@@ -2,7 +2,7 @@
 // Run with Playwright on NODE_PATH: node check-tanebi-rooms.cjs http://127.0.0.1:18772/
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const url = new URL(process.argv[2] || 'http://127.0.0.1:18772/');
+const url = new URL(process.argv[2] || process.env.SIM_URL || 'http://127.0.0.1:18772/');
 assert(/^http:\/\/127\.0\.0\.1:\d+\/$/.test(url.href), 'Expected http://127.0.0.1:PORT/');
 const tracks = { tanebi: '焚音打', mayoiuta: '迷星叫' };
 const errors = [];

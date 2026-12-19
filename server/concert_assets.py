@@ -5,7 +5,6 @@ previews and offline tools. Only the known loader is adapted. No source asset
 is changed and no concert directory is exposed by the web server.
 """
 
-from array import array
 import asyncio
 import base64
 import gzip
@@ -15,13 +14,12 @@ import logging
 import mmap
 from pathlib import Path
 import re
-import stat
-import sys
 from tempfile import TemporaryDirectory
-import zlib
 
 from aiohttp import web
 
+from .concert_idle import build_idle_pack
+from .stage_integrity import PublishedPart
 from .mobile_textures import resize_webp, shrink_inline_textures
 
 
@@ -32,87 +30,10 @@ _LOADER = b"const maps={},loader=new T.TextureLoader();"
 _UNPACK = b"const unpack=txt=>{"
 # Match only the top-level nativeSource data line, not the code, kit or lights.
 _PART = re.compile(rb'"(?P<key>pose|off|goals|[^"\r\n]{1,150}\.webp)":"(?P<data>[^"\r\n]*)"')
-_ACTORS = ("Anon", "Soyo", "Tomori", "Taki", "Raana")
-_ACTOR_RIG = re.compile(rb'"(Anon|Soyo|Tomori|Taki|Raana)":\{"rig":')
+# The exported members start with meshes, while older bundles start with rig.
+# The order of a member's own fields is immaterial. The packer verifies all 15 targets.
+_ACTOR = re.compile(rb'"(Anon|Soyo|Tomori|Taki|Raana)":\{')
 _META_N = re.compile(rb'"N":(\d+)')
-# Frames sampled by idle breathing (191..224), intro blend (108..224),
-# opening shoe calibration (0..2), and generic BPM groove (886..907).
-_IDLE_FRAMES = frozenset({0, 1, 2, *range(108, 226), *range(885, 909)})
-_IDLE_MAX_FRAME = max(_IDLE_FRAMES)
-
-
-def _sparse_pose_stream(raw: bytes, n_frames: int) -> bytes | None:
-    if n_frames <= _IDLE_MAX_FRAME or len(raw) % (n_frames * 2) != 0:
-        return None
-    stride = len(raw) // (n_frames * 2)
-    if stride <= 0:
-        return None
-    src = array("h")
-    src.frombytes(raw[: (_IDLE_MAX_FRAME + 1) * stride * 2])
-    if sys.byteorder != "little":
-        src.byteswap()
-    out = array("h", [0] * (n_frames * stride))
-    acc = list(src[:stride])
-    prev = acc[:]
-    out[:stride] = src[:stride]
-    for frame in range(1, _IDLE_MAX_FRAME + 1):
-        base = frame * stride
-        row = src[base : base + stride]
-        acc = [((a + d + 32768) & 65535) - 32768 for a, d in zip(acc, row)]
-        if frame in _IDLE_FRAMES:
-            out[base : base + stride] = array(
-                "h", (((a - p + 32768) & 65535) - 32768 for a, p in zip(acc, prev))
-            )
-            prev = acc[:]
-    if sys.byteorder != "little":
-        out.byteswap()
-    return out.tobytes()
-
-
-def _sparse_goals_stream(raw: bytes, n_frames: int) -> bytes | None:
-    if n_frames <= _IDLE_MAX_FRAME or len(raw) != n_frames * 64:
-        return None
-    cur = raw[:64]
-    out = [cur]
-    for frame in range(1, _IDLE_MAX_FRAME + 1):
-        if frame in _IDLE_FRAMES:
-            cur = raw[frame * 64 : (frame + 1) * 64]
-        out.append(cur)
-    out.append(cur * (n_frames - _IDLE_MAX_FRAME - 1))
-    return b"".join(out)
-
-
-def _build_idle_pack(raw_streams: list[tuple[str, str, bytes]], n_frames: int, store) -> dict | None:
-    if len(raw_streams) != 15:
-        return None
-    expected = {(actor, key) for actor in _ACTORS for key in ("pose", "off", "goals")}
-    if {(actor, key) for actor, key, _ in raw_streams} != expected:
-        return None
-    chunks: list[bytes] = []
-    sizes: list[int] = []
-    targets: list[list[str]] = []
-    for actor, key, compressed in raw_streams:
-        try:
-            raw = zlib.decompress(compressed)
-        except zlib.error:
-            return None
-        if key == "pose":
-            sparse = _sparse_pose_stream(raw, n_frames)
-        elif key == "off":
-            if len(raw) % (n_frames * 2) != 0:
-                return None
-            sparse = b"\x00" * len(raw)
-        elif key == "goals":
-            sparse = _sparse_goals_stream(raw, n_frames)
-        else:
-            return None
-        if sparse is None or len(sparse) != len(raw):
-            return None
-        chunks.append(sparse)
-        sizes.append(len(sparse))
-        targets.append([actor, key])
-    url = store(zlib.compress(b"".join(chunks), level=6), ".bin")
-    return {"url": url, "sizes": sizes, "targets": targets}
 
 
 def _store(out: Path, data: bytes, suffix: str) -> str:
@@ -137,7 +58,7 @@ def _build(source: mmap.mmap, out: Path) -> dict | None:
 
     textures, motion = [], []
     raw_streams: list[tuple[str, str, bytes]] = []
-    actor_spans = [(m.start(), m.group(1).decode("ascii")) for m in _ACTOR_RIG.finditer(source, start, end)]
+    actor_spans = [(m.start(), m.group(1).decode("ascii")) for m in _ACTOR.finditer(source, start, end)]
     meta_n = _META_N.search(source, start, end)
     n_frames = int(meta_n.group(1)) if meta_n else 0
     script = bytearray()
@@ -174,7 +95,7 @@ def _build(source: mmap.mmap, out: Path) -> dict | None:
     url = _store(out, script, ".mayoiuta.local.js")
     manifest = {"script": url, "textures": textures, "motion": motion}
     idle = (
-        _build_idle_pack(raw_streams, n_frames, lambda data, suffix: _store(out, data, suffix))
+        build_idle_pack(raw_streams, n_frames, lambda data, suffix: _store(out, data, suffix))
         if n_frames
         else None
     )
@@ -235,22 +156,14 @@ def _published_parts(manifest: dict) -> dict[str, tuple[str, ...]]:
     return parts
 
 
-def _present(path: Path, size: int) -> bool:
-    try:
-        info = path.stat(follow_symlinks=False)
-    except OSError:
-        return False
-    return stat.S_ISREG(info.st_mode) and info.st_size == size
-
-
-def _restore(bundle: Path, out: Path, manifest: dict, sizes: dict[str, int]) -> None:
+def _restore(bundle: Path, out: Path, manifest: dict, published: dict[str, PublishedPart]) -> None:
     # Build privately. Never put new data under content hashes already issued
     # to browsers, even if an operator replaced the installed bundle in place.
     with TemporaryDirectory(dir=out.parent, prefix="mygo-repair-") as tmp:
         staged = Path(tmp)
         rebuilt = _extract(bundle, staged, mobile="mobile" in manifest)
         if rebuilt != manifest or not all(
-            _present(staged / name, size) for name, size in sizes.items()
+            part.matches(staged / name) for name, part in published.items()
         ):
             raise ValueError("Rebuilt stage does not match the published manifest")
         if not out.exists():
@@ -258,8 +171,8 @@ def _restore(bundle: Path, out: Path, manifest: dict, sizes: dict[str, int]) -> 
         else:
             if out.is_symlink():
                 raise ValueError("Unexpected stage directory symlink")
-            for name, size in sizes.items():
-                if not _present(out / name, size):
+            for name, part in published.items():
+                if not part.matches(out / name):
                     (staged / name).replace(out / name)
     LOGGER.info("Restored missing stage assets")
 
@@ -280,7 +193,7 @@ def register_stage_assets(app: web.Application, bundle: Path) -> dict | None:
         manifest = _extract(bundle, out)
         if manifest is not None:
             parts = _published_parts(manifest)
-            sizes = {name: (out / name).stat().st_size for files in parts.values() for name in files}
+            published = {name: PublishedPart.capture(out / name) for files in parts.values() for name in files}
     except (OSError, ValueError) as error:
         LOGGER.warning("Using original stage bundle (%s)", type(error).__name__)
         manifest = None
@@ -293,11 +206,11 @@ def register_stage_assets(app: web.Application, bundle: Path) -> dict | None:
     repair = None
 
     def ready(part):
-        return not out.is_symlink() and all(_present(out / name, sizes[name]) for name in parts[part])
+        return not out.is_symlink() and all(published[name].matches(out / name) for name in parts[part])
 
     async def restore():
         try:
-            await asyncio.to_thread(_restore, bundle, out, manifest, sizes)
+            await asyncio.to_thread(_restore, bundle, out, manifest, published)
         except Exception as error:
             LOGGER.warning("Could not restore stage assets (%s)", type(error).__name__)
 

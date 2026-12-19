@@ -68,6 +68,218 @@ async function check(browser, label, options, mobile, legacy=false) {
   } finally {await page.close()}
 }
 
+async function faults(browser,mode){
+  const page=await browser.newPage({...devices['iPhone 13'],locale:'zh-CN',serviceWorkers:'block'});
+  const errors=[];
+  let navigations=0,manifests=0,parts=0,damaged='',attempts=0,legacy=0;
+  let broken=true;
+  const removed=new Set();
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('framenavigated',frame=>{if(frame===page.mainFrame())navigations++});
+  await page.addInitScript(()=>{
+    for(const key of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen'])localStorage.setItem(key,'1');
+  });
+  const missing=mode==='stage'||mode==='mobile';
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==base.origin)return route.abort();
+    if(url.pathname==='/music/playlist.js'){
+      manifests++;
+      if(mode==='retired'&&manifests===2){
+        const response=await route.fetch();
+        return route.fulfill({response,body:await response.text()+
+          '\ndelete window.BGM_LIST.find(t=>t.performance==="mayoiuta").stage.mobile;'});
+      }
+      if(broken&&missing){
+        const response=await route.fetch();
+        const key=mode==='stage'?'stage':'stage.mobile';
+        return route.fulfill({response,body:await response.text()+
+          '\ndelete window.BGM_LIST.find(t=>t.performance==="mayoiuta").'+key+';'});
+      }
+    }
+    if(url.pathname==='/assets/mayoiuta.local.js')legacy++;
+    if(url.pathname.startsWith('/assets/concert/')){
+      parts++;
+      if(mode==='concurrent'&&url.pathname.endsWith('.webp')){
+        if(removed.size<3&&!removed.has(url.pathname)){
+          removed.add(url.pathname);
+          return route.fulfill({status:404,body:'Revalidate'});
+        }
+      }
+      if(!missing&&mode!=='concurrent'&&url.pathname.endsWith('.bin')){
+        if(!damaged)damaged=url.pathname;
+        if(damaged===url.pathname){
+          attempts++;
+          if(broken){
+            const gone=mode==='missing'||mode==='retired';
+            if(mode==='once'||gone)broken=false;
+            return route.fulfill({status:gone?404:503,headers:{'Retry-After':'1'},body:'Unavailable'});
+          }
+        }
+      }
+    }
+    return route.continue();
+  });
+  try{
+    await page.goto(base.href,{waitUntil:'domcontentloaded'});
+    if(await page.isVisible('#snCloseX'))await page.click('#snCloseX');
+    await page.click('#hdModelBtn');
+    if(missing||mode==='persistent'||mode==='retired'){
+      await page.waitForSelector('#hdModelBtn.err');
+      if(mode==='retired'){
+        assert.equal(manifests,2);
+        assert.equal(attempts,1);
+      }else if(missing){
+        assert.equal(manifests,2);
+        assert.equal(parts,0);
+      }else{
+        assert.equal(attempts,3);
+        await page.waitForTimeout(1200);
+        assert.equal(attempts,3);
+      }
+      assert.equal(await page.isVisible('#view canvas'),true);
+      broken=false;
+      await page.click('#hdModelBtn');
+    }
+    await page.waitForFunction(()=>window.mayo?.active&&mayo.camera);
+    if(mode==='missing')assert.equal(manifests,2);
+    if(mode==='concurrent'){
+      assert.equal(removed.size,3);
+      assert.equal(manifests,2);
+    }else if(!missing)assert.equal(attempts,mode==='persistent'?4:2);
+    assert.equal(legacy,0);
+    assert.equal(navigations,1);
+    assert.deepEqual(errors,[]);
+    assert.equal(await page.evaluate(()=>Object.keys(mayo.cast).length),5);
+    console.log('Mobile recovery',mode,{navigations,manifests,attempts});
+  }finally{await page.close()}
+}
+
+async function roomRecovery(browser){
+  const page=await browser.newPage({...devices['iPhone 13'],locale:'zh-CN',serviceWorkers:'block'});
+  const errors=[];
+  let navigations=0, games=0, attempts=0, stageUrl=null;
+  page.on('pageerror',err=>errors.push(err.message));
+  // Creating a room also calls history.replaceState. Only count actual page loads.
+  page.on('request',request=>{
+    if(request.isNavigationRequest()&&request.frame()===page.mainFrame())navigations++;
+  });
+  page.on('websocket',ws=>{if(new URL(ws.url()).pathname==='/realtime')games++});
+  await page.addInitScript(()=>{
+    for(const key of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen'])localStorage.setItem(key,'1');
+  });
+  await page.route('**/assets/concert/*.bin',route=>{
+    if(new URL(route.request().url()).pathname===stageUrl&&++attempts<=9){
+      return route.fulfill({status:503,body:'Unavailable'});
+    }
+    return route.continue();
+  });
+  try{
+    await page.goto(base.href,{waitUntil:'domcontentloaded'});
+    if(await page.isVisible('#snCloseX'))await page.click('#snCloseX');
+    stageUrl=await page.evaluate(()=>BGM_LIST.find(t=>t.performance==='mayoiuta').stage.idle.url);
+    await page.click('#roomBtn');
+    await page.click('#roomMake');
+    await page.waitForFunction(()=>RoomMedia.state.ready&&RoomMedia.state.canControl);
+    if(await page.isVisible('#roomPanel'))await page.click('#roomBtn');
+    const code=await page.evaluate(()=>{
+      chatIn.value='keep chat';
+      chatSend.click();
+      chatIn.value='unsent draft';
+      window.stageProbe={player:bgmAudio,canvas:document.querySelector('#view canvas')};
+      return RoomMedia.code;
+    });
+    await page.waitForFunction(()=>chatLog.textContent.includes('keep chat'));
+    await page.click('#bgmBtn');
+    await page.click('#bgmGo');
+    await page.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.25);
+    const start=await page.evaluate(()=>bgmAudio.currentTime);
+    for(let round=1;round<=3;round++){
+      await page.waitForSelector('#hdModelBtn.err');
+      assert.equal(attempts,3*round);
+      await page.click('#hdModelBtn');
+    }
+    await page.waitForFunction(()=>window.mayo?.performing&&mayo.time>1&&!hdModelBtn.classList.contains('loading'));
+    const end=await page.evaluate(code=>{
+      const same=RoomMedia.code===code&&RoomMedia.state.ready&&bgmAudio===stageProbe.player&&!bgmAudio.paused&&
+        chatLog.textContent.includes('keep chat')&&chatIn.value==='unsent draft'&&
+        document.querySelectorAll('#view canvas').length===1&&document.querySelector('#view canvas')===stageProbe.canvas&&
+        Object.keys(mayo.cast).length===5&&Math.abs(mayo.time-bgmAudio.currentTime)<.3;
+      if(!same)throw Error('Lost room, chat, canvas or player during stage retry');
+      return bgmAudio.currentTime;
+    },code);
+    assert(end>start+1);
+    assert.deepEqual([attempts,games,navigations],[10,1,1]);
+    assert.deepEqual(errors,[]);
+    console.log('Three retries in room, original player, chat and canvas retained',{start,end,attempts,games,navigations});
+  }finally{await page.close()}
+}
+
+async function motionSwap(browser){
+  const page=await browser.newPage({...devices['iPhone 13'],locale:'zh-CN',serviceWorkers:'block'});
+  const errors=[];
+  let resume;
+  const hold=new Promise(resolve=>{resume=resolve});
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('**/assets/tanebi.local.js*',async route=>{await hold;await route.continue()});
+  try{
+    await page.goto(base.href,{waitUntil:'domcontentloaded'});
+    if(!await page.evaluate(()=>BGM_LIST.some(item=>item.performance==='tanebi')))return;
+    const requested=page.waitForRequest('**/assets/tanebi.local.js*');
+    await page.evaluate(()=>requestConcertStage('tanebi'));
+    await requested;
+    await page.waitForFunction(()=>window.mayo?.active&&mayo.camera);
+    assert.equal(await page.evaluate(()=>practiceMusic.performance),'mayoiuta');
+    resume();
+    await page.evaluate(()=>mayo.ensureTanebi());
+    assert(await page.evaluate(()=>!!window.createTanebi&&!mayo.tanebi));
+    const checks=await page.evaluate(async()=>{
+      const stage=BGM_LIST.find(t=>t.performance==='mayoiuta').stage;
+      if(!stage.idle)return null;
+      const before=mayo.cast.Tomori.pose;
+      await mayo.ensureMayoMotion();
+      if(before===mayo.cast.Tomori.pose)throw new Error('Motion not swapped');
+      const verified=[];
+      for(const [i,[actor,key]] of stage.idle.targets.entries()){
+        if(key==='off'&&window.ikOn)continue;
+        const response=await fetch(stage.motion[i]);
+        const raw=await new Response(response.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+        const c=mayo.cast[actor],used=c[key],n=used.length;
+        if(raw.byteLength!==used.byteLength)throw new Error('Invalid '+actor+' '+key+' size');
+        if(key!=='goals'){
+          const src=new Int16Array(raw);
+          const stride=key==='pose'?c.stride:4*c.alt.length;
+          // Reverse iteration verifies encoded deltas independently of the loader.
+          for(let j=n-1;j>=0;j--){
+            if(((used[j]-(j>=stride?used[j-stride]:0)-src[j])&65535)!==0)throw new Error(actor+' '+key+' '+j);
+          }
+        }else{
+          const src=new Uint8Array(raw),dst=new Uint8Array(used.buffer,used.byteOffset,used.byteLength);
+          for(let j=0;j<src.length;j++)if(src[j]!==dst[j])throw new Error(actor+' goals '+j);
+        }
+        verified.push(actor+' '+key);
+      }
+      return verified;
+    });
+    if(checks)assert(checks.length>=10);
+    // Three caches the original number of morph targets by geometry id.
+    // Exercise a real draw after late installation, then switch back twice.
+    for(const performance of ['tanebi','mayoiuta','tanebi','mayoiuta']){
+      await page.evaluate(async key=>{
+        const title=BGM_LIST.find(item=>item.performance===key).title;
+        [...document.querySelectorAll('#bgmOptions .bgmOption')].find(el=>el.textContent.includes(title)).click();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        if(!mayo.tanebi||practiceMusic.performance!==key)throw new Error('Did not install selected song');
+        const canvas=document.querySelector('#view canvas');
+        const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+        if(gl.getError()!==gl.NO_ERROR)throw new Error('Invalid geometry after switching');
+      },performance);
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Late optional script ignored. Active motion streams verified',checks?.length??'full installation');
+  }finally{resume();await page.close()}
+}
+
 (async()=>{
   const browser=await chromium.launch({
     executablePath:process.env.EDGE_PATH||'/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
@@ -82,5 +294,8 @@ async function check(browser, label, options, mobile, legacy=false) {
       hasTouch:true,viewport:{width:1024,height:768}
     },true,true);
     await check(browser,'desktop',{viewport:{width:1280,height:800}},false);
+    for(const mode of ['mobile','stage','once','missing','persistent','concurrent','retired'])await faults(browser,mode);
+    await motionSwap(browser);
+    await roomRecovery(browser);
   } finally {await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

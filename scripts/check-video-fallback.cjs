@@ -30,7 +30,7 @@ async function check(browser, scenario) {
     viewport:phone?{width:844,height:390}:{width:1280,height:720},locale:'zh-CN'});
   page.setDefaultTimeout(12000);
   page.on('pageerror',e=>errors.push(e.message));
-  let resume, frames=0;
+  let resume, frames=0, failures=0, dependency=0;
   const hold=new Promise(resolve=>{resume=resolve});
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
@@ -43,8 +43,14 @@ async function check(browser, scenario) {
       // Drive the native video element's playback clock with the local soundtrack.
       return route.fulfill({json:{src:new URL('/music/迷星叫.mp3',base).href,duration:103}});
     }
+    if (scenario==='failure' && url.pathname==='/assets/mayoiuta-contact.js' && ++dependency===1){
+      return route.fulfill({status:404,body:'Missing contact helper'});
+    }
     if (url.pathname==='/assets/mayoiuta.js') {
-      if (scenario==='failure') return route.fulfill({status:404,body:'Not found'});
+      if (scenario==='failure') {
+        if (++failures<=2)return route.fulfill({status:404,body:'Not found'});
+        return route.continue();
+      }
       await hold;
     }
     return route.continue();
@@ -69,7 +75,14 @@ async function check(browser, scenario) {
       const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
       return gl.getExtension('WEBGL_lose_context');
     });
-    if (phone) await context.evaluate(ext=>ext.loseContext());
+    if (phone) {
+      // WEBGL_lose_context delivers its event asynchronously. Do not race
+      // the next draw when testing the layout after the loss.
+      await context.evaluate(ext=>new Promise(resolve=>{
+        document.querySelector('#view canvas').addEventListener('webglcontextlost',()=>resolve(),{once:true});
+        ext.loseContext();
+      }));
+    }
     if (scenario==='native') {
       await page.click('#roomBtn');
       await page.fill('#meName','视频测试');
@@ -90,7 +103,11 @@ async function check(browser, scenario) {
     if(phone) {
       await flat(page,scenario);
       await page.locator('#stageRetry').waitFor();
-      await page.locator('#stageRetry').click({trial:true});
+      const samePlayer=await node.elementHandle();
+      await page.locator('#stageRetry').click();
+      await page.waitForSelector('#stageRetry:enabled');
+      assert.equal(failures,2);
+      assert(await samePlayer.evaluate(el=>el===document.querySelector('#biliScreen iframe')));
       await page.setViewportSize({width:390,height:844});
       await flat(page,'portrait');
       await page.evaluate(()=>{
@@ -104,6 +121,11 @@ async function check(browser, scenario) {
       await page.evaluate(()=>document.getElementById('biliClose').click());
       await page.locator('#biliStage').waitFor({state:'hidden'});
       assert(await page.isVisible('#stageRetry'));
+      await page.click('#stageRetry');
+      await page.waitForSelector('#stageRetry',{state:'hidden'});
+      assert.equal(failures,3);
+      assert.equal(dependency,2,'Recovered dependencies should not be reinstalled');
+      assert(await page.evaluate(()=>typeof window.requestConcertStage==='function'));
     } else {
       await page.waitForSelector('#biliStage.projected');
       const player=await node.elementHandle();

@@ -94,7 +94,7 @@ class ConcertAssetTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status, 404)
 
     async def test_five_actor_idle_pack_preserves_idle_and_groove_frames(self):
-        n_frames, stride = 920, 8
+        n_frames, stride = 6229, 8
         actors = ("Anon", "Soyo", "Tomori", "Taki", "Raana")
         parts = []
         expected_pose = {}
@@ -124,7 +124,11 @@ class ConcertAssetTests(unittest.IsolatedAsyncioTestCase):
             + b"const unpack=txt=>{return atob(txt)};\n"
             + b"const image=key=>'data:image/webp;base64,'+assets.tex[key];\n"
         )
-        client, stage = await self.install(full)
+        # Production sources put meshes first. Keep the older rig-first shape covered.
+        _, old_stage = await self.install(full)
+        self.assertIn("idle", old_stage)
+        client, stage = await self.install(full.replace(b'"rig":{}', b'"meshes":[],"rig":{}'))
+        self.assertEqual(stage["idle"], old_stage["idle"])
         self.assertIn("idle", stage)
         idle = stage["idle"]
         self.assertEqual(len(idle["sizes"]), 15)
@@ -138,18 +142,26 @@ class ConcertAssetTests(unittest.IsolatedAsyncioTestCase):
         for size, (actor, key) in zip(idle["sizes"], idle["targets"]):
             chunk = inflated[offset : offset + size]
             offset += size
+            clips = {
+                "Tomori": (1402, 2660, 4676, 5360),
+                "Anon": (1271, 3012, 4338),
+                "Soyo": (1987, 2664, 3364),
+                "Raana": (2321, 3174, 4927),
+                "Taki": (773, 782, 791),
+            }
+            samples = (0, 1, 2, 108, 207, 225, 886, 896, 908, 3761, 4940, *clips[actor])
             if key == "pose":
                 arr = array("h")
                 arr.frombytes(chunk)
                 for i in range(stride, len(arr)):
                     arr[i] = ((arr[i] + arr[i - stride] + 32768) & 65535) - 32768
-                for frame in (0, 1, 2, 108, 207, 225, 886, 896, 908):
+                for frame in samples:
                     self.assertEqual(
                         arr[frame * stride : (frame + 1) * stride],
                         expected_pose[actor][frame * stride : (frame + 1) * stride],
                     )
             elif key == "goals":
-                for frame in (0, 1, 207, 896, 908):
+                for frame in samples:
                     self.assertEqual(
                         chunk[frame * 64 : (frame + 1) * 64],
                         expected_goals[actor][frame * 64 : (frame + 1) * 64],

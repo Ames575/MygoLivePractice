@@ -2,6 +2,8 @@
 
 基于 **Three.js** 构建的浏览器端 **MyGO!!!!!** 3D Live House 前排打 Call 模拟器，支持桌面键盘、手机触控、游戏手柄、地下艺骨架回放与开圈、多人联机房间、实时聊天、B 站背景巨幕与标签页高清投屏以及内置 BGM 播放。
 
+右上角点「日本語」切换日语，点「中文」切回简体中文。浏览器会记住手动选择。链接带有 `?lang=ja` 或 `?lang=zh` 时优先使用指定语言，也可以组合为 `?song=tanebi&lang=ja`。切换时会保留播放进度、机位和房间连接。昵称、聊天、公告及自选曲名按原文显示。
+
 ---
 
 ## 在完整模拟器中播放《迷星叫》和《焚音打》
@@ -34,9 +36,13 @@ python3 -B scripts/import-mayoiuta.py "$SOURCE" "$LOGO" "$VENDOR" --timeline "$T
 
 将生成的 `mayoiuta.local.js` 和 `迷星叫.mp3` 一起安装到代码发布目录以外的只读版本目录。给服务进程配置 `MYGO_MAYOIUTA_DIR` 指向该目录，在发布时重启。服务启动时校验两份文件，将曲目加入播放器和房间白名单。歌单随请求重新获取，资源按内容哈希缓存。升级代码保留该设置，更新素材时切换到新目录，回退时可指回上一版。
 
-服务启动时会把支持的《迷星叫》演出包拆为脚本、WebP 贴图、约 180 KB 的待机与通用 BPM 律动轻量动作包（`stage.idle`）以及完整压缩动作数据。服务端用 Pillow 预先生成最长边 1024 像素的移动版，包含角色、道具和舞台标志。iOS 和 Android 在启用精细模型时会自动选择轻量贴图与待机包，桌面端使用原尺寸贴图与待机包；仅在实际播放《迷星叫》或《焚音打》时才按需下载对应曲目的完整动作数据。手机浏览器缺少流式解压时使用演出包自带的解码器。原始整包仍供旧客户端使用。
+服务启动时会把支持的《迷星叫》演出包拆为脚本、WebP 贴图、共享待机动作包（`stage.idle`）和按角色分开的完整动作流。共享包保留五人待机、开场、通用 BPM 律动和《焚音打》用到的原始姿势，包括按弦、拨弦和主唱手势。调整《焚音打》适配器的原生采样时，同时核对 `server/concert_idle.py` 的帧表，分别测试直达第二曲和先播第一曲的路径。
 
-每个进程的临时目录在当前素材下约占 69 MB，正常退出后清理。若已发布分片丢失或文件长度异常，下一次请求该分片时会从只读原包在后台重建，多个请求共享一次重建。重建期间需为另一份临时目录预留空间。只有清单和文件长度都与启动时一致才补齐缺失文件。原包不可用或版本不符时，缺片请求返回不可缓存的 503，已有分片仍可用。未列入清单的文件返回不可缓存的 404。
+服务端用 Pillow 生成最长边 1024 像素的移动贴图。新版服务在曲目上标记 `requireMobileStage`，手机若缺轻量清单，刷新歌单一次后保留轻量舞台和重试入口。手机缺少流式解压时使用演出包内置解码器读取移动版和全部动作流。桌面使用原尺寸贴图。支持流式解压时，开启精细模型只需共享待机包，选曲后再按需取得对应动作。静态站和旧客户端保留原有入口。
+
+分片的单次网络请求限时 20 秒，临时故障最多尝试三次。遇到 404 会共用一次歌单刷新，已撤销的分片停止请求。持续失败后使用页面上的模型或动作按钮重试，保留房间、音频和视频。切歌时，延迟到达的扩展只登记工厂，等对应曲目被选中后在下一帧安装。
+
+每个进程使用独立临时目录，正常退出后清理。原始分片和 gzip 各自记录 SHA-256。大小、文件标识或时间戳变化时复核，未变化的文件也会在五分钟后的下次请求时复核。缺失或损坏的文件从只读原包在后台重建，并发请求共享同一次重建。清单和所有摘要都匹配后再替换损坏文件。重建时需为第二份临时目录预留空间。原包不可用或版本不符时返回不可缓存的 503，未列入清单的文件返回不可缓存的 404。
 
 舞台首帧就绪前、加载失败或 WebGL 上下文丢失时，背景视频会在可用区域居中、正向显示。首帧恢复后，同一播放器跟随舞台相机。
 
@@ -230,6 +236,12 @@ MYGO_DASHBOARD_TLS_KEY=/path/to/ip-privkey.pem
 
 后台按页读取房间文字聊天。配置持久化房间文件时，聊天数据库默认是同目录下的 `room-chat.sqlite3`。也可以用 `MYGO_CHAT_DB` 指定其他服务可写的持久路径。固定房间重启后继续使用原历史，已关闭的房间记录会保留在数据库中。
 
+### 房间连接与聊天
+
+新客户端与中继协商 `chat_ack`。服务器完成保存并将消息排入广播队列后，发送方才将消息显示在自己的聊天记录中。收件方是否已读无法从回执判断。未入房、断线、禁言、限流或存储失败时保留输入。回执不明时核对记录再手动重发，旧回包不会覆盖新草稿。旧中继只返回失败消息，继续兼容其发送方式。
+
+客户端为握手、入房应答、首份名单与媒体快照设置超时。直连传输失败时切换同源，本页五分钟内跳过故障直连。踢出、关房和明确拒绝按原原因处理。浏览器可监听 `roomconnectiontiming` 获取本次连接的各阶段耗时，单位为毫秒。使用 `node scripts/check-room-connection.cjs` 运行虚拟时钟测试，在隔离双端运行 `node scripts/check-room-chat.cjs` 验证回执与断线。
+
 ### 可选的 WebSocket 直连入口
 
 如果同一个房间服务同时提供同源和直连 WebSocket，可以把 `index.html` 中
@@ -237,6 +249,8 @@ MYGO_DASHBOARD_TLS_KEY=/path/to/ip-privkey.pem
 `wss://` 地址。HTTPS 网页会优先尝试直连，在握手报错、超时或连接关闭时使用同源
 `/realtime`。留空时使用同源入口。直连反代应校验网页的 `Origin`，按房间服务的
 同源要求转发 `Host`，并与同源入口指向同一个房间进程。
+
+更新器默认继承上一版的直连地址。需要停用直连时，给更新服务设置 `MYGO_LIVE_WSS_ROUTE=same-origin`。详见[演出预检与更新器安装说明](deploy/README.md)。
 
 ### Lightsail 自动发布
 
@@ -259,7 +273,7 @@ sudo systemctl enable --now mygo-live-update.timer
 
 服务器以独立账号安装依赖、运行测试，并在 `127.0.0.1:18744` 进行健康检查。切换前再次确认 `main`，然后原子切换 `current` 并重启服务。正式端口或已配置的面板检查失败时，更新器恢复上一个版本。
 
-可在更新服务的 systemd drop-in 中设置 `MYGO_LIVE_DEFER_ACTIVE_ROOMS=1`，有玩家在线时将已预检版本留到后续检查。用 `MYGO_LIVE_DASHBOARD_CHECK_URL` 配置生产 IP 后台的 HTTPS 地址，可在切换时同时检查面板和匿名访问拦截。使用 `MYGO_LIVE_DASHBOARD_CONNECT_TO` 可将该检查连接到本机监听端口，并继续校验面板证书。候选页面未填直连地址时，更新器会沿用上一版的直连地址。
+可在更新服务的 systemd drop-in 中设置 `MYGO_LIVE_DEFER_ACTIVE_ROOMS=1`，在准备候选前及切换前检查在线人数，有玩家时暂缓自动发布。用 `MYGO_LIVE_DASHBOARD_CHECK_URL` 配置生产 IP 后台的 HTTPS 地址，可在切换时同时检查面板和匿名访问拦截。使用 `MYGO_LIVE_DASHBOARD_CONNECT_TO` 可将该检查连接到本机监听端口，并继续校验面板证书。候选页面未填直连地址时，更新器会沿用上一版的直连地址。
 
 启用后台面板的手动部署时，在 `mygo-live.service` 和 `mygo-live-update.service` 的 systemd drop-in 中设置 `MYGO_LIVE_DEPLOY_REQUEST_FILE=/var/lib/mygo-live/deployment.request`，然后执行 `sudo systemctl daemon-reload` 和 `sudo systemctl enable --now mygo-live-update.path`。游戏服务重启后会读取新配置。手动请求只允许部署已通过 GitHub Actions 验证的当前 `main`，并允许为这次部署重启联机。定时器仍会重试常规自动部署。
 
@@ -276,12 +290,43 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 
 ---
 
+## 本地检查
+
+激活安装了 `requirements.txt` 的 Python 3.12 环境并使用 Node.js 22，在仓库根目录运行 `bash scripts/check-project.sh`。可用 `PYTHON` 指定解释器。该脚本和 PR 工作流无需私有素材即可验证语法、脚本引用、动作、连接回退和后端测试。生产验证工作流仍单独运行。
+
+对配置了双曲的本地服务设置 `SIM_URL=http://127.0.0.1:18768/`，在可加载 Playwright 与 Edge 的环境中运行以下回归。
+
+- `node scripts/check-language.cjs --concert` 核对右上角切换、触控布局、设置、语言记忆以及播放中的成员机位。省略 `--concert` 可只测界面。
+- `node scripts/check-language-rooms.cjs` 在本机测试服务创建临时房间，核对两位玩家各自的语言、聊天与公告草稿、权限和长连接。
+- `node scripts/check-stage-start.cjs` 对比十组精细舞台首帧，模拟第二曲脚本延迟和持续失败。
+- `node scripts/check-mobile-stage.cjs` 核对贴图选择、分片故障、动作替换、切歌和同一房间内连续重试。
+- `node scripts/check-video-fallback.cjs` 验证脚本缺失、WebGL 上下文丢失和同一播放器恢复。
+- `python3 -B scripts/check-room-load.py` 在独立回环服务测 32、80、108 人混合收发。临时 SQLite 和模拟音频帧均在本机生成。输出只覆盖短时中继负载，公网延迟和设备渲染需要另测。
+
 ## 项目结构
+
+页面保留经典脚本入口和一个渲染循环。房间中继统一持有成员和权限状态，音乐和视频分别消费同一个 `RoomMedia` 时钟。`simulator.js` 读取 `practiceMusic` 并调用舞台的 `sample` 和 `draw`。新增曲目时沿用共享时钟和舞台。
+
+修改 `index.html` 中的中文文案时，同步更新 `assets/language-static.js` 的日语对照表。动态文案由所属模块用 `window.__I18N.register` 注册，使用 `window.__T` 读取，收到 `langchange` 时仅更新显示。用户输入不参与翻译。
 
 ```text
 .
-├── index.html                    # 前端主应用（3D 舞台、动作系统、UI、联机与开圈钩子）
+├── index.html                    # 页面结构、元数据和脚本加载顺序
 ├── assets/                       # 本地 Three.js r128、语音客户端、地下艺骨架与模块
+│   ├── simulator.js              # 练习场景、玩家动作、镜头和主循环
+│   ├── simulator.css / room-layout.css  # 舞台、操作区、房间与聊天布局
+│   ├── language.js               # 语言偏好、翻译表和 langchange 事件
+│   ├── language-static.js        # 首次渲染前绑定页面文案与右上角切换按钮
+│   ├── fullscreen.js             # 全屏操作
+│   ├── room-connection.js        # WebSocket 建连、回退、重连与首份状态校验
+│   ├── room-chat.js              # 草稿、回执、聊天记录与气泡
+│   ├── room-media.js             # 房间时钟、播放权限、公告与控制回包
+│   ├── room-directory.js         # 房间列表、管理员会话和固定房操作
+│   ├── music-player.js           # 选曲、音频播放头与联机同步
+│   ├── background-video.js       # 视频源、投影与平面回退
+│   ├── concert-catalog.js        # 曲目映射、资源 URL 和应援时间窗
+│   ├── concert-assets.js         # 资源选择、下载、解压和重试
+│   ├── mayoiuta.js               # 共享舞台、按曲安装动作与切换机位
 │   ├── wotagei.js                # 地下艺动作、BPM 联动与开圈客户端
 │   ├── wotagei.css               # 地下艺操作栏与 BPM 样式
 │   ├── wotagei-public-poses.js   # 公开四技骨架（支持离线双击直接加载）
@@ -290,6 +335,12 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 ├── server/
 │   ├── app.py                    # aiohttp HTTP 静态托管、健康检查与路由入口
 │   ├── realtime.py               # WebSocket 多人房间中继（Phoenix 协议）与开圈仲裁
+│   ├── room_protocol.py          # 协议收发、消息编码与动作批次
+│   ├── circle_rules.py           # 开圈、动作、名单校验和时序计算
+│   ├── mayoiuta.py               # 演出登记、歌单、音频与资源路由
+│   ├── concert_assets.py         # 按内容拆分舞台、提供分片与重建
+│   ├── concert_idle.py           # 保留待机和跨曲共用姿势
+│   ├── stage_integrity.py        # 分片与 gzip 摘要、元数据复核
 │   ├── media.py                  # 房间 BGM / B 站视频共享状态
 │   ├── bilibili.py               # B 站直播短链解析
 │   └── voice.py                  # 房间语音转发与房主管理
@@ -297,6 +348,7 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 ├── scripts/                      # 地下艺骨架与浏览器回归脚本
 ├── deploy/
 │   ├── update.sh                 # Lightsail 拉取、单测、预检与原子回滚脚本
+│   ├── check_concerts.py         # 双曲版本、分片摘要和音频范围请求
 │   └── systemd/                  # systemd 服务、更新定时器与部署请求监听
 └── requirements.txt              # Python 服务端依赖
 ```

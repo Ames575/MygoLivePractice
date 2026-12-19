@@ -1,7 +1,6 @@
 """Relay the room protocol used by the browser's multiplayer mode."""
 
 import asyncio
-import json
 import logging
 import math
 import re
@@ -15,9 +14,18 @@ from uuid import uuid4
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
+from . import circle_rules as rules
 from .admin import ROOM_CODE, AdminAccess
 from .chat_store import ChatStore
 from .media import DOUYU_CAPABILITY, MEDIA_CAPABILITY, RoomMedia, now_ms
+from .circle_rules import (
+    CIRCLE_ACK_LIMIT, CIRCLE_AUTH_CAPABILITY, CIRCLE_CAPABILITIES, CIRCLE_CAPABILITY,
+    CIRCLE_MAX, CIRCLE_OPS, CIRCLE_REQUEST_MEMORY,
+)
+from .room_protocol import (
+    MAX_ACTIONS_PER_BATCH, MAX_BATCH_PAYLOAD_BYTES, MAX_CONNECTIONS, MAX_FRAME_BYTES,
+    _Action, _ActionBatch, _decode, _encode, _reply, _room_frame_prefix,
+)
 from .voice import KICKED_CODE, VOICE_CAPABILITY, VoiceRelay
 
 LOGGER = logging.getLogger(__name__)
@@ -26,204 +34,19 @@ ADMIN_SESSION_ENDED = 4411
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{1,48}")
 TOPIC_PREFIX = "realtime:live_room_"
 DEFAULT_MAX_ROOM_PLAYERS = 20
-MAX_CONNECTIONS = 256
-MAX_FRAME_BYTES = 8 * 1024
-MAX_PRESENCE_BYTES = 1024
 MAX_ANNOUNCEMENT_LENGTH = 200
 JOIN_TIMEOUT = 10
 MAX_OUTGOING_FRAMES = 32
-MAX_ACTIONS_PER_BATCH = 16
-MAX_BATCH_PAYLOAD_BYTES = 32 * 1024
 ACTION_BATCH_MIN_PLAYERS = 32
 ACTION_BATCH_WINDOW = 0.004
 READ_BURST = 16
 WRITE_BURST = 8
-CIRCLE_CAPABILITY = "circle_v1"
-CIRCLE_AUTH_CAPABILITY = "circle_v2"
-CIRCLE_CAPABILITIES = frozenset({CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY})
 CAPABILITIES = frozenset(
     {
         "action_batch", "roster_delta", MEDIA_CAPABILITY, DOUYU_CAPABILITY, VOICE_CAPABILITY,
-        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY, "circle_wall_consent",
+        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY, "circle_wall_consent", "chat_ack",
     }
 )
-CIRCLE_MAX = 19
-CIRCLE_ACK_LIMIT = 32
-CIRCLE_REQUEST_MEMORY = 128
-WALL_MIN_SCATTER_MS = 1700
-WALL_SCATTER_MS = 3000
-CIRCLE_OPS = frozenset({"open", "join", "arrived", "leave", "add", "dissolve", "swayStart", "swayTap", "swayJoin", "swayLeave", "swayStop", "wallStart", "wallStop", "wallJoin", "wallLeave"})
-SWAY_BASE_SPEED = 5.2
-SWAY_MIN_SPEED = 4.6
-SWAY_MAX_SPEED = 14.5
-SWAY_SLOW_AFTER = .68
-SWAY_MAX_QUEUE = math.tau * 3
-
-def _sway_segment(speed, seconds, drag):
-    braking = min(seconds, max(0, math.log(speed / SWAY_MIN_SPEED) / drag))
-    return (speed * -math.expm1(-drag * braking) / drag + SWAY_MIN_SPEED * (seconds - braking),
-            max(SWAY_MIN_SPEED, speed * math.exp(-drag * braking)))
-
-def _sway_sample(sway, now):
-    dt = max(0, (now - sway["tick"]) / 1000)
-    p1, v1 = _sway_segment(sway["speed"], min(dt, SWAY_SLOW_AFTER), .42)
-    p2, v2 = _sway_segment(v1, max(0, dt - SWAY_SLOW_AFTER), 2.2)
-    return sway["phase"] + p1 + p2, v2
-
-def _sway_tap(sway, pid, now):
-    if not sway:
-        at = now + 100
-        out = {"owner": pid, "at": at, "tick": at, "lastTap": now, "phase": 0,
-               "speed": SWAY_BASE_SPEED, "end": math.tau, "yes": [pid], "arrivals": []}
-    else:
-        phase, speed = _sway_sample(sway, now)
-        dt = (now - sway["lastTap"]) / 1000
-        target = min(SWAY_MAX_SPEED, max(SWAY_MIN_SPEED, 1.85 / max(.13, dt) + 1.2)) if dt < 1.3 else 5.6
-        speed = min(SWAY_MAX_SPEED, speed * .5 + target * .5 + .45)
-        end = min(phase + SWAY_MAX_QUEUE, max(sway["end"], math.ceil((phase + math.tau * 1.1) / math.tau) * math.tau))
-        out = {**sway, "tick": max(now,sway["at"]), "lastTap": now, "phase": phase,
-               "speed": speed, "end": end}
-    lo, hi = 0, (out["end"] - out["phase"]) / SWAY_MIN_SPEED + .01
-    for _ in range(24):
-        mid = (lo + hi) / 2
-        if _sway_sample(out, out["tick"] + mid * 1000)[0] < out["end"]:
-            lo = mid
-        else:
-            hi = mid
-    out["until"] = out["tick"] + hi * 1000
-    return out
-CIRCLE_DENY_REASONS = frozenset({
-    "circle_exists", "stale_circle", "not_owner", "not_member", "circle_full", "invalid_intent",
-})
-ARRIVAL_KEYS = frozenset({"at", "angle", "x", "z", "distance", "finish"})
-
-def _number(value):
-    return type(value) in (int, float) and abs(value) < 2**53
-
-
-def _identifier(value):
-    return isinstance(value, str) and 0 < len(value) <= 80
-
-
-def _arrival(value):
-    return isinstance(value, dict) and set(value) == ARRIVAL_KEYS and all(_number(v) for v in value.values())
-
-
-def _motion(value):
-    if value is None:
-        return True
-    if not isinstance(value, dict) or set(value) - {"at", "start", "bpm", "id", "next", "circleId", "releasedAfter"}:
-        return False
-    if "releasedAfter" in value:
-        released_after = value["releasedAfter"]
-        if not _identifier(value.get("id")) or not _number(released_after) or released_after < 0:
-            return False
-    return (
-        all(_number(value.get(key)) for key in ("at", "start", "bpm"))
-        and 45 <= value["bpm"] <= 300
-        and all(value.get(key) is None or _identifier(value[key]) for key in ("id", "next", "circleId"))
-    )
-
-
-def _circle_sway(value):
-    if value is None:
-        return True
-    if not isinstance(value, dict) or set(value) != {"owner", "at", "until", "tick", "lastTap", "phase", "speed", "end", "yes", "arrivals"}:
-        return False
-    return (
-        _identifier(value["owner"])
-        and all(_number(value[key]) for key in ("at", "until", "tick", "lastTap", "phase", "speed", "end"))
-        and value["at"] <= value["tick"] < value["until"] <= value["tick"] + 4500
-        and SWAY_MIN_SPEED <= value["speed"] <= SWAY_MAX_SPEED
-        and 0 <= value["phase"] < value["end"]
-        and all(isinstance(value[key], list) and len(value[key]) <= MAX_CONNECTIONS
-                and all(map(_identifier, value[key])) for key in ("yes", "arrivals"))
-    )
-
-
-def _wall_member(member, opened_at):
-    if not isinstance(member, dict) or set(member) != {"pid", "at", "slotAt", "leftAt", "returnMs"}:
-        return False
-    return (
-        _identifier(member["pid"])
-        and _number(member["at"]) and _number(member["slotAt"])
-        and opened_at <= member["slotAt"] <= member["at"]
-        and (
-            (member["leftAt"] is None and member["returnMs"] is None)
-            or (_number(member["leftAt"]) and member["leftAt"] >= member["at"] and
-                type(member["returnMs"]) is int and WALL_MIN_SCATTER_MS <= member["returnMs"] <= WALL_SCATTER_MS)
-        )
-    )
-
-
-def _wall_scatter_ms(round_state, now):
-    seats = sum(pid not in round_state.get("walking", []) for pid in round_state["members"])
-    size = seats + sum(at <= now for at in round_state["spawns"])
-    radius = max(1.6, min(4, (size + 2) * .23) * .9)
-    scale = (radius - 1.6) / 2
-    return round(WALL_MIN_SCATTER_MS + (WALL_SCATTER_MS - WALL_MIN_SCATTER_MS) * scale)
-
-
-def _circle_wall(value):
-    if value is None:
-        return True
-    if not isinstance(value, dict) or set(value) != {"id", "at", "members", "stopAt", "scatterMs"}:
-        return False
-    return (
-        _identifier(value["id"])
-        and _number(value["at"])
-        and isinstance(value["members"], list) and 1 <= len(value["members"]) <= MAX_CONNECTIONS
-        and all(_wall_member(member, value["at"]) for member in value["members"])
-        and len({member["pid"] for member in value["members"]}) == len(value["members"])
-        and (
-            (value["stopAt"] is None and value["scatterMs"] is None)
-            or (_number(value["stopAt"]) and value["stopAt"] >= value["at"] and
-                type(value["scatterMs"]) is int and WALL_MIN_SCATTER_MS <= value["scatterMs"] <= WALL_SCATTER_MS)
-        )
-    )
-
-
-def _circle_round(value):
-    if value is None:
-        return True
-    if not isinstance(value, dict) or type(value.get("rev")) is not int or not _number(value["rev"]):
-        return False
-    if not _identifier(value.get("by")):
-        return False
-    fields = {"id", "rev", "by", "acks"}
-    acks = value.get("acks", [])
-    if not isinstance(acks, list) or len(acks) > 32 or not all(map(_identifier, acks)):
-        return False
-    if value.get("id") is None:
-        return set(value) <= fields
-
-    fields |= {"owner", "name", "members", "count", "spawns", "arrivals", "run", "runOwner", "baseline", "walking", "sway", "wall"}
-    if set(value) - fields or not all(_identifier(value.get(key)) for key in ("id", "owner", "name", "runOwner")):
-        return False
-    for key in ("members", "walking"):
-        members = value.get(key, [])
-        if not isinstance(members, list) or len(members) > MAX_CONNECTIONS or not all(map(_identifier, members)):
-            return False
-    if not _circle_sway(value.get("sway")) or not _circle_wall(value.get("wall")):
-        return False
-    count, spawns, arrivals = value.get("count"), value.get("spawns"), value.get("arrivals", [])
-    if type(count) is not int or not 0 <= count <= 19 or not isinstance(spawns, list):
-        return False
-    if len(spawns) != count or not all(map(_number, spawns)) or not isinstance(arrivals, list) or len(arrivals) > count:
-        return False
-    return (
-        all(plan is None or _arrival(plan) for plan in arrivals)
-        and _motion(value.get("run"))
-        and _number(value.get("baseline"))
-    )
-
-
-def _valid_action(data, capabilities):
-    slots = {"wmotion": ("motion", _motion), "cstate": ("round", _circle_round), "crecover": ("round", _circle_round)}
-    if not (capabilities & CIRCLE_CAPABILITIES) or data.get("k") not in slots:
-        return _scalar_fields(data)
-    key, validate = slots[data["k"]]
-    return key in data and validate(data[key]) and _scalar_fields({k: v for k, v in data.items() if k != key})
 
 
 def _same_origin(request: web.Request) -> bool:
@@ -242,115 +65,6 @@ def _same_origin(request: web.Request) -> bool:
         )
     except ValueError:
         return False
-
-
-def _finite_float(value: str) -> float:
-    number = float(value)
-    if not math.isfinite(number):
-        raise ValueError("expected a finite JSON number")
-    return number
-
-
-def _decode(message: str) -> dict | None:
-    try:
-        data = json.loads(message, parse_float=_finite_float, parse_constant=_finite_float)
-    except (ValueError, RecursionError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _json_bytes(data: dict) -> bytes:
-    return json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")
-
-
-def _encode(topic: str, event: str, payload: dict, ref: str | None = None) -> bytes:
-    return _json_bytes({"topic": topic, "event": event, "payload": payload, "ref": ref})
-
-
-def _room_frame_prefix(topic: str, event: bytes) -> bytes:
-    # Room topics are validated before use, and callers supply fixed event names.
-    return b'{"topic":"' + topic.encode("ascii") + b'","event":"' + event + b'"'
-
-
-def _scalar_fields(data: dict) -> bool:
-    return all(
-        value is None
-        or isinstance(value, (str, bool))
-        or (isinstance(value, (int, float)) and abs(value) < 2**53)
-        for value in data.values()
-    )
-
-
-def _valid_presence(data: dict, capabilities: frozenset[str]) -> bool:
-    if not (capabilities & CIRCLE_CAPABILITIES):
-        return _scalar_fields(data) and len(json.dumps(data)) <= MAX_PRESENCE_BYTES
-    metadata = {k: v for k, v in data.items() if k not in {"round", "motion"}}
-    return (
-        _scalar_fields(metadata)
-        and len(json.dumps(metadata)) <= MAX_PRESENCE_BYTES
-        and _circle_round(data.get("round"))
-        and _motion(data.get("motion"))
-    )
-
-
-def _reply(
-    topic: str,
-    ref: str,
-    reason: str | None = None,
-    *,
-    max_players: int | None = None,
-    capabilities: frozenset[str] = frozenset(),
-    voice_ticket: str | None = None,
-    persistent: bool = False,
-) -> bytes:
-    if reason is not None:
-        payload = {"status": "error", "response": {"reason": reason}}
-    else:
-        response = {}
-        if max_players is not None:
-            response["max_players"] = max_players
-        if capabilities:
-            response["capabilities"] = sorted(capabilities)
-        if voice_ticket is not None:
-            response["voice_ticket"] = voice_ticket
-        if persistent:
-            response["persistent"] = True
-        payload = {"status": "ok", "response": response}
-    return _encode(topic, "phx_reply", payload, ref)
-
-
-@dataclass(frozen=True, slots=True)
-class _Action:
-    payload: bytes
-    single_frame: bytes
-
-    @classmethod
-    def encode(cls, topic: str, data: dict) -> "_Action":
-        payload = _json_bytes(data)
-        # Serialize once per action and reuse it in either wire format.
-        prefix = _room_frame_prefix(topic, b"broadcast")
-        frame = (
-            prefix + b',"payload":{"type":"broadcast","event":"act","payload":'
-            + payload + b'},"ref":null}'
-        )
-        return cls(payload, frame)
-
-
-@dataclass(slots=True)
-class _ActionBatch:
-    actions: list[_Action]
-    payload_size: int
-
-    def append(self, action: _Action) -> bool:
-        size = self.payload_size + 1 + len(action.payload)
-        if len(self.actions) == MAX_ACTIONS_PER_BATCH or size > MAX_BATCH_PAYLOAD_BYTES:
-            return False
-        self.actions.append(action)
-        self.payload_size = size
-        return True
-
-    def encode(self, prefix: bytes) -> bytes:
-        return prefix + b",".join(action.payload for action in self.actions) + b']},"ref":null}'
 
 
 @dataclass(slots=True)
@@ -937,7 +651,7 @@ class RoomRelay:
         wall = round_state.get("wall")
         if wall is not None:
             now = now_ms()
-            duration = _wall_scatter_ms(round_state, now)
+            duration = rules.wall_scatter_ms(round_state, now)
             updated["wall"] = {**wall, "members": [
                 {**member, "leftAt": max(now, member["at"]), "returnMs": duration}
                 if member["pid"] not in members and member["leftAt"] is None else member
@@ -973,7 +687,7 @@ class RoomRelay:
         round_state = room.circle.round
         if not round_state or round_state.get("owner") != pid:
             return
-        if motion.get("circleId") != round_state.get("id") or not _motion(motion):
+        if motion.get("circleId") != round_state.get("id") or not rules.motion(motion):
             return
         if src_at <= room.circle.last_motion_src_at:
             return
@@ -985,7 +699,7 @@ class RoomRelay:
     def _circle_intent(self, topic: str, room: _Room, peer: _Peer, pid: str, act: dict) -> None:
         request = act.get("request")
         op = act.get("op")
-        if not _identifier(request) or not isinstance(op, str) or op not in CIRCLE_OPS:
+        if not rules.identifier(request) or not isinstance(op, str) or op not in CIRCLE_OPS:
             self._circle_deny(topic, room, peer, "invalid_intent", request)
             return
         if request in room.circle.requests:
@@ -1043,7 +757,7 @@ class RoomRelay:
             elif active and wall["id"] == act.get("wallId"):
                 now = max(now, wall["at"])
                 if op == "wallStop" and wall["stopAt"] is None:
-                    wall = {**wall, "stopAt": now, "scatterMs": _wall_scatter_ms(round_state, now)}
+                    wall = {**wall, "stopAt": now, "scatterMs": rules.wall_scatter_ms(round_state, now)}
                 elif op in {"wallJoin", "wallLeave"}:
                     roster = list(wall["members"])
                     index = next((i for i, member in enumerate(roster) if member["pid"] == pid), None)
@@ -1061,7 +775,7 @@ class RoomRelay:
                         wall = {**wall, "members": roster}
                     elif op == "wallLeave" and entry is not None and entry["leftAt"] is None:
                         roster[index] = {**entry, "leftAt": max(now, entry["at"]),
-                                         "returnMs": _wall_scatter_ms(round_state, now)}
+                                         "returnMs": rules.wall_scatter_ms(round_state, now)}
                         wall = {**wall, "members": roster}
             self._circle_commit(topic, room, {**round_state, "wall": wall}, request)
             return
@@ -1074,7 +788,7 @@ class RoomRelay:
             if sway and sway["until"] <= now:
                 sway = None
             if op in {"swayStart","swayTap"} and (not sway or sway["owner"] == pid):
-                sway = _sway_tap(sway, pid, now)
+                sway = rules.sway_tap(sway, pid, now)
             elif sway:
                 if op == "swayStop" and sway["owner"] == pid:
                     sway = None
@@ -1092,7 +806,7 @@ class RoomRelay:
                 self._circle_deny(topic, room, peer, "circle_full", request)
                 return
             arrival = act.get("arrival")
-            if arrival is not None and not _arrival(arrival):
+            if arrival is not None and not rules.arrival(arrival):
                 self._circle_deny(topic, room, peer, "invalid_intent", request)
                 return
             spawns = list(round_state.get("spawns") or [])
@@ -1101,7 +815,7 @@ class RoomRelay:
             if arrival is not None:
                 duration = max(1, arrival["finish"] - arrival["at"])
                 finish = at + duration
-                if not _number(finish):
+                if not rules.number(finish):
                     self._circle_deny(topic, room, peer, "invalid_intent", request)
                     return
                 arrivals.append({
@@ -1195,7 +909,7 @@ class RoomRelay:
                 room.seq[pid] = room.next_seq
                 room.next_seq += 1
             presence["seq"] = room.seq[pid]
-            if _valid_presence(presence, peer.capabilities) and peer.presence != presence:
+            if rules.valid_presence(presence, peer.capabilities) and peer.presence != presence:
                 first_track = peer.presence is None
                 peer.presence = presence
                 if first_track:
@@ -1226,7 +940,7 @@ class RoomRelay:
                 if not (peer.capabilities & CIRCLE_CAPABILITIES):
                     return True
                 motion = data.get("motion")
-                if not isinstance(motion, dict) or not _motion(motion):
+                if not isinstance(motion, dict) or not rules.motion(motion):
                     return True
                 src_at = motion["at"]
                 if src_at <= peer.last_motion_source_at:
@@ -1235,14 +949,14 @@ class RoomRelay:
                 snow = now_ms()
                 at = max(snow, peer.last_motion_at + 1)
                 rebased_start = motion["start"] + (at - src_at)
-                if not _number(rebased_start):
+                if not rules.number(rebased_start):
                     return True
                 peer.last_motion_source_at = src_at
                 peer.last_motion_at = at
                 rebased_motion = {**motion, "at": at, "start": rebased_start}
                 self._circle_observe_motion(topic, room, pid, rebased_motion, src_at)
                 data = {**data, "snow": snow, "sourceAt": src_at, "motion": rebased_motion}
-            if isinstance(action, str) and 0 < len(action) <= 16 and _valid_action(data, peer.capabilities):
+            if isinstance(action, str) and 0 < len(action) <= 16 and rules.valid_action(data, peer.capabilities):
                 if action == "vs":
                     reason = await self._set_media(topic, pid, peer, {"kind": "video", "media": {
                         "type": "vod", "bv": data.get("bv"), "p": data.get("p", 1),
@@ -1291,6 +1005,10 @@ class RoomRelay:
                     data = {**data, "m": text, "n": name}
                 message = _Action.encode(topic, {**data, "f": pid})
                 room.broadcast_action(peer, message)
+                # Acknowledge acceptance after persistence and broadcast enqueue.
+                # Older clients expect no reply for successful chat messages.
+                if action == "msg" and "chat_ack" in peer.capabilities and isinstance(ref, str) and len(ref) <= 32:
+                    peer.send(_reply(topic, ref))
         return True
 
     async def _leave(self, topic: str, pid: str) -> None:

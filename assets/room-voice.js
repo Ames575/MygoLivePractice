@@ -135,16 +135,31 @@
   const opusDecoderConfig = { codec: "opus", sampleRate: 48000, numberOfChannels: 1 };
   let opusSupport;
   const COPY = {
-    mic: "麦克风", sound: "语音接收", on: "开", off: "关", people: "成员", manage: "管理", manageTitle: "房主管理",
-    micLocked: "房主已关闭你的麦克风", chatMuted: "房主已禁言",
-    micDenied: "请允许浏览器使用麦克风", micUnavailable: "无法使用麦克风",
-    audioUnavailable: "无法播放语音", connecting: "正在连接语音…",
-    voiceFailed: "语音连接失败，请重试", disconnected: "语音已断开，请重新开启",
-    voiceBusy: "当前发言人数已满，稍后再试",
-    kicked: "房主已将你移出房间", openMic: "允许开麦", closeMic: "强制关麦",
-    mute: "禁言", unmute: "解除禁言", kick: "踢出", confirm: "确认踢出",
-    cancel: "取消", close: "关闭", empty: "当前只有你在房间",
-    guest: "访客", host: "房主", hear: "收听", failed: "操作失败，请重试"
+    zh: {
+      mic: "麦克风", sound: "语音接收", on: "开", off: "关", people: "成员", manage: "管理", manageTitle: "房主管理",
+      micLocked: "房主已关闭你的麦克风", chatMuted: "房主已禁言",
+      micDenied: "请允许浏览器使用麦克风", micUnavailable: "无法使用麦克风",
+      audioUnavailable: "无法播放语音", connecting: "正在连接语音…",
+      voiceFailed: "语音连接失败，请重试", disconnected: "语音已断开，请重新开启",
+      voiceBusy: "当前发言人数已满，稍后再试",
+      kicked: "房主已将你移出房间", openMic: "允许开麦", closeMic: "强制关麦",
+      mute: "禁言", unmute: "解除禁言", kick: "踢出", confirm: "确认踢出",
+      cancel: "取消", close: "关闭", empty: "当前只有你在房间",
+      guest: "访客", host: "房主", hear: "收听", failed: "操作失败，请重试"
+    },
+    ja: {
+      mic: "マイク", sound: "音声受信", on: "オン", off: "オフ", people: "メンバー", manage: "管理", manageTitle: "ルーム管理",
+      micLocked: "ホストがマイクをオフにしました", chatMuted: "ホストがチャットを制限しました",
+      micDenied: "ブラウザのマイク使用を許可してください", micUnavailable: "マイクを使用できません",
+      audioUnavailable: "音声を再生できません", connecting: "音声に接続中…",
+      voiceFailed: "音声に接続できません。もう一度お試しください",
+      disconnected: "音声が切断されました。もう一度お試しください",
+      voiceBusy: "発言中の人数が上限に達しました。少し待ってからお話しください",
+      kicked: "ホストによってルームから退出させられました", openMic: "マイクを許可", closeMic: "マイクをオフ",
+      mute: "チャットを制限", unmute: "制限を解除", kick: "退出させる", confirm: "退出を確定",
+      cancel: "キャンセル", close: "閉じる", empty: "ほかの参加者はいません",
+      guest: "ゲスト", host: "ホスト", hear: "音声", failed: "操作できません。もう一度お試しください"
+    }
   };
 
   let session = null;
@@ -152,7 +167,7 @@
   let previousRoom = null;
   let ignored = new Set();
 
-  const label = key => COPY[key];
+  const label = key => COPY[document.documentElement.lang === "ja" ? "ja" : "zh"][key];
   const canManageRoom = () => !!session && (session.admin || session.hostId === session.pid);
   const restriction = pid => session?.restrictions?.[pid];
   const micLocked = () => !!session && restriction(session.pid)?.mic_locked === true;
@@ -225,6 +240,10 @@
       view.confirmKick = null;
       if (view.opener && !view.opener.hidden) view.opener.focus();
       view.opener = null;
+    });
+    window.addEventListener("langchange", () => {
+      render();
+      renderList();
     });
     view = { strip, mic, sound, people, manage, status, dialog, title, close, list, dialogStatus };
     return view;

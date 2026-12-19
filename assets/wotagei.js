@@ -20,17 +20,17 @@ const CALL_LANDING_MS = 125;
 const RETRACTED_ARMS = [.43, -.59, -.18, .27, -.72, -.36];
 const CALL_POSES = {
   'call-offbeat-strike': {
-    label: '里打', category: 'call',
+    label: '里打', labelJa: '裏打ち', category: 'call',
     repeatBeats: 2, reachBeat: .36, retractBeat: .55, restBeat: .93, returnMs: 165,
     ready: RETRACTED_ARMS, strike: [.38, -1.05, -.36, .33, -1.26, -.76],
   },
   'call-offbeat-hop': {
-    label: '里跳', category: 'call', jump: true,
+    label: '里跳', labelJa: '裏跳び', category: 'call', jump: true,
     repeatBeats: 2, reachBeat: .34, retractBeat: .65, restBeat: .95, returnMs: 165,
     ready: RETRACTED_ARMS, strike: [.35, -1.28, -.21, .32, -1.64, -.50],
   },
   'call-quick-swing': {
-    label: '快挥', category: 'call',
+    label: '快挥', labelJa: '速振り', category: 'call',
     repeatBeats: 1, reachBeat: .19, retractBeat: .25, restBeat: .54, returnMs: 125,
     ready: [.42, -.76, -.19, .33, -1.07, -.38], strike: [.38, -.93, -.38, .34, -1.17, -.76],
   },
@@ -50,32 +50,35 @@ const OAD_IDS = ['extra-oad-l1', 'extra-oad-r1', 'extra-oad-l2', 'extra-oad-r2']
 const CORE_IDS = new Set(['raisnake', 'longmao', 'muramasa', 'romance', ...OAD_IDS]);
 const GRAB_ID = 'extra-抢不到包';
 const names = {
-  raisnake: '雷蛇',
-  longmao: '龙茅',
-  muramasa: '村正',
-  romance: '罗曼斯',
-  'extra-oad-l1': 'OAD 左',
-  'extra-oad-r1': 'OAD 右',
-  'extra-oad-l2': 'OAD 左',
-  'extra-oad-r2': 'OAD 右',
-  'extra-禅蛇': '禅蛇',
-  'extra-黑白双翼': '黑白双翼',
-  'extra-阿里十字': '阿里十字',
-  'extra-天照': '天照',
-  'extra-印度舞': '印度舞',
-  'extra-村正改': '村正改',
-  'extra-领家大明神召唤仪式': '领家大明神召唤仪式',
-  'extra-滋贺蛇': '滋贺蛇',
-  'extra-六甲颪': '六甲颪',
-  'extra-关西式八尺镜': '关西式八尺镜',
-  'extra-村正式诸刃': '村正式诸刃',
-  'extra-诸刃之剑': '诸刃之剑',
-  'extra-诸刃之双剑': '诸刃之双剑',
-  'extra-诸刃之龙枪': '诸刃之龙枪',
-  'extra-诸刃罗曼斯': '诸刃罗曼斯',
-  'extra-近藤天音蛇': '近藤天音蛇',
-  'extra-魔境之舞': '魔境之舞',
-  'extra-抢不到包': '草拟马我抢不到包',
+  raisnake: ['雷蛇', 'サンダースネーク'],
+  longmao: ['龙茅', 'ドラグーンスピア'],
+  muramasa: ['村正', 'ムラマサ'],
+  romance: ['罗曼斯', 'ロマンス'],
+  'extra-oad-l1': ['OAD 左', 'OAD 左'],
+  'extra-oad-r1': ['OAD 右', 'OAD 右'],
+  'extra-oad-l2': ['OAD 左', 'OAD 左'],
+  'extra-oad-r2': ['OAD 右', 'OAD 右'],
+  'extra-禅蛇': ['禅蛇', '禅スネーク'],
+  'extra-黑白双翼': ['黑白双翼', 'ヴァイスシュヴァルツ'],
+  'extra-阿里十字': ['阿里十字', 'アーリークロス'],
+  'extra-天照': ['天照', 'アマテラス'],
+  'extra-印度舞': ['印度舞', 'インドダンス'],
+  'extra-村正改': ['村正改', 'ムラマサ改'],
+  'extra-领家大明神召唤仪式': ['领家大明神召唤仪式', '領家大明神召喚の儀式'],
+  'extra-滋贺蛇': ['滋贺蛇', '滋賀スネーク'],
+  'extra-六甲颪': ['六甲颪', '六甲おろし'],
+  'extra-关西式八尺镜': ['关西式八尺镜', '関西式八咫鏡'],
+  'extra-村正式诸刃': ['村正式诸刃', 'ムラマサ式諸刃'],
+  'extra-诸刃之剑': ['诸刃之剑', '諸刃の剣'],
+  'extra-诸刃之双剑': ['诸刃之双剑', '諸刃の双剣'],
+  'extra-诸刃之龙枪': ['诸刃之龙枪', '諸刃の龍槍'],
+  'extra-诸刃罗曼斯': ['诸刃罗曼斯', '諸刃ロマンス'],
+  'extra-近藤天音蛇': ['近藤天音蛇', '近藤天音スネーク'],
+  'extra-魔境之舞': ['魔境之舞', '魔境の舞'],
+  'extra-二步': ['二步', 'ツーステップ'],
+  'extra-电波蛇': ['电波蛇', '電波スネーク'],
+  'extra-功夫蛇': ['功夫蛇', 'カンフースネーク'],
+  'extra-抢不到包': ['草拟马我抢不到包', '荷物取れねぇ！'],
 };
 let poses;
 let loading;
@@ -125,16 +128,20 @@ tempoInput?.addEventListener('input', () => {
   updateActions();
 });
 
-function name(id) {
+function japanese() {
+  return (window.__I18N?.lang ?? document.documentElement.lang) === 'ja';
+}
+
+function name(id, ja = japanese()) {
   const motion = (poses ?? CALL_POSES)[id];
-  return names[id] ?? motion?.label ?? id;
+  return names[id]?.[ja ? 1 : 0] ?? (ja ? motion?.labelJa : undefined) ?? motion?.label ?? id;
 }
 
 function catalog() {
   return Object.entries(poses ?? CALL_POSES)
     .filter(([id]) => !OAD_IDS.includes(id))
     .map(([id, motion]) => ({
-      id, label: name(id), zh: name(id), category: motion.category ?? 'wotagei', hold: motion.category === 'call',
+      id, label: name(id), zh: name(id, false), ja: name(id, true), category: motion.category ?? 'wotagei', hold: motion.category === 'call',
     }));
 }
 
@@ -143,6 +150,7 @@ function setStatus(message) {
 }
 
 function updateActions() {
+  const ja = japanese();
   const playingTechnique = active && active.category !== 'call';
   for (const button of actions.querySelectorAll('[data-technique]')) {
     const id = button.dataset.technique;
@@ -150,18 +158,18 @@ function updateActions() {
     button.setAttribute('aria-pressed', String(active?.id === id));
     button.classList.toggle('queued', queued === id);
   }
-  toggle.textContent = '地下艺';
+  toggle.textContent = ja ? 'ヲタ芸' : '地下艺';
   actions.setAttribute('aria-label', toggle.textContent);
-  const extraLabel = '更多地下艺';
+  const extraLabel = ja ? 'その他のヲタ芸' : '更多地下艺';
   more.setAttribute('aria-label', extraLabel);
   more.title = extraLabel;
   extras.setAttribute('aria-label', extraLabel);
-  const hintText = '跟着节拍点 BPM 按钮（至少三下）测速，或按住左右滑动直接调速。';
+  const hintText = ja ? '拍に合わせて BPM ボタンを3回以上タップするとテンポを測定できます。左右にドラッグして調整できます。' : '跟着节拍点 BPM 按钮（至少三下）测速，或按住左右滑动直接调速。';
   if (hint.textContent !== hintText) hint.textContent = hintText;
-  tempo.title = '点按打拍测 BPM，按住左右滑动调速';
+  tempo.title = ja ? 'タップで BPM 測定、左右ドラッグで調整' : '点按打拍测 BPM，按住左右滑动调速';
   tempo.textContent = bpm + ' BPM';
   beats.value = active?.beats ? active.beats + ' 拍' : '— 拍';
-  beats.setAttribute('aria-label', '当前技拍数');
+  beats.setAttribute('aria-label', ja ? '現在の技の拍数' : '当前技拍数');
   if (oad) {
     oad.disabled = !OAD_IDS.every(id => poses?.[id]);
     oad.setAttribute('aria-pressed', String(OAD_IDS.includes(active?.id)));
@@ -169,12 +177,12 @@ function updateActions() {
   if (stopBtn) {
     stopBtn.hidden = !(playingTechnique || queued || requested);
     stopBtn.textContent = '停止';
-    stopBtn.title = '停止当前地下艺';
+    stopBtn.title = ja ? '再生中のヲタ芸を停止' : '停止当前地下艺';
   }
-  if (loadFailed) setStatus('动作加载失败，重新打开可重试');
-  else if (requested) setStatus('加载中');
-  else if (queued) setStatus('接 ' + name(queued));
-  else if (playingTechnique) setStatus('正在打 ' + name(active.id));
+  if (loadFailed) setStatus(ja ? '読み込みに失敗しました。メニューを開き直してください' : '动作加载失败，重新打开可重试');
+  else if (requested) setStatus(ja ? '読み込み中' : '加载中');
+  else if (queued) setStatus((ja ? '次は ' : '接 ') + name(queued));
+  else if (playingTechnique) setStatus((ja ? '再生中 ' : '正在打 ') + name(active.id));
   else setStatus('');
 }
 
@@ -610,6 +618,11 @@ window.addEventListener('mygo:stage-tempo', ({detail}) => {
   }
   updateActions();
 });
+window.addEventListener('langchange', () => {
+  updateActions();
+  circleLabel();
+  updateInviteLocale();
+});
 
 // Each transition carries a wall-clock phase and the queued technique, so a
 // room snapshot can start rendering without having seen the original event.
@@ -715,8 +728,6 @@ if (circleButton) {
   circleButton.id = 'wotageiCircle';
   circleButton.type = 'button';
   circleButton.setAttribute('aria-pressed', 'false');
-  circleButton.title = '开圈：点一下开圈/加人，长按退出';
-  circleButton.textContent = '开圈';
   (oad || toggle).insertAdjacentElement('afterend', circleButton);
   dissolveButton.type = 'button';
   dissolveButton.id = 'wotageiDissolve';
@@ -730,8 +741,6 @@ if (circleButton) {
   // 死墙：只有开圈后才显示；点一下开始冲，再点一下举 X 散开（3 秒）
   wallButton.type = 'button';
   wallButton.id = 'wotageiWall';
-  wallButton.textContent = '死墙';
-  wallButton.title = '死墙：点一下开始撞，再点一下举 X 散开';
   wallButton.hidden = true;
   wallButton.addEventListener('click', toggleDeathwall);
   dissolveButton.insertAdjacentElement('afterend', wallButton);
@@ -922,7 +931,7 @@ window.__deathwallParticipating = wallParticipating;
 const session = { active: false, initiator: null, members: new Set(), npcCount: 0 };
 let soloSway = null;
 const selfPid = () => window.__myPid || 'me';
-const myName = () => (document.querySelector('#meName')?.value || '').trim() || '有人';
+const myName = () => (document.querySelector('#meName')?.value || '').trim() || (japanese() ? 'ゲスト' : '有人');
 
 const circleCss = document.createElement('style');
 circleCss.textContent = [
@@ -941,7 +950,7 @@ circleCss.textContent = [
 document.head.appendChild(circleCss);
 const invite = document.createElement('div');
 invite.id = 'circleInvite';
-invite.innerHTML = '<div id="circleInviteText">有人发起了开圈</div><button class="primary" id="circleJoinBtn" type="button">加入</button><button id="circleIgnoreBtn" type="button">忽略</button>';
+invite.innerHTML = '<div id="circleInviteText"></div><button class="primary" id="circleJoinBtn" type="button"></button><button id="circleIgnoreBtn" type="button"></button>';
 document.body.appendChild(invite);
 
 const NPC_GREY = new THREE.MeshLambertMaterial({ color: 0x9aa3ad });
@@ -1425,12 +1434,13 @@ function drawNpcs(now) {
 
 function circleLabel() {
   if (!circleButton) return;
+  const ja = japanese();
   const member = session.members.has(selfPid());
-  let label = '开圈';
+  let label = ja ? 'サークル' : '开圈';
   if (session.active) {
-    if (session.initiator === selfPid()) label = '加人 ' + session.npcCount;
-    else if (member) label = '退出开圈';
-    else label = '加入';
+    if (session.initiator === selfPid()) label = (ja ? 'NPC追加 ' : '加人 ') + session.npcCount;
+    else if (member) label = ja ? 'サークルを抜ける' : '退出开圈';
+    else label = ja ? '参加' : '加入';
   }
   dissolveButton.textContent = '解散';
   dissolveButton.hidden = !session.active || session.initiator !== selfPid();
@@ -1443,34 +1453,35 @@ function circleLabel() {
   wallButton.disabled = !op || (op === 'wallStart' && !eligible);
   wallButton.setAttribute('aria-pressed', String(wallParticipating()));
   wallButton.textContent = {
-    wallStop: '停止',
-    wallJoin: '加入死墙',
-    wallLeave: '退出死墙',
-    wallStart: '死墙',
-  }[op] ?? (phase === 'scattering' ? '散开中' : '死墙');
+    wallStop: ja ? '終了' : '停止',
+    wallJoin: ja ? 'デスウォールに参加' : '加入死墙',
+    wallLeave: ja ? 'デスウォールから退出' : '退出死墙',
+    wallStart: ja ? 'デスウォール' : '死墙',
+  }[op] ?? (phase === 'scattering' ? (ja ? '散開中' : '散开中') : (ja ? 'デスウォール' : '死墙'));
   wallButton.title = wallButton.textContent;
   circleButton.textContent = label;
   circleButton.setAttribute('aria-pressed', String(member));
   circleButton.title = !session.active
-    ? '点一下开圈'
+    ? (ja ? 'タップでサークルを作る' : '点一下开圈')
     : session.initiator === selfPid()
-      ? '点一下加人，长按退出'
+      ? (ja ? 'タップでNPC追加、長押しで退出' : '点一下加人，长按退出')
       : member
-        ? '点一下退出开圈'
-        : '点一下加入开圈';
+        ? (ja ? 'タップでサークルから抜ける' : '点一下退出开圈')
+        : (ja ? 'タップでサークルに参加' : '点一下加入开圈');
 }
 
 let inviteSender = '';
 function updateInviteLocale() {
+  const ja = japanese();
   const text = document.getElementById('circleInviteText');
   const joinBtn = document.getElementById('circleJoinBtn');
   const ignoreBtn = document.getElementById('circleIgnoreBtn');
   if (text) {
-    const who = inviteSender || '有人';
-    text.textContent = who + ' 发起了开圈';
+    const who = inviteSender || (ja ? '誰か' : '有人');
+    text.textContent = ja ? who + 'がサークルを始めました' : who + ' 发起了开圈';
   }
-  if (joinBtn) joinBtn.textContent = '加入';
-  if (ignoreBtn) ignoreBtn.textContent = '忽略';
+  if (joinBtn) joinBtn.textContent = ja ? '参加' : '加入';
+  if (ignoreBtn) ignoreBtn.textContent = ja ? '見送る' : '忽略';
 }
 function hideInvite() { invite.classList.remove('show'); }
 function showInvite(name) {
@@ -1623,14 +1634,15 @@ function useServerCircle(capabilities) {
 function rejectCircleIntent(request, reason) {
   const index = circleIntents.findIndex(intent => intent.request === request);
   if (index >= 0) circleIntents.splice(index, 1);
+  const ja = japanese();
   const message = {
-    circle_exists: '这个房间已经开了圈',
-    stale_circle: '圈已更换，请重新加入',
-    not_owner: '只有圈主可以执行此操作',
-    not_member: '你不在圈里',
-    wall_empty: '圈里只有你：先加 NPC 或等人进来',
-    circle_full: '圈里已经满员',
-    invalid_intent: '开圈操作无效',
+    circle_exists: ja ? 'このルームではすでにサークルが作られています' : '这个房间已经开了圈',
+    stale_circle: ja ? 'サークルが切り替わりました。再度参加してください' : '圈已更换，请重新加入',
+    not_owner: ja ? 'この操作はサークルの主催者だけが行えます' : '只有圈主可以执行此操作',
+    not_member: ja ? 'サークルに参加していません' : '你不在圈里',
+    wall_empty: ja ? '先に NPC を追加するか、誰かを招待してください' : '圈里只有你：先加 NPC 或等人进来',
+    circle_full: ja ? 'サークルは満員です' : '圈里已经满员',
+    invalid_intent: ja ? '無効なサークル操作です' : '开圈操作无效',
   }[reason];
   if (message) window.__toast?.(message);
   flushCircleIntent();
@@ -2005,7 +2017,8 @@ function toggleCircleCamera() {
   return true;
 }
 function circleCameraLabel() {
-  return circleStageCamera?'圈＋舞台':'开圈俯视';
+  const ja=japanese();
+  return circleStageCamera?(ja?'ステージ＋サークル':'圈＋舞台'):(ja?'サークル俯瞰':'开圈俯视');
 }
 function circleCameraOn() {
   return circleEnabled && session.active && session.members.has(selfPid())

@@ -140,10 +140,12 @@ function audienceElbow(id){
     console.log(app,browser.version(),url.href);
     await p.goto(url.href,{waitUntil:'domcontentloaded'});
     if(await p.isVisible('#snCloseX'))await p.click('#snCloseX');
-    await p.click('#hdModelBtn');
+    // The avatar deep link already requested the fine stage. A second click
+    // after the button becomes enabled would immediately switch it off.
     await p.waitForFunction(()=>window.mayo?.active&&mayo.camera&&document.querySelector('#view canvas'),null,{timeout:65000});
     assert.equal(await p.evaluate(()=>practiceMusic.performance),'tanebi');
-    assert(await p.evaluate(()=>mayo.performing&&mayo.view==='auto'));
+    // The optional adapter is installed at a frame boundary after the base stage.
+    await p.waitForFunction(()=>mayo.tanebi&&mayo.performing&&mayo.view==='auto');
     const options=await p.locator('#bgmOptions .bgmOption').allTextContents();
     assert(options.some(s=>s.includes('焚音打'))&&options.some(s=>s.includes('迷星叫')),options.join());
     await idle('initial');await shot('01-first');

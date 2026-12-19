@@ -45,6 +45,9 @@ def register_concerts(
 ) -> frozenset[str]:
     """The optional second performance shares Mayoiuta's stage and character assets."""
     tracks = [_register_track(app, mayoiuta_dir, "mayoiuta", "迷星叫", 190)]
+    # Keep this requirement outside the optional stage object. Even if packing
+    # fails, a phone must never silently decode the full desktop installation.
+    tracks[0]["requireMobileStage"] = True
     stage = register_stage_assets(app, mayoiuta_dir / "mayoiuta.local.js")
     if stage:
         tracks[0]["stage"] = stage
