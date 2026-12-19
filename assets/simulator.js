@@ -45,7 +45,7 @@ retryStage.onclick=async()=>{
 let firstStageFrame=true;
 window.__stageLoadFailed=()=>{
   $.removeAttribute('aria-busy');
-  retryStage.textContent='重新加载舞台';
+  retryStage.textContent=__T('ステージを再読み込み');
   retryStage.hidden=false;
 };
 const originalSet=new THREE.Group();
@@ -760,6 +760,9 @@ function attachSpatialShoulder(torso,chest,limb){
 const poseBendAxis=new THREE.Vector3();
 const fistButton=r("tomoriFist");
 let fistCue=null;
+function labelFist(){
+  fistButton.textContent=fistCue?.cue.id?__T('🤜 グータッチ'):__T('✊ 拳を上げる');
+}
 function updateFistCue(stage){
   const time=stage?.time||0;
   const windows=window.concertCatalog.fistWindows[window.practiceMusic?.performance];
@@ -776,7 +779,7 @@ function updateFistCue(stage){
   if(fistCue?.cue!==cue||fistCue.time-time>.25||
       (fistCue.time>=cue.hide&&time<cue.hide)||(fistCue.time>=cue.show&&time<cue.show)){
     fistCue={cue,starts:new WeakMap()};
-    fistButton.textContent=cue.id?"🤜 对拳":"✊ 举拳";
+    labelFist();
     fistButton.setAttribute("aria-pressed","false");
   }
   fistCue.time=time;
@@ -1008,7 +1011,7 @@ function _updUoUi(){
     st.textContent=tn+" · "+(n.uoSt===0?__T("未点灯"):(__T("輝度")+" "+bri+" / "+mx));
   }
   if(fl)fl.style.width=Math.round(Math.min(100,(n.uoBri||0)/mx*100))+"%";
-}function pressFn(){if(Wt()||n.init==="arch"||n.init==="flip")return;M("arm_press");const now=_(),dt=now-n.prT,TAU=Math.PI*2;n.prT=now;const tgt=dt<1.8?Math.min(24,Math.max(4.5,(TAU*.75)/Math.max(.19,dt))):7.5;n.prV=n.prSt===0||n.prSt===3?tgt:Math.min(24,n.prV*.45+tgt*.55);if(n.prSt===0||n.prSt===3){n.prSt=1;n.prPh=0;n.prEnd=TAU*2}else if(n.prSt===1){n.prEnd=Math.max(n.prEnd,TAU*2)}else{n.prEnd=Math.max(n.prEnd,Math.ceil((n.prPh+TAU*1.5)/TAU)*TAU)}window.__emitActTh&&window.__emitActTh("pr",95,"pr",{v:+n.prV.toFixed(1)})}function fanFn(){if(Wt()||n.init==="flip")return;n.itemR===0&&(n.itemR=1,_updPenUI());M("fan_wave");const now=_(),dt=now-n.fanT;n.fanT=now;n.fanHold=dt<1.1?Math.min(.52,Math.max(.22,dt*.85)):.34;const tgt=dt<1.1?Math.min(26.4,Math.max(5.4,(Math.PI*1.2)/Math.max(.14,dt))):9;n.fanV=n.fanV<1?(n.fanPh=0,tgt):Math.min(26.4,n.fanV*.18+tgt*.82);window.__emitActTh&&window.__emitActTh("fn",95,"fn",{v:+n.fanV.toFixed(1),h:+n.fanHold.toFixed(2)})}const _pNames=["素手","ペンラ","UO"];function _updPenUI(){[["L",n.itemL],["R",n.itemR]].forEach(([k,v])=>{const B=r("cPen"+k),L=r("mPen"+k);L&&(L.textContent=__T(_pNames[v]||_pNames[0]));B&&(B.classList.toggle("on",v===1),B.classList.toggle("uo",v===2))});const PB=r("cPeacock");PB&&PB.classList.toggle("pk",!!n.pkOn);n.pen=!!(n.itemL||n.itemR||n.pkOn)}function _onEquipUo(){if(n.uoSt===0)_startUoCrack(!1,!1);else if(n.uoSt===2&&n.uoType!=="elec"&&n.uoBri<=0)_startUoCrack(!1,!0)}function rnL(){Wt()||(M("penlight_l"),n.itemL=(n.itemL+1)%3,_updPenUI(),n.itemL===2&&_onEquipUo(),window.__emitEquip&&window.__emitEquip())}function rnR(){Wt()||(M("penlight_r"),n.pkOn=!1,n.pkDur=0,n.itemR=(n.itemR+1)%3,_updPenUI(),n.itemR===2&&_onEquipUo(),window.__emitEquip&&window.__emitEquip())}function peacockFn(){if(Wt()||_photo.st!==0||_photo.ejected)return;M("peacock");n.pkOn=!n.pkOn;n.pkDur=0;_updPenUI();window.__emitEquip&&window.__emitEquip()}function cn(t){t=Math.max(0,Math.min(gt.length-1,t|0)),n.oshiI=t,b.oshi=t;const e=gt[t],a=b.members[t];ke.material.color.setHex(e),r("oshiDot").style.background=a.color,r("oshiName").textContent=a.name||__T("推し"),xi(),Sa(),window.__emitAct&&window.__emitAct("os",{i:t}),window.__syncPres&&window.__syncPres()}(function(){const K="masai.penCol.v1",PRESETS=["#ff8899","#ffdd88","#77bbdd","#7777aa","#77dd77","#ff2a4a","#ff7b1c","#ffe135","#22dd66","#38c6ff","#265cff","#a64dff","#ff55b8","#ffffff"];let st={l:"#77bbdd",r:"#77bbdd"},mode="b";try{const sv=JSON.parse(localStorage.getItem(K)||"null");if(sv&&/^#[0-9a-f]{6}$/i.test(sv.l||"")&&/^#[0-9a-f]{6}$/i.test(sv.r||""))st=sv}catch(e){}const pop=r("penColPop"),btn=r("cPenCol"),grid=r("pcGrid"),pick=r("penColPick"),hexEl=r("penColHex"),dL=r("pcDotL"),dR=r("pcDotR"),mB=r("pcModeB"),mL=r("pcModeL"),mR=r("pcModeR");function apply(){const cL=parseInt(st.l.slice(1),16),cR=parseInt(st.r.slice(1),16);ie.pMats[0].color.setHex(cL);ie.pgMats[0].color.setHex(cL);ie.pMats[1].color.setHex(cR);ie.pgMats[1].color.setHex(cR);const dot=r("penColDot");if(dot)dot.style.background=st.l.toLowerCase()===st.r.toLowerCase()?st.l:`linear-gradient(90deg,${st.l} 50%,${st.r} 50%)`;const cur=mode==="l"?st.l:st.r;if(pick)pick.value=cur;if(hexEl)hexEl.textContent=cur.toUpperCase();if(dL)dL.style.background=st.l;if(dR)dR.style.background=st.r;if(grid)grid.querySelectorAll(".pcSw").forEach(el=>el.classList.toggle("on",el.dataset.c===cur.toLowerCase()));window.__penCol={l:st.l,r:st.r};try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}}function setCol(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;c=c.toLowerCase();if(mode==="b"){st.l=c;st.r=c}else if(mode==="l"){st.l=c}else{st.r=c}apply();window.__emitEquip&&window.__emitEquip()}function setMode(m){mode=m;mB&&mB.classList.toggle("on",m==="b");mL&&mL.classList.toggle("on",m==="l");mR&&mR.classList.toggle("on",m==="r");apply()}if(grid){PRESETS.forEach(c=>{const b=document.createElement("button");b.type="button";b.className="pcSw";b.dataset.c=c;b.style.background=c;b.style.color=c;b.title=c.toUpperCase();b.addEventListener("click",()=>setCol(c));grid.appendChild(b)})}pick&&pick.addEventListener("input",()=>setCol(pick.value));mB&&mB.addEventListener("click",()=>setMode("b"));mL&&mL.addEventListener("click",()=>setMode("l"));mR&&mR.addEventListener("click",()=>setMode("r"));const close=()=>{pop&&pop.classList.remove("open");btn&&btn.classList.remove("on")};r("pcClose")&&r("pcClose").addEventListener("click",close);btn&&btn.addEventListener("click",ev=>{ev.stopPropagation();const o=!pop.classList.contains("open");pop.classList.toggle("open",o);btn.classList.toggle("on",o)});document.addEventListener("pointerdown",ev=>{if(pop&&pop.classList.contains("open")&&!pop.contains(ev.target)&&ev.target!==btn&&!(btn&&btn.contains(ev.target)))close()});apply()})();function ln(){M("oshi_switch"),cn((n.oshiI+1)%gt.length)}function fn(){n.init||wt()||(M("fence_release"),n.wBack=!n.wBack,r("mGrip").textContent=n.wBack?__T("柵離し"):__T("柵持ち"),window.__emitAct&&window.__emitAct("bk",{v:n.wBack?1:0}),window.__syncPres&&window.__syncPres())}function Ie(){}function setHb(on){if(on){if(n.init==="arch"||n.init==="flip")return;M("headbang");const ch=!n.hbH;n.hbH=!0;if(n.hbSt===2&&n.hbA>0){n.hbP=!0}else{n.hbSt=1;n.hbP=!1;n.hbT=_()}ch&&window.__emitAct&&window.__emitAct("hb",{v:1})}else{const ch=n.hbH;n.hbH=!1;ch&&window.__emitAct&&window.__emitAct("hb",{v:0})}}function kataFn(){if(wt()||n.init)return;M("katagumi");if(window.mygoWotagei?.toggleCircleSway?.())return;const now=_(),dt=now-n.kataT,TAU=Math.PI*2;n.kataT=now;if(n.kataV<=0||n.kataPh>=n.kataEnd){n.kataPh=0;n.kataEnd=TAU;n.kataV=5.2}else{const tgt=dt<1.3?Math.min(14.5,Math.max(4.6,1.85/Math.max(.13,dt)+1.2)):5.2;n.kataV=Math.min(14.5,n.kataV*.5+tgt*.5+.45);n.kataEnd=Math.max(n.kataEnd,Math.ceil((n.kataPh+Math.PI*1.1)/TAU)*TAU)}window.__emitActTh&&window.__emitActTh("kt",95,"kt",{v:+n.kataV.toFixed(1)})}function un(){!n.wLift&&(!n.ground||n.init||Wt())||(Ot(!1),st(!1),n.pre=null,n.nx=null,n.kataV=0,n.kataEnd=0,n.kataPh=0,n.kata=!1,n.wLift=!n.wLift,n.wLift&&M("lift"),r("cLift").classList.toggle("on",n.wLift),window.__emitAct&&window.__emitAct("lf",{v:n.wLift?1:0}),window.__syncPres&&window.__syncPres())}function hn(){if(T)return;const t=+r("bamiDir").value,e=Math.max(1,Math.min(10,+r("bamiN").value||1));n.bamiX=t===0?0:t*e*.7}function Et(t,e){t.addEventListener("pointerdown",a=>{a.preventDefault(),e()}),t.addEventListener("contextmenu",a=>a.preventDefault())}na(r("cPoint"),()=>ptR(!0),()=>ptR(!1)),Et(r("cWave"),an),Et(r("cClap"),sn),Et(r("cUo"),uoFn),Et(r("cUoAct"),uoActFn),Et(r("cPeacock"),peacockFn),Et(r("cFan"),fanFn),Et(r("cPress"),pressFn),Et(r("cPenL"),rnL),Et(r("cPenR"),rnR),Et(r("cOshi"),ln),Et(r("cBack"),fn),na(r("cHb"),()=>setHb(!0),()=>setHb(!1)),Et(r("cKata"),kataFn),Et(r("cLift"),un),Et(r("cPhoto"),()=>_photoBtnClick()),(function(){const t=r("bJ");let e=0,a=0,i="",o="",c=null,s=300;function f(){s=Math.min(560,Math.max(140,r("big").getBoundingClientRect().top-70)),r("ig").style.height=s+"px"}addEventListener("resize",f),f();const h=p=>Math.min(1,Math.max(0,(-p-14)/s));function d(){n.y=0,n.vy=0,n.ground=!0,n.live=!1,V&&(V.n--,V.n<=0&&(V=null))}function k(){const p=_();if(i="done",n.held=!1,t.classList.remove("on"),!(wt()||n.init)){if(n.ground){st(!0);return}if(n.live&&p-n.launchT<.35&&n.y<.14){d(),st(!0);return}n.live&&p-n.launchT<.35&&(n.vy=Math.min(n.vy,-4)),n.live=!1,n.pre=null,n.tatePend=!0}}function S(p){const g=_(),y=h(p);i="init",!(wt()||n.wBack||n.lock)&&(n.pre?(n.pre=null,n.nx={t0:g,c:y},n.swipe=!0):n.live&&g-n.launchT<.35?n.y<.14?(d(),n.init="charge",n.initT=g,n.charge=y,n.swipe=!0):(n.vy=Math.min(n.vy,-4),n.live=!1,n.nx={t0:g,c:y},n.swipe=!0):(!n.ground||n.init==="arch")&&(n.nx={t0:g,c:y},n.swipe=!0),n.held=!1,t.classList.remove("on"))}t.addEventListener("pointerdown",p=>{p.preventDefault();try{t.setPointerCapture(p.pointerId)}catch{}c=p.pointerId,e=p.clientY,a=p.clientX,i=n.lock?"done":"jump",o="",f(),qe()}),t.addEventListener("pointermove",p=>{if(p.pointerId!==c)return;const g=p.clientY-e,y=p.clientX-a;if(i==="jump")y>40&&y>Math.abs(g)*1.3?o="tate":g>40&&g>Math.abs(y)*1.1?o="lock":(g<-14&&-g>Math.abs(y)&&S(g),o="");else if(i==="init"){const K=h(g);n.swipe&&n.init==="charge"?n.charge=K:n.nx&&n.nx.c!=null&&(n.nx.c=K)}}),["pointerup","pointercancel","lostpointercapture"].forEach(p=>t.addEventListener(p,()=>{if(c!=null){if(c=null,i==="jump"&&o==="tate"){k(),o="",i="";return}if(i==="jump"&&o==="lock"){i="done",Ot(!0),se(),o="";return}i==="init"&&n.swipe&&(n.swipe=!1,n.init==="charge"&&Ze(n.charge,_())),i="",o="",se()}})),t.addEventListener("contextmenu",p=>p.preventDefault())})();function trigSw(t){if(Wt()||n.init==="arch"||n.init==="flip")return;const L=t<0;L?(n.hiHL=n.hiQL=!1,n.hiStL=0,n.hiTL=-9,n.hiRL=-9,n.hiUL=n.hiPL=0):(n.hiHR=n.hiQR=!1,n.hiStR=0,n.hiTR=-9,n.hiRR=-9,n.hiUR=n.hiPR=0);M("raise");const now=_(),p=L?n.swTL:n.swTR,dt=now-p,d=dt>.11&&dt<.78?Math.max(.18,Math.min(.68,dt*1.08)):.42;L?(n.swTL=now,n.swDL=d):(n.swTR=now,n.swDR=d);window.__emitActTh&&window.__emitActTh(L?"swL":"swR",90,"sw",{s:L?-1:1,d:+d.toFixed(2)})}function setHi(t,on){const L=t<0;if(on){if(Wt()||n.init==="arch"||n.init==="flip")return;if(L){n.swTL=-9;if(!n.hiHL){n.hiHL=!0;M("hi_swing");if(n.hiStL===2&&(n.hiUL>0||n.hiPL>0)){n.hiQL=!0}else if(n.hiStL===0){n.hiStL=1;n.hiQL=!1;n.hiTL=_()}window.__emitAct&&window.__emitAct("hi",{s:-1,v:1})}}else{n.swTR=-9;if(!n.hiHR){n.hiHR=!0;M("hi_swing");if(n.hiStR===2&&(n.hiUR>0||n.hiPR>0)){n.hiQR=!0}else if(n.hiStR===0){n.hiStR=1;n.hiQR=!1;n.hiTR=_()}window.__emitAct&&window.__emitAct("hi",{s:1,v:1})}}}else{const was=L?n.hiHL:n.hiHR;L?(n.hiHL=!1):(n.hiHR=!1);was&&window.__emitAct&&window.__emitAct("hi",{s:L?-1:1,v:0})}}function St(t,e){if(e&&(n.init==="arch"||n.init==="flip"))return;setHi(t,e===1);e===2?trigSw(t):e===3&&M("guts");const a=r(t<0?"bL":"bR");const _pg=n[t<0?"gLh":"gRh"],_ng=e===3;n[t<0?"gLh":"gRh"]=_ng,_pg!==_ng&&n.tate&&window.__emitAct&&window.__emitAct("gt",{s:t<0?-1:1,v:_ng?1:0}),_ng?a.classList.add("on"):e===0&&n.tate&&a.classList.remove("on")}function la(t,e){let a=0,i=0,o=0,c=1,s=null;t.addEventListener("pointerdown",f=>{f.preventDefault();try{t.setPointerCapture(f.pointerId)}catch{}if(s=f.pointerId,a=f.clientY,i=f.clientX,n.tate&&n[e<0?"gLk":"gRk"]){Xt(e,!1),o=-1;return}c=n.tate?3:1,o=c,St(e,c)}),t.addEventListener("pointermove",f=>{if(f.pointerId!==s||o<=0)return;const h=f.clientY-a,d=(f.clientX-i)*-e;if(o===3&&d>26&&d>Math.abs(h)){Xt(e,!0),o=-1,St(e,0);return}}),["pointerup","pointercancel","lostpointercapture"].forEach(f=>t.addEventListener(f,h=>{if(!o)return;const d=o;o=0,s=null,d>0&&St(e,0)})),t.addEventListener("contextmenu",f=>f.preventDefault())}la(r("bL"),-1),la(r("bR"),1),Et(r("bUL"),()=>trigSw(-1)),Et(r("bUR"),()=>trigSw(1));const A={l:!1,r:!1,ul:!1,ur:!1,lastL:0,lastR:0};function Dt(t){const e=t<0?A.l:A.r,a=t<0?A.ul:A.ur,i=t<0?A.lastL:A.lastR;let o=i===2&&a?2:i===1&&e?1:a?2:e?1:0;o===1&&n.tate&&(o=3),St(t,o)}
+}function pressFn(){if(Wt()||n.init==="arch"||n.init==="flip")return;M("arm_press");const now=_(),dt=now-n.prT,TAU=Math.PI*2;n.prT=now;const tgt=dt<1.8?Math.min(24,Math.max(4.5,(TAU*.75)/Math.max(.19,dt))):7.5;n.prV=n.prSt===0||n.prSt===3?tgt:Math.min(24,n.prV*.45+tgt*.55);if(n.prSt===0||n.prSt===3){n.prSt=1;n.prPh=0;n.prEnd=TAU*2}else if(n.prSt===1){n.prEnd=Math.max(n.prEnd,TAU*2)}else{n.prEnd=Math.max(n.prEnd,Math.ceil((n.prPh+TAU*1.5)/TAU)*TAU)}window.__emitActTh&&window.__emitActTh("pr",95,"pr",{v:+n.prV.toFixed(1)})}function fanFn(){if(Wt()||n.init==="flip")return;n.itemR===0&&(n.itemR=1,_updPenUI());M("fan_wave");const now=_(),dt=now-n.fanT;n.fanT=now;n.fanHold=dt<1.1?Math.min(.52,Math.max(.22,dt*.85)):.34;const tgt=dt<1.1?Math.min(26.4,Math.max(5.4,(Math.PI*1.2)/Math.max(.14,dt))):9;n.fanV=n.fanV<1?(n.fanPh=0,tgt):Math.min(26.4,n.fanV*.18+tgt*.82);window.__emitActTh&&window.__emitActTh("fn",95,"fn",{v:+n.fanV.toFixed(1),h:+n.fanHold.toFixed(2)})}const _pNames=["素手","ペンラ","UO"];function _updPenUI(){[["L",n.itemL],["R",n.itemR]].forEach(([k,v])=>{const B=r("cPen"+k),L=r("mPen"+k);L&&(L.textContent=__T(_pNames[v]||_pNames[0]));B&&(B.classList.toggle("on",v===1),B.classList.toggle("uo",v===2))});const PB=r("cPeacock");PB&&PB.classList.toggle("pk",!!n.pkOn);n.pen=!!(n.itemL||n.itemR||n.pkOn)}function _onEquipUo(){if(n.uoSt===0)_startUoCrack(!1,!1);else if(n.uoSt===2&&n.uoType!=="elec"&&n.uoBri<=0)_startUoCrack(!1,!0)}function rnL(){Wt()||(M("penlight_l"),n.itemL=(n.itemL+1)%3,_updPenUI(),n.itemL===2&&_onEquipUo(),window.__emitEquip&&window.__emitEquip())}function rnR(){Wt()||(M("penlight_r"),n.pkOn=!1,n.pkDur=0,n.itemR=(n.itemR+1)%3,_updPenUI(),n.itemR===2&&_onEquipUo(),window.__emitEquip&&window.__emitEquip())}function peacockFn(){if(Wt()||_photo.st!==0||_photo.ejected)return;M("peacock");n.pkOn=!n.pkOn;n.pkDur=0;_updPenUI();window.__emitEquip&&window.__emitEquip()}function cn(t){t=Math.max(0,Math.min(gt.length-1,t|0)),n.oshiI=t,b.oshi=t;const e=gt[t],a=b.members[t];ke.material.color.setHex(e),r("oshiDot").style.background=a.color,r("oshiName").textContent=displayMember(a)||__T("推し"),xi(),Sa(),window.__emitAct&&window.__emitAct("os",{i:t}),window.__syncPres&&window.__syncPres()}(function(){const K="masai.penCol.v1",PRESETS=["#ff8899","#ffdd88","#77bbdd","#7777aa","#77dd77","#ff2a4a","#ff7b1c","#ffe135","#22dd66","#38c6ff","#265cff","#a64dff","#ff55b8","#ffffff"];let st={l:"#77bbdd",r:"#77bbdd"},mode="b";try{const sv=JSON.parse(localStorage.getItem(K)||"null");if(sv&&/^#[0-9a-f]{6}$/i.test(sv.l||"")&&/^#[0-9a-f]{6}$/i.test(sv.r||""))st=sv}catch(e){}const pop=r("penColPop"),btn=r("cPenCol"),grid=r("pcGrid"),pick=r("penColPick"),hexEl=r("penColHex"),dL=r("pcDotL"),dR=r("pcDotR"),mB=r("pcModeB"),mL=r("pcModeL"),mR=r("pcModeR");function apply(){const cL=parseInt(st.l.slice(1),16),cR=parseInt(st.r.slice(1),16);ie.pMats[0].color.setHex(cL);ie.pgMats[0].color.setHex(cL);ie.pMats[1].color.setHex(cR);ie.pgMats[1].color.setHex(cR);const dot=r("penColDot");if(dot)dot.style.background=st.l.toLowerCase()===st.r.toLowerCase()?st.l:`linear-gradient(90deg,${st.l} 50%,${st.r} 50%)`;const cur=mode==="l"?st.l:st.r;if(pick)pick.value=cur;if(hexEl)hexEl.textContent=cur.toUpperCase();if(dL)dL.style.background=st.l;if(dR)dR.style.background=st.r;if(grid)grid.querySelectorAll(".pcSw").forEach(el=>el.classList.toggle("on",el.dataset.c===cur.toLowerCase()));window.__penCol={l:st.l,r:st.r};try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}}function setCol(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;c=c.toLowerCase();if(mode==="b"){st.l=c;st.r=c}else if(mode==="l"){st.l=c}else{st.r=c}apply();window.__emitEquip&&window.__emitEquip()}function setMode(m){mode=m;mB&&mB.classList.toggle("on",m==="b");mL&&mL.classList.toggle("on",m==="l");mR&&mR.classList.toggle("on",m==="r");apply()}if(grid){PRESETS.forEach(c=>{const b=document.createElement("button");b.type="button";b.className="pcSw";b.dataset.c=c;b.style.background=c;b.style.color=c;b.title=c.toUpperCase();b.addEventListener("click",()=>setCol(c));grid.appendChild(b)})}pick&&pick.addEventListener("input",()=>setCol(pick.value));mB&&mB.addEventListener("click",()=>setMode("b"));mL&&mL.addEventListener("click",()=>setMode("l"));mR&&mR.addEventListener("click",()=>setMode("r"));const close=()=>{pop&&pop.classList.remove("open");btn&&btn.classList.remove("on")};r("pcClose")&&r("pcClose").addEventListener("click",close);btn&&btn.addEventListener("click",ev=>{ev.stopPropagation();const o=!pop.classList.contains("open");pop.classList.toggle("open",o);btn.classList.toggle("on",o)});document.addEventListener("pointerdown",ev=>{if(pop&&pop.classList.contains("open")&&!pop.contains(ev.target)&&ev.target!==btn&&!(btn&&btn.contains(ev.target)))close()});window.addEventListener("langchange",()=>apply());apply()})();function ln(){M("oshi_switch"),cn((n.oshiI+1)%gt.length)}function fn(){n.init||wt()||(M("fence_release"),n.wBack=!n.wBack,r("mGrip").textContent=n.wBack?__T("柵離し"):__T("柵持ち"),window.__emitAct&&window.__emitAct("bk",{v:n.wBack?1:0}),window.__syncPres&&window.__syncPres())}function Ie(){}function setHb(on){if(on){if(n.init==="arch"||n.init==="flip")return;M("headbang");const ch=!n.hbH;n.hbH=!0;if(n.hbSt===2&&n.hbA>0){n.hbP=!0}else{n.hbSt=1;n.hbP=!1;n.hbT=_()}ch&&window.__emitAct&&window.__emitAct("hb",{v:1})}else{const ch=n.hbH;n.hbH=!1;ch&&window.__emitAct&&window.__emitAct("hb",{v:0})}}function kataFn(){if(wt()||n.init)return;M("katagumi");if(window.mygoWotagei?.toggleCircleSway?.())return;const now=_(),dt=now-n.kataT,TAU=Math.PI*2;n.kataT=now;if(n.kataV<=0||n.kataPh>=n.kataEnd){n.kataPh=0;n.kataEnd=TAU;n.kataV=5.2}else{const tgt=dt<1.3?Math.min(14.5,Math.max(4.6,1.85/Math.max(.13,dt)+1.2)):5.2;n.kataV=Math.min(14.5,n.kataV*.5+tgt*.5+.45);n.kataEnd=Math.max(n.kataEnd,Math.ceil((n.kataPh+Math.PI*1.1)/TAU)*TAU)}window.__emitActTh&&window.__emitActTh("kt",95,"kt",{v:+n.kataV.toFixed(1)})}function un(){!n.wLift&&(!n.ground||n.init||Wt())||(Ot(!1),st(!1),n.pre=null,n.nx=null,n.kataV=0,n.kataEnd=0,n.kataPh=0,n.kata=!1,n.wLift=!n.wLift,n.wLift&&M("lift"),r("cLift").classList.toggle("on",n.wLift),window.__emitAct&&window.__emitAct("lf",{v:n.wLift?1:0}),window.__syncPres&&window.__syncPres())}function hn(){if(T)return;const t=+r("bamiDir").value,e=Math.max(1,Math.min(10,+r("bamiN").value||1));n.bamiX=t===0?0:t*e*.7}function Et(t,e){t.addEventListener("pointerdown",a=>{a.preventDefault(),e()}),t.addEventListener("contextmenu",a=>a.preventDefault())}na(r("cPoint"),()=>ptR(!0),()=>ptR(!1)),Et(r("cWave"),an),Et(r("cClap"),sn),Et(r("cUo"),uoFn),Et(r("cUoAct"),uoActFn),Et(r("cPeacock"),peacockFn),Et(r("cFan"),fanFn),Et(r("cPress"),pressFn),Et(r("cPenL"),rnL),Et(r("cPenR"),rnR),Et(r("cOshi"),ln),Et(r("cBack"),fn),na(r("cHb"),()=>setHb(!0),()=>setHb(!1)),Et(r("cKata"),kataFn),Et(r("cLift"),un),Et(r("cPhoto"),()=>_photoBtnClick()),(function(){const t=r("bJ");let e=0,a=0,i="",o="",c=null,s=300;function f(){s=Math.min(560,Math.max(140,r("big").getBoundingClientRect().top-70)),r("ig").style.height=s+"px"}addEventListener("resize",f),f();const h=p=>Math.min(1,Math.max(0,(-p-14)/s));function d(){n.y=0,n.vy=0,n.ground=!0,n.live=!1,V&&(V.n--,V.n<=0&&(V=null))}function k(){const p=_();if(i="done",n.held=!1,t.classList.remove("on"),!(wt()||n.init)){if(n.ground){st(!0);return}if(n.live&&p-n.launchT<.35&&n.y<.14){d(),st(!0);return}n.live&&p-n.launchT<.35&&(n.vy=Math.min(n.vy,-4)),n.live=!1,n.pre=null,n.tatePend=!0}}function S(p){const g=_(),y=h(p);i="init",!(wt()||n.wBack||n.lock)&&(n.pre?(n.pre=null,n.nx={t0:g,c:y},n.swipe=!0):n.live&&g-n.launchT<.35?n.y<.14?(d(),n.init="charge",n.initT=g,n.charge=y,n.swipe=!0):(n.vy=Math.min(n.vy,-4),n.live=!1,n.nx={t0:g,c:y},n.swipe=!0):(!n.ground||n.init==="arch")&&(n.nx={t0:g,c:y},n.swipe=!0),n.held=!1,t.classList.remove("on"))}t.addEventListener("pointerdown",p=>{p.preventDefault();try{t.setPointerCapture(p.pointerId)}catch{}c=p.pointerId,e=p.clientY,a=p.clientX,i=n.lock?"done":"jump",o="",f(),qe()}),t.addEventListener("pointermove",p=>{if(p.pointerId!==c)return;const g=p.clientY-e,y=p.clientX-a;if(i==="jump")y>40&&y>Math.abs(g)*1.3?o="tate":g>40&&g>Math.abs(y)*1.1?o="lock":(g<-14&&-g>Math.abs(y)&&S(g),o="");else if(i==="init"){const K=h(g);n.swipe&&n.init==="charge"?n.charge=K:n.nx&&n.nx.c!=null&&(n.nx.c=K)}}),["pointerup","pointercancel","lostpointercapture"].forEach(p=>t.addEventListener(p,()=>{if(c!=null){if(c=null,i==="jump"&&o==="tate"){k(),o="",i="";return}if(i==="jump"&&o==="lock"){i="done",Ot(!0),se(),o="";return}i==="init"&&n.swipe&&(n.swipe=!1,n.init==="charge"&&Ze(n.charge,_())),i="",o="",se()}})),t.addEventListener("contextmenu",p=>p.preventDefault())})();function trigSw(t){if(Wt()||n.init==="arch"||n.init==="flip")return;const L=t<0;L?(n.hiHL=n.hiQL=!1,n.hiStL=0,n.hiTL=-9,n.hiRL=-9,n.hiUL=n.hiPL=0):(n.hiHR=n.hiQR=!1,n.hiStR=0,n.hiTR=-9,n.hiRR=-9,n.hiUR=n.hiPR=0);M("raise");const now=_(),p=L?n.swTL:n.swTR,dt=now-p,d=dt>.11&&dt<.78?Math.max(.18,Math.min(.68,dt*1.08)):.42;L?(n.swTL=now,n.swDL=d):(n.swTR=now,n.swDR=d);window.__emitActTh&&window.__emitActTh(L?"swL":"swR",90,"sw",{s:L?-1:1,d:+d.toFixed(2)})}function setHi(t,on){const L=t<0;if(on){if(Wt()||n.init==="arch"||n.init==="flip")return;if(L){n.swTL=-9;if(!n.hiHL){n.hiHL=!0;M("hi_swing");if(n.hiStL===2&&(n.hiUL>0||n.hiPL>0)){n.hiQL=!0}else if(n.hiStL===0){n.hiStL=1;n.hiQL=!1;n.hiTL=_()}window.__emitAct&&window.__emitAct("hi",{s:-1,v:1})}}else{n.swTR=-9;if(!n.hiHR){n.hiHR=!0;M("hi_swing");if(n.hiStR===2&&(n.hiUR>0||n.hiPR>0)){n.hiQR=!0}else if(n.hiStR===0){n.hiStR=1;n.hiQR=!1;n.hiTR=_()}window.__emitAct&&window.__emitAct("hi",{s:1,v:1})}}}else{const was=L?n.hiHL:n.hiHR;L?(n.hiHL=!1):(n.hiHR=!1);was&&window.__emitAct&&window.__emitAct("hi",{s:L?-1:1,v:0})}}function St(t,e){if(e&&(n.init==="arch"||n.init==="flip"))return;setHi(t,e===1);e===2?trigSw(t):e===3&&M("guts");const a=r(t<0?"bL":"bR");const _pg=n[t<0?"gLh":"gRh"],_ng=e===3;n[t<0?"gLh":"gRh"]=_ng,_pg!==_ng&&n.tate&&window.__emitAct&&window.__emitAct("gt",{s:t<0?-1:1,v:_ng?1:0}),_ng?a.classList.add("on"):e===0&&n.tate&&a.classList.remove("on")}function la(t,e){let a=0,i=0,o=0,c=1,s=null;t.addEventListener("pointerdown",f=>{f.preventDefault();try{t.setPointerCapture(f.pointerId)}catch{}if(s=f.pointerId,a=f.clientY,i=f.clientX,n.tate&&n[e<0?"gLk":"gRk"]){Xt(e,!1),o=-1;return}c=n.tate?3:1,o=c,St(e,c)}),t.addEventListener("pointermove",f=>{if(f.pointerId!==s||o<=0)return;const h=f.clientY-a,d=(f.clientX-i)*-e;if(o===3&&d>26&&d>Math.abs(h)){Xt(e,!0),o=-1,St(e,0);return}}),["pointerup","pointercancel","lostpointercapture"].forEach(f=>t.addEventListener(f,h=>{if(!o)return;const d=o;o=0,s=null,d>0&&St(e,0)})),t.addEventListener("contextmenu",f=>f.preventDefault())}la(r("bL"),-1),la(r("bR"),1),Et(r("bUL"),()=>trigSw(-1)),Et(r("bUR"),()=>trigSw(1));const A={l:!1,r:!1,ul:!1,ur:!1,lastL:0,lastR:0};function Dt(t){const e=t<0?A.l:A.r,a=t<0?A.ul:A.ur,i=t<0?A.lastL:A.lastR;let o=i===2&&a?2:i===1&&e?1:a?2:e?1:0;o===1&&n.tate&&(o=3),St(t,o)}
 
 const actionShortcutStorage = 'mygo.action-keys.v1';
 const callAction = (targetId) => {
@@ -1025,83 +1028,83 @@ function pressActionArm(side, event) {
 }
 
 const sceneActions = [
-  { id: 'jump', category: 'movement', zh: '跳跃', targetId: 'bJ',
+  { id: 'jump', category: 'movement', zh: '跳跃', ja: 'ジャンプ', targetId: 'bJ',
     keys: ['Space', 'ArrowUp', 'KeyW'], press: qe, release: se },
-  { id: 'charge', category: 'movement', zh: '蓄力',
+  { id: 'charge', category: 'movement', zh: '蓄力', ja: '初動',
     keys: ['KeyS', 'ArrowDown'], press: sa, release: en },
-  { id: 'lock', category: 'movement', zh: '锁定连续跳跃',
+  { id: 'lock', category: 'movement', zh: '锁定连续跳跃', ja: 'ジャンプをロック',
     keys: ['KeyQ'], press: () => Ot(!n.lock) },
-  { id: 'sway', category: 'movement', zh: '纵摇',
+  { id: 'sway', category: 'movement', zh: '纵摇', ja: '縦揺れ',
     keys: ['KeyV'], press: () => { if (n.tate) st(false); else if (n.ground) st(true); } },
-  { id: 'grip', category: 'movement', zh: '扶栏杆', targetId: 'cBack',
+  { id: 'grip', category: 'movement', zh: '扶栏杆', ja: '柵持ち切替', targetId: 'cBack',
     keys: ['KeyX'], press: fn },
-  { id: 'lift', category: 'movement', zh: '架起', targetId: 'cLift',
+  { id: 'lift', category: 'movement', zh: '架起', ja: 'リフト', targetId: 'cLift',
     keys: ['KeyL'], press: un },
-  { id: 'crowd-surf', category: 'movement', zh: '冲浪', targetId: 'crowdSurf',
+  { id: 'crowd-surf', category: 'movement', zh: '冲浪', ja: 'サーフ', targetId: 'crowdSurf',
     press: () => callAction('crowdSurf') },
-  { id: 'arm-left', category: 'hands', zh: '左手举挥', targetId: 'bL', badge: ':scope > span',
+  { id: 'arm-left', category: 'hands', zh: '左手举挥', ja: '左上げ振り', targetId: 'bL', badge: ':scope > span',
     keys: ['KeyF', 'ArrowLeft', 'KeyA'], press: event => pressActionArm(-1, event), release: () => Rt(-1, 1, false) },
-  { id: 'arm-right', category: 'hands', zh: '右手举挥', targetId: 'bR', badge: ':scope > span',
+  { id: 'arm-right', category: 'hands', zh: '右手举挥', ja: '右上げ振り', targetId: 'bR', badge: ':scope > span',
     keys: ['KeyJ', 'ArrowRight', 'KeyD'], press: event => pressActionArm(1, event), release: () => Rt(1, 1, false) },
-  { id: 'wave-left', category: 'hands', zh: '左手挥棒', targetId: 'bUL', badge: ':scope > span',
+  { id: 'wave-left', category: 'hands', zh: '左手挥棒', ja: '左手振り', targetId: 'bUL', badge: ':scope > span',
     keys: ['KeyR'], press: () => trigSw(-1) },
-  { id: 'wave-right', category: 'hands', zh: '右手挥棒', targetId: 'bUR', badge: ':scope > span',
+  { id: 'wave-right', category: 'hands', zh: '右手挥棒', ja: '右手振り', targetId: 'bUR', badge: ':scope > span',
     keys: ['KeyU'], press: () => trigSw(1) },
-  { id: 'point', category: 'hands', zh: '指推', targetId: 'cPoint',
+  { id: 'point', category: 'hands', zh: '指推', ja: '指差し', targetId: 'cPoint',
     keys: ['KeyE'], press: () => ptR(true), release: () => ptR(false) },
-  { id: 'point-wave', category: 'hands', zh: '指推／挥手切换', targetId: 'cWave',
+  { id: 'point-wave', category: 'hands', zh: '指推／挥手切换', ja: '指差し・手振り切替', targetId: 'cWave',
     keys: ['KeyG'], press: an },
-  { id: 'item-left', category: 'hands', zh: '左手持物', targetId: 'cPenL',
+  { id: 'item-left', category: 'hands', zh: '左手持物', ja: '左手の持ち物', targetId: 'cPenL',
     keys: ['KeyN'], press: rnL },
-  { id: 'item-right', category: 'hands', zh: '右手持物', targetId: 'cPenR',
+  { id: 'item-right', category: 'hands', zh: '右手持物', ja: '右手の持ち物', targetId: 'cPenR',
     keys: ['KeyP'], press: rnR },
-  { id: 'peacock', category: 'hands', zh: '孔雀', targetId: 'cPeacock',
+  { id: 'peacock', category: 'hands', zh: '孔雀', ja: '孔雀', targetId: 'cPeacock',
     keys: ['Digit9', 'Numpad9'], press: peacockFn },
-  { id: 'glow-color', category: 'hands', zh: '棒色', targetId: 'cPenCol',
+  { id: 'glow-color', category: 'hands', zh: '棒色', ja: 'ペン色', targetId: 'cPenCol',
     press: () => callAction('cPenCol'), closeOnPress: true },
-  { id: 'oshi', category: 'hands', zh: '换推', targetId: 'cOshi',
+  { id: 'oshi', category: 'hands', zh: '换推', ja: '推し切替', targetId: 'cOshi',
     keys: ['KeyO'], press: ln },
-  { id: 'clap', category: 'performance', zh: '拍手', targetId: 'cClap',
+  { id: 'clap', category: 'performance', zh: '拍手', ja: 'クラップ', targetId: 'cClap',
     keys: ['KeyB'], press: sn },
-  { id: 'uo-spin', category: 'performance', zh: 'UO 转圈', targetId: 'cUo',
+  { id: 'uo-spin', category: 'performance', zh: 'UO 转圈', ja: 'UOグルグル', targetId: 'cUo',
     keys: ['KeyT'], press: uoFn },
-  { id: 'uo-break', category: 'performance', zh: '敲化棒', targetId: 'cUoAct',
+  { id: 'uo-break', category: 'performance', zh: '敲化棒', ja: 'UOを折る', targetId: 'cUoAct',
     keys: ['KeyI'], press: uoActFn },
-  { id: 'fan', category: 'performance', zh: '扇形挥棒', targetId: 'cFan',
+  { id: 'fan', category: 'performance', zh: '扇形挥棒', ja: 'ワイパー', targetId: 'cFan',
     keys: ['KeyM'], press: fanFn },
-  { id: 'arm-press', category: 'performance', zh: '下压手臂', targetId: 'cPress',
+  { id: 'arm-press', category: 'performance', zh: '下压手臂', ja: '押し下げ', targetId: 'cPress',
     keys: ['KeyZ'], press: pressFn },
-  { id: 'headbang', category: 'performance', zh: '甩头', targetId: 'cHb',
+  { id: 'headbang', category: 'performance', zh: '甩头', ja: 'ヘドバン', targetId: 'cHb',
     keys: ['KeyY'], press: () => setHb(true), release: () => setHb(false) },
-  { id: 'shoulder', category: 'performance', zh: '搭肩摇', targetId: 'cKata',
+  { id: 'shoulder', category: 'performance', zh: '搭肩摇', ja: '肩組み', targetId: 'cKata',
     keys: ['KeyK'], press: kataFn },
-  { id: 'techniques', category: 'performance', zh: '地下艺', targetId: 'wotageiToggle',
+  { id: 'techniques', category: 'performance', zh: '地下艺', ja: 'ヲタ芸', targetId: 'wotageiToggle',
     press: () => callAction('wotageiToggle') },
-  { id: 'oad', category: 'performance', zh: 'OAD', targetId: 'wotageiOad',
+  { id: 'oad', category: 'performance', zh: 'OAD', ja: 'OAD', targetId: 'wotageiOad',
     press: () => callAction('wotageiOad') },
-  { id: 'stop-technique', category: 'performance', zh: '停止地下艺', targetId: 'wotageiStop',
+  { id: 'stop-technique', category: 'performance', zh: '停止地下艺', ja: 'ヲタ芸を止める', targetId: 'wotageiStop',
     press: () => window.mygoWotagei?.stopTechnique() },
-  { id: 'camera', category: 'view', zh: '切换视角', targetId: 'cam',
+  { id: 'camera', category: 'view', zh: '切换视角', ja: '視点切替', targetId: 'cam',
     keys: ['KeyC'], press: () => Ne(), keepVisible: true },
-  { id: 'reset-view', category: 'view', zh: '重置视角', press: Ea },
-  { id: 'fullscreen', category: 'view', zh: '切换全屏', press: () => callAction('fsBtn'),
+  { id: 'reset-view', category: 'view', zh: '重置视角', ja: '視点リセット', press: Ea },
+  { id: 'fullscreen', category: 'view', zh: '切换全屏', ja: '全画面切替', press: () => callAction('fsBtn'),
     closeOnPress: true },
-  { id: 'hud', category: 'view', zh: '切换界面显示', targetId: 'hudBtn',
+  { id: 'hud', category: 'view', zh: '切换界面显示', ja: '表示切替', targetId: 'hudBtn',
     keys: ['KeyH'], press: mn, keepVisible: true, closeOnPress: true },
-  { id: 'photo', category: 'view', zh: '拍照', targetId: 'cPhoto',
+  { id: 'photo', category: 'view', zh: '拍照', ja: '撮影', targetId: 'cPhoto',
     press: _photoBtnClick, closeOnPress: true },
-  { id: 'bgm', category: 'room', zh: 'BGM', press: () => callAction('bgmBtn'), closeOnPress: true },
-  { id: 'video', category: 'room', zh: '背景视频', press: () => callAction('vidBtn'), closeOnPress: true },
-  { id: 'room-panel', category: 'room', zh: '联机', press: () => callAction('roomBtn'),
+  { id: 'bgm', category: 'room', zh: 'BGM', ja: 'BGM', press: () => callAction('bgmBtn'), closeOnPress: true },
+  { id: 'video', category: 'room', zh: '背景视频', ja: '背景動画', press: () => callAction('vidBtn'), closeOnPress: true },
+  { id: 'room-panel', category: 'room', zh: '联机', ja: 'ルーム', press: () => callAction('roomBtn'),
     closeOnPress: true },
-  { id: 'chat', category: 'room', zh: '聊天', press: () => callAction('chatBtn'), closeOnPress: true },
-  { id: 'circle', category: 'room', zh: '开圈／入圈／加人',
+  { id: 'chat', category: 'room', zh: '聊天', ja: 'チャット', press: () => callAction('chatBtn'), closeOnPress: true },
+  { id: 'circle', category: 'room', zh: '开圈／入圈／加人', ja: 'サークルを開く・参加・追加',
     targetId: 'wotageiCircle', press: () => callAction('wotageiCircle') },
-  { id: 'leave-circle', category: 'room', zh: '退圈',
+  { id: 'leave-circle', category: 'room', zh: '退圈', ja: 'サークルから退出',
     press: () => window.mygoWotagei?.activateCircleButton?.(true) },
-  { id: 'dissolve-circle', category: 'room', zh: '散圈', targetId: 'wotageiDissolve',
+  { id: 'dissolve-circle', category: 'room', zh: '散圈', ja: 'サークルを解散', targetId: 'wotageiDissolve',
     press: () => callAction('wotageiDissolve') },
-  { id: 'deathwall', category: 'room', zh: '死墙', targetId: 'wotageiWall',
+  { id: 'deathwall', category: 'room', zh: '死墙', ja: 'デスウォール', targetId: 'wotageiWall',
     press: () => callAction('wotageiWall') },
 ];
 const sceneActionById = new Map(sceneActions.map(action => [action.id, action]));
@@ -1122,9 +1125,9 @@ try {
 } catch {}
 
 function techniqueActions() {
-  return (window.mygoWotagei?.catalog?.() ?? []).map(({ id, label, zh, category, hold }) => ({
+  return (window.mygoWotagei?.catalog?.() ?? []).map(({ id, label, zh, ja, category, hold }) => ({
     id: 'technique:' + id, category: category === 'call' ? 'call' : 'performance',
-    zh: zh ?? label,
+    zh: zh ?? label, ja: ja ?? label,
     press: hold ? () => window.mygoWotagei.pressTechnique(id) : () => window.mygoWotagei.triggerTechnique(id),
     release: hold ? () => window.mygoWotagei.releaseTechnique(id) : undefined,
   }));
@@ -1239,7 +1242,7 @@ window.mygoActionControls = {
   },
   items() {
     return [...sceneActions, ...techniqueActions()].map(action => ({
-      id: action.id, category: action.category, zh: action.zh, hold: !!action.release,
+      id: action.id, category: action.category, zh: action.zh, ja: action.ja, hold: !!action.release,
       targetId: action.targetId, keepVisible: action.keepVisible, closeOnPress: action.closeOnPress,
     }));
   },
@@ -1307,7 +1310,27 @@ refreshActionKeyBadges();
 const freeCamera=createFreeCamera(THREE, r('view'), isActionTyping, () =>
   Bt[He]===freeCamera.view && !window.mayo?.ownCamera && !_photo.st && !window.mygoWotagei?.circleCameraOn?.()
 );
-const Bt=[{k:"tpp",n:__T("TPP 背後"),t:"tpp"},{k:"fpp",n:__T("FPP 主観"),t:"fpp"},{k:"side",n:__T("横"),p:x(-2.7,1.55,-.75),l:x(0,1.35,.55),f:.35,sy:.5},{k:"stage",n:__T("ステージ側"),p:x(.3,2.35,-2.3),l:x(0,1.45,.6),f:.3},{k:"oshi",n:__T("推しメン"),t:"oshi"},{k:"wide",n:__T("引き"),p:x(0,3.4,9.2),l:x(0,2,-3),f:0},freeCamera.view];let He=0,ua=!1,_e=0,pn=8,ha=!1,re=!1;const ut=x(0,2.3,Ft+2.5),ce=x(0,1.8,-2.5),di=x(0,at+1.5,-3.2);function pa(){return G.aspect<1?70:52}function mi(){const t=G.aspect;return t>=1?2*Math.atan(Math.tan(Math.PI/3)/t)*180/Math.PI:120}const le=x(0,1,0),ze=x(0,0,-1),da=x(0,1,0);function gi(t,e){if(ha&&(re=!0),He=t,W.yaw=W.pitch=0,r("camName").textContent=__T(Bt[t].n),e)return;E("view",Bt[t].k);const a=new URL(location.href);t?a.searchParams.set("view",Bt[t].k):a.searchParams.delete("view");try{history.replaceState(null,"",a.pathname+a.search+a.hash)}catch{}}
+const Bt=[{k:"tpp",get n(){return __T("TPP 背後")},t:"tpp"},{k:"fpp",get n(){return __T("FPP 主観")},t:"fpp"},{k:"side",get n(){return __T("横")},p:x(-2.7,1.55,-.75),l:x(0,1.35,.55),f:.35,sy:.5},{k:"stage",get n(){return __T("ステージ側")},p:x(.3,2.35,-2.3),l:x(0,1.45,.6),f:.3},{k:"oshi",get n(){return __T("推しメン")},t:"oshi"},{k:"wide",get n(){return __T("引き")},p:x(0,3.4,9.2),l:x(0,2,-3),f:0},freeCamera.view];let He=0,ua=!1,_e=0,pn=8,ha=!1,re=!1;const ut=x(0,2.3,Ft+2.5),ce=x(0,1.8,-2.5),di=x(0,at+1.5,-3.2);function pa(){return G.aspect<1?70:52}function mi(){const t=G.aspect;return t>=1?2*Math.atan(Math.tan(Math.PI/3)/t)*180/Math.PI:120}const le=x(0,1,0),ze=x(0,0,-1),da=x(0,1,0);function gi(t,e){if(ha&&(re=!0),He=t,W.yaw=W.pitch=0,r("camName").textContent=__T(Bt[t].n),e)return;E("view",Bt[t].k);const a=new URL(location.href);t?a.searchParams.set("view",Bt[t].k):a.searchParams.delete("view");try{history.replaceState(null,"",a.pathname+a.search+a.hash)}catch{}}
+window.addEventListener("langchange",()=>{
+  if(!window.mayo?.enabled)r("camName").textContent=Bt[He].n;
+  retryStage.textContent=__T("ステージを再読み込み");
+  labelFist();
+  r("bJt").textContent=n.lock?__T("LOCK"):n.tate?__T("縦揺れ"):__T("JUMP");
+  r("bLt").textContent=n.tate?__T("ガッツ"):__T("左上げ振り");
+  r("bRt").textContent=n.tate?__T("ガッツ"):__T("右上げ振り");
+  r("bLe").textContent=n.tate?__T("→ 固定"):"";
+  r("bRe").textContent=n.tate?__T("← 固定"):"";
+  r("mHand").textContent=n.wave?__T("手振り"):__T("指差し");
+  r("mGrip").textContent=n.wBack?__T("柵離し"):__T("柵持ち");
+  _updPenUI();
+  _updPhotoHudLang();
+  _updUoUi();
+  _updFloorUi();
+  refreshActionKeyBadges();
+  updateMemberLabels();
+  pe();
+  Ct();
+});
 window.practiceViews={
   options:Bt,
   get key(){return Bt[He].k},
@@ -1375,7 +1398,33 @@ r("hudBtn").addEventListener("click",mn),r("setBtn").addEventListener("click",()
   rng&&rng.addEventListener("change",saveUo);
   clr&&clr.addEventListener("click",()=>{_clearFloorUos();tt(__T("床のUOを片付けました"))});
   _updUoUi();_updFloorUi();
-})();let _fppStab="med";(function(){const K="masai.fppStab.v1",el=r("fppStab");try{const v=localStorage.getItem(K);if(v==="high"||v==="med"||v==="off")_fppStab=v}catch{}if(el){el.value=_fppStab;el.addEventListener("change",()=>{const v=el.value;if(v==="high"||v==="med"||v==="off"){_fppStab=v;try{localStorage.setItem(K,v)}catch{}}})}})();r("bpm").addEventListener("input",t=>{const e=_(),a=(e-Vt)/Nt();bt=+t.target.value,Vt=e-a*Nt(),r("bpmV").textContent=bt,T&&!u.applying&&(za(),bn())}),r("power").addEventListener("input",t=>{n.power=t.target.value/100,r("powerV").textContent=t.target.value+"%"}),(function(){const t="masai.panel.tab",e=[...document.querySelectorAll("#panel .tab")],a=[...document.querySelectorAll("#panel .tabp")];function i(c){e.some(s=>s.dataset.tab===c)||(c=e[0].dataset.tab),e.forEach(s=>{const f=s.dataset.tab===c;s.classList.toggle("on",f),s.setAttribute("aria-selected",f)}),a.forEach(s=>s.classList.toggle("on",s.dataset.tab===c));try{localStorage.setItem(t,c)}catch{}}e.forEach(c=>c.addEventListener("click",()=>i(c.dataset.tab)));let o="";try{o=localStorage.getItem(t)||""}catch{}i(o)})(),(function(){const t="masai.prefs.v1",e=["autoCam","autoN","camCut","bamiDir","bamiN","bpm","power"],a=c=>c.type==="checkbox"?c.checked:c.value;let i=null;try{i=JSON.parse(localStorage.getItem(t))}catch{}i&&typeof i=="object"&&e.forEach(c=>{if(!(c in i))return;const s=r(c);if(s.type==="checkbox")s.checked=!!i[c];else{if(s.tagName==="SELECT"&&![...s.options].some(f=>f.value===String(i[c])))return;s.value=i[c]}s.dispatchEvent(new Event("input")),s.dispatchEvent(new Event("change"))});const o=()=>{if(T)return;const c={};e.forEach(s=>{c[s]=a(r(s))});try{localStorage.setItem(t,JSON.stringify(c))}catch{}};e.forEach(c=>r(c).addEventListener("change",o)),e.forEach(c=>r(c).addEventListener("change",()=>E(c,String(a(r(c))))))})();const Ma="masai.config.mygo.v2";let b=Sn(),Q=b.members.slice(),ka=0,va=0,Pe=null;const Ta=(t,e)=>JSON.stringify(t)===JSON.stringify(e);function tt(t,e,a){const i=r("toast");if(i.textContent=t,e){const o=document.createElement("button");o.type="button",o.textContent=e,o.addEventListener("click",()=>{i.classList.remove("show"),a()}),i.appendChild(o)}i.classList.add("show"),clearTimeout(va),va=setTimeout(()=>i.classList.remove("show"),e?7e3:2600)}function Sa(){T||(clearTimeout(ka),ka=setTimeout(()=>{try{localStorage.setItem(Ma,JSON.stringify(b))}catch{}},250))}function fe(){r("shareOut").hidden=!0}function Zt(){const t=b.members.length,e=Bn(t);for(gt.length=0,b.members.forEach(a=>gt.push(parseInt(a.color.slice(1),16)));U.length>t;){const a=U.pop();P.remove(a.g),a.col.dispose(),a.hMat.dispose(),a.gtObj.mat.dispose(),a.baObj.mat.dispose()}for(;U.length<t;){const a=Za();P.add(a.g),U.push(a)}U.forEach((a,i)=>{a.i=i,a.bx=e[i].x,a.bz=e[i].z,a.col.color.setHex(gt[i]),a.col.emissive.setHex(gt[i]),_cfgBandMember(a,b.members[i],i,t),a.fresh&&(a.fresh=!1,a.cx=a.bx,a.cz=a.bz)}),_t.forEach((a,i)=>{kt.setHex(gt[Math.floor(a.fav*t)]),Jt.setColorAt(i,kt)}),Jt.instanceColor.needsUpdate=!0,cn(b.oshi),T&&!u.applying&&bn()}const wi=[[""],[__T("前"),__T("後")],[__T("前"),__T("中"),__T("後")]],Ei=t=>{const e=parseInt(t.slice(1),16);return(e>>16)*.299+(e>>8&255)*.587+(e&255)*.114>150?"#16121f":"#fff"};function La(t,e){t.style.background=e.color,t.style.color=Ei(e.color)}function ue(){const t=b.members.length,e=Bn(t),a=wi[t<=4?0:t<=10?1:2],i=r("memList"),o=r("memMap");Lt=-1,r("memNV").textContent=t,r("memDec").disabled=t<=1,r("memInc").disabled=t>=Ln,r("grpName").value!==b.group&&(r("grpName").value=b.group),i.textContent="",o.textContent="",b.members.forEach((c,s)=>{const f=document.createElement("li");f.dataset.i=s;const h=document.createElement("span");h.className="no",h.textContent=s+1;const d=document.createElement("input");d.type="color",d.value=c.color,d.setAttribute("aria-label",s+1+__T("番の色"));const k=document.createElement("input");k.type="text",k.value=c.name,k.maxLength=20,k.placeholder=__T("なまえ"),k.autocomplete="off",k.enterKeyHint="done",k.setAttribute("aria-label",s+1+__T("番の名前"));const S=document.createElement("span");S.className="tag",S.textContent=__T(a[e[s].row]);const p=document.createElement("label"),g=document.createElement("input");g.type="radio",g.name="memOshi",g.checked=s===b.oshi,p.append(g,__T("推し")),f.append(h,d,k,S,p),i.appendChild(f);const y=document.createElement("button");y.type="button",y.dataset.i=s,y.textContent=s+1,y.setAttribute("aria-pressed","false"),y.setAttribute("aria-label",s+1+__T("番")+(c.name?"（"+c.name+"）":"")+__T("。続けて別の番号を選ぶと立ち位置を交換")),y.style.left=50+e[s].x/5.6*46+"%",y.style.top=64-(-e[s].z-2.7)/2.8*48+"%",La(y,c),y.classList.toggle("oshi",s===b.oshi),o.appendChild(y)})}function xi(){document.querySelectorAll("#memList input[type=radio]").forEach((t,e)=>{t.checked=e===b.oshi}),document.querySelectorAll("#memMap button").forEach((t,e)=>t.classList.toggle("oshi",e===b.oshi))}function he(t){b=t,Q=t.members.slice(),Zt(),ue(),fe()}function Ra(t){if(t=Math.max(1,Math.min(Ln,t)),t!==b.members.length){for(;Q.length<t;){const e=Q.map(a=>a.color);Q.push({color:Qt.find(a=>!e.includes(a))||Qt[Q.length%Qt.length],name:""})}b.members=Q.slice(0,t),b.oshi=Math.min(b.oshi,t-1),Zt(),ue(),fe(),E("member_count",t)}}r("grpName").addEventListener("input",t=>{b.group=t.target.value,fe(),Sa(),T&&bn(),E("group_name")}),r("memDec").addEventListener("click",()=>Ra(b.members.length-1)),r("memInc").addEventListener("click",()=>Ra(b.members.length+1)),r("memList").addEventListener("input",t=>{const e=t.target.closest("li");if(!e)return;const a=+e.dataset.i,i=b.members[a];if(fe(),t.target.type==="radio"){cn(a),E("oshi");return}t.target.type==="color"?(i.color=t.target.value,La(r("memMap").children[a],i),E("member_color")):(i.name=t.target.value,E("member_name")),Zt()});let Lt=-1,gn=!1;function Mi(){[...r("memMap").children].forEach((t,e)=>{t.classList.toggle("sel",e===Lt),t.setAttribute("aria-pressed",e===Lt)})}function Ca(t,e){t===e||t<0||e<0||([Q[t],Q[e]]=[Q[e],Q[t]],b.members=Q.slice(0,b.members.length),[U[t],U[e]]=[U[e],U[t]],b.oshi=b.oshi===t?e:b.oshi===e?t:b.oshi,Zt(),ue(),fe(),E("member_swap"))}r("memMap").addEventListener("click",t=>{const e=t.target.closest("button");if(!e||gn)return;const a=+e.dataset.i;Lt<0||Lt===a?(Lt=Lt===a?-1:a,Mi()):Ca(Lt,a)}),(function(){const t=r("memMap");let e=null;t.addEventListener("pointerdown",i=>{const o=i.target.closest("button");if(!(!o||e)){e={el:o,i:+o.dataset.i,id:i.pointerId,x0:i.clientX,y0:i.clientY,on:!1,to:-1};try{o.setPointerCapture(i.pointerId)}catch{}}}),t.addEventListener("pointermove",i=>{if(!e||i.pointerId!==e.id)return;const o=i.clientX-e.x0,c=i.clientY-e.y0;if(!e.on){if(o*o+c*c<64)return;e.on=!0,e.el.classList.add("drag")}e.el.style.transform="translate("+o+"px,"+c+"px)";let s=-1,f=676;[...t.children].forEach((h,d)=>{if(h.classList.remove("drop"),d===e.i)return;const k=h.getBoundingClientRect(),S=i.clientX-k.left-k.width/2,p=i.clientY-k.top-k.height/2,g=S*S+p*p;g<f&&(f=g,s=d)}),e.to=s,s>=0&&t.children[s].classList.add("drop")});const a=i=>{if(!e||i.pointerId!==e.id)return;const{el:o,i:c,on:s,to:f}=e;e=null,o.classList.remove("drag"),o.style.transform="",[...t.children].forEach(h=>h.classList.remove("drop")),s&&(gn=!0,setTimeout(()=>{gn=!1},60),f>=0&&i.type==="pointerup"&&Ca(c,f))};t.addEventListener("pointerup",a),t.addEventListener("pointercancel",a)})(),r("memReset").addEventListener("click",()=>{E("member_reset");const t=b;he(Sn()),tt(__T("メンバーを初期設定に戻しました"),__T("元に戻す"),()=>he(t))});const ki=t=>btoa(String.fromCharCode.apply(null,new TextEncoder().encode(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),vi=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),e=>e.charCodeAt(0)));async function Ti(){const t=JSON.stringify(Gt(b));if(Pe&&Pe.body===t)return Pe.url;let e;try{const a=await fetch("/api/share",{method:"POST",headers:{"content-type":"application/json"},body:t});if(!a.ok)throw 0;const i=await a.json();if(!i||!i.token)throw 0;e=location.origin+"/s/"+i.token}catch{e=location.origin+location.pathname+"#m="+ki(JSON.stringify(qi(Gt(b))))}return Pe={body:t,url:e},e}async function Si(t,e){try{return await navigator.clipboard.writeText(t),!0}catch{}try{const a=e||r("shareUrl");a.focus(),a.setSelectionRange(0,t.length);const i=document.execCommand("copy");return a.blur(),i}catch{return!1}}const yn=(t,e)=>Promise.race([Si(t,e),new Promise(a=>setTimeout(()=>a(!1),800))]);r("memShare").addEventListener("click",async()=>{const t=r("memShare");t.disabled=!0;const e=await Ti();t.disabled=!1,r("shareUrl").value=e,r("shareOut").hidden=!1,v("share_create",{method:/\/s\//.test(e)?"short_link":"embedded",members:b.members.length,named:b.members.filter(a=>a.name.trim()).length,has_group:b.group.trim()?1:0}),tt(await yn(e)?__T("共有URLをコピーしました"):__T("共有URLができました。「コピー」を押してね"))}),r("shareCopy").addEventListener("click",async()=>{tt(await yn(r("shareUrl").value)?__T("共有URLをコピーしました"):__T("コピーできませんでした。URLを長押ししてコピーしてね"))});{let t=null;try{t=Gt(JSON.parse(localStorage.getItem(Ma)))}catch{}t&&(b=t,Q=t.members.slice())}Zt(),ue();function Aa(){const t=new URL(location.href),e=t.pathname.match(/^\/s\/([^/]+)\/?$/),a=e?e[1]:t.searchParams.get("t"),i=(t.hash.match(/[#&]m=([\w-]+)/)||[])[1]||t.searchParams.get("m");if(!a&&!i)return;t.searchParams.delete("t"),t.searchParams.delete("m"),history.replaceState(null,"",location.pathname+t.search);const o=s=>{if(!s){tt(__T("共有されたメンバー設定を読み込めませんでした"));return}const f=b,h=!Ta(f,s)&&!Ta(f,Sn());he(s),v("share_open",{members:s.members.length,has_group:s.group?1:0}),tt((s.group?"「"+s.group+__T("」の"):__T("共有された"))+__T("メンバー設定を読み込みました"),h?__T("元に戻す"):"",()=>he(f))},c=e&&r("sharedCfg");if(c){let s=null;try{s=Gt(JSON.parse(c.textContent))}catch{}o(s)}else if(a){if(!/^[0-9a-z]{8,12}$/.test(a)){o(null);return}fetch("/api/load?t="+a).then(s=>s.ok?s.json():null).then(s=>o(Gt(s)),()=>o(null))}else{let s=null;try{s=Gt(JSON.parse(vi(i)))}catch{}o(s)}}Aa(),addEventListener("hashchange",Aa);
+})();let _fppStab="med";(function(){const K="masai.fppStab.v1",el=r("fppStab");try{const v=localStorage.getItem(K);if(v==="high"||v==="med"||v==="off")_fppStab=v}catch{}if(el){el.value=_fppStab;el.addEventListener("change",()=>{const v=el.value;if(v==="high"||v==="med"||v==="off"){_fppStab=v;try{localStorage.setItem(K,v)}catch{}}})}})();r("bpm").addEventListener("input",t=>{const e=_(),a=(e-Vt)/Nt();bt=+t.target.value,Vt=e-a*Nt(),r("bpmV").textContent=bt,T&&!u.applying&&(za(),bn())}),r("power").addEventListener("input",t=>{n.power=t.target.value/100,r("powerV").textContent=t.target.value+"%"}),(function(){const t="masai.panel.tab",e=[...document.querySelectorAll("#panel .tab")],a=[...document.querySelectorAll("#panel .tabp")];function i(c){e.some(s=>s.dataset.tab===c)||(c=e[0].dataset.tab),e.forEach(s=>{const f=s.dataset.tab===c;s.classList.toggle("on",f),s.setAttribute("aria-selected",f)}),a.forEach(s=>s.classList.toggle("on",s.dataset.tab===c));try{localStorage.setItem(t,c)}catch{}}e.forEach(c=>c.addEventListener("click",()=>i(c.dataset.tab)));let o="";try{o=localStorage.getItem(t)||""}catch{}i(o)})(),(function(){const t="masai.prefs.v1",e=["autoCam","autoN","camCut","bamiDir","bamiN","bpm","power"],a=c=>c.type==="checkbox"?c.checked:c.value;let i=null;try{i=JSON.parse(localStorage.getItem(t))}catch{}i&&typeof i=="object"&&e.forEach(c=>{if(!(c in i))return;const s=r(c);if(s.type==="checkbox")s.checked=!!i[c];else{if(s.tagName==="SELECT"&&![...s.options].some(f=>f.value===String(i[c])))return;s.value=i[c]}s.dispatchEvent(new Event("input")),s.dispatchEvent(new Event("change"))});const o=()=>{if(T)return;const c={};e.forEach(s=>{c[s]=a(r(s))});try{localStorage.setItem(t,JSON.stringify(c))}catch{}};e.forEach(c=>r(c).addEventListener("change",o)),e.forEach(c=>r(c).addEventListener("change",()=>E(c,String(a(r(c))))))})();const Ma="masai.config.mygo.v2";// Only built-in member labels follow the UI language. Keep custom names,
+ // the saved configuration and shared links independent of translation.
+const presetNames=new Set(["千早愛音","千早爱音","長崎そよ","长崎爽世","高松燈","高松灯","椎名立希","要楽奈","要乐奈"]);
+const editedNames=new WeakSet();
+function displayMember(member){
+  const name=member?.name||"";
+  return !editedNames.has(member)&&presetNames.has(name)?__T(name):name;
+}
+let b=Sn(),Q=b.members.slice(),ka=0,va=0,Pe=null;const Ta=(t,e)=>JSON.stringify(t)===JSON.stringify(e);function tt(t,e,a){const i=r("toast");if(i.textContent=t,e){const o=document.createElement("button");o.type="button",o.textContent=e,o.addEventListener("click",()=>{i.classList.remove("show"),a()}),i.appendChild(o)}i.classList.add("show"),clearTimeout(va),va=setTimeout(()=>i.classList.remove("show"),e?7e3:2600)}function Sa(){T||(clearTimeout(ka),ka=setTimeout(()=>{try{localStorage.setItem(Ma,JSON.stringify(b))}catch{}},250))}function fe(){r("shareOut").hidden=!0}function Zt(){const t=b.members.length,e=Bn(t);for(gt.length=0,b.members.forEach(a=>gt.push(parseInt(a.color.slice(1),16)));U.length>t;){const a=U.pop();P.remove(a.g),a.col.dispose(),a.hMat.dispose(),a.gtObj.mat.dispose(),a.baObj.mat.dispose()}for(;U.length<t;){const a=Za();P.add(a.g),U.push(a)}U.forEach((a,i)=>{a.i=i,a.bx=e[i].x,a.bz=e[i].z,a.col.color.setHex(gt[i]),a.col.emissive.setHex(gt[i]),_cfgBandMember(a,b.members[i],i,t),a.fresh&&(a.fresh=!1,a.cx=a.bx,a.cz=a.bz)}),_t.forEach((a,i)=>{kt.setHex(gt[Math.floor(a.fav*t)]),Jt.setColorAt(i,kt)}),Jt.instanceColor.needsUpdate=!0,cn(b.oshi),T&&!u.applying&&bn()}const wi=[[""],[__T("前"),__T("後")],[__T("前"),__T("中"),__T("後")]],Ei=t=>{const e=parseInt(t.slice(1),16);return(e>>16)*.299+(e>>8&255)*.587+(e&255)*.114>150?"#16121f":"#fff"};function La(t,e){t.style.background=e.color,t.style.color=Ei(e.color)}function updateMemberLabels(){
+  const count=b.members.length;
+  const rows=Bn(count), names=wi[count<=4?0:count<=10?1:2];
+  for(const row of r("memList").children){
+    const i=Number(row.dataset.i), member=b.members[i];
+    if(!member)continue;
+    const name=displayMember(member);
+    const input=row.querySelector('input[type=text]');
+    if(input.value!==name)input.value=name;
+    input.placeholder=__T("なまえ");
+    input.setAttribute("aria-label",(i+1)+__T("番の名前"));
+    row.querySelector('input[type=color]').setAttribute("aria-label",(i+1)+__T("番の色"));
+    row.querySelector(".tag").textContent=__T(names[rows[i].row]);
+    row.querySelector("label").lastChild.data=__T("推し");
+    r("memMap").children[i].setAttribute("aria-label",(i+1)+__T("番")+(name?"（"+name+"）":"")+__T("。続けて別の番号を選ぶと立ち位置を交換"));
+  }
+  r("oshiName").textContent=displayMember(b.members[n.oshiI])||__T("推し");
+}
+function ue(){const t=b.members.length,e=Bn(t),a=wi[t<=4?0:t<=10?1:2],i=r("memList"),o=r("memMap");Lt=-1,r("memNV").textContent=t,r("memDec").disabled=t<=1,r("memInc").disabled=t>=Ln,r("grpName").value!==b.group&&(r("grpName").value=b.group),i.textContent="",o.textContent="",b.members.forEach((c,s)=>{const f=document.createElement("li");f.dataset.i=s;const h=document.createElement("span");h.className="no",h.textContent=s+1;const d=document.createElement("input");d.type="color",d.value=c.color,d.setAttribute("aria-label",s+1+__T("番の色"));const k=document.createElement("input");k.type="text",k.value=displayMember(c),k.maxLength=20,k.placeholder=__T("なまえ"),k.autocomplete="off",k.enterKeyHint="done",k.setAttribute("aria-label",s+1+__T("番の名前"));const S=document.createElement("span");S.className="tag",S.textContent=__T(a[e[s].row]);const p=document.createElement("label"),g=document.createElement("input");g.type="radio",g.name="memOshi",g.checked=s===b.oshi,p.append(g,__T("推し")),f.append(h,d,k,S,p),i.appendChild(f);const y=document.createElement("button");y.type="button",y.dataset.i=s,y.textContent=s+1,y.setAttribute("aria-pressed","false"),y.setAttribute("aria-label",s+1+__T("番")+(c.name?"（"+displayMember(c)+"）":"")+__T("。続けて別の番号を選ぶと立ち位置を交換")),y.style.left=50+e[s].x/5.6*46+"%",y.style.top=64-(-e[s].z-2.7)/2.8*48+"%",La(y,c),y.classList.toggle("oshi",s===b.oshi),o.appendChild(y)})}function xi(){document.querySelectorAll("#memList input[type=radio]").forEach((t,e)=>{t.checked=e===b.oshi}),document.querySelectorAll("#memMap button").forEach((t,e)=>t.classList.toggle("oshi",e===b.oshi))}function he(t){b=t,Q=t.members.slice(),Zt(),ue(),fe()}function Ra(t){if(t=Math.max(1,Math.min(Ln,t)),t!==b.members.length){for(;Q.length<t;){const e=Q.map(a=>a.color);Q.push({color:Qt.find(a=>!e.includes(a))||Qt[Q.length%Qt.length],name:""})}b.members=Q.slice(0,t),b.oshi=Math.min(b.oshi,t-1),Zt(),ue(),fe(),E("member_count",t)}}r("grpName").addEventListener("input",t=>{b.group=t.target.value,fe(),Sa(),T&&bn(),E("group_name")}),r("memDec").addEventListener("click",()=>Ra(b.members.length-1)),r("memInc").addEventListener("click",()=>Ra(b.members.length+1)),r("memList").addEventListener("input",t=>{const e=t.target.closest("li");if(!e)return;const a=+e.dataset.i,i=b.members[a];if(fe(),t.target.type==="radio"){cn(a),E("oshi");return}t.target.type==="color"?(i.color=t.target.value,La(r("memMap").children[a],i),E("member_color")):(i.name=t.target.value,editedNames.add(i),E("member_name")),Zt()});let Lt=-1,gn=!1;function Mi(){[...r("memMap").children].forEach((t,e)=>{t.classList.toggle("sel",e===Lt),t.setAttribute("aria-pressed",e===Lt)})}function Ca(t,e){t===e||t<0||e<0||([Q[t],Q[e]]=[Q[e],Q[t]],b.members=Q.slice(0,b.members.length),[U[t],U[e]]=[U[e],U[t]],b.oshi=b.oshi===t?e:b.oshi===e?t:b.oshi,Zt(),ue(),fe(),E("member_swap"))}r("memMap").addEventListener("click",t=>{const e=t.target.closest("button");if(!e||gn)return;const a=+e.dataset.i;Lt<0||Lt===a?(Lt=Lt===a?-1:a,Mi()):Ca(Lt,a)}),(function(){const t=r("memMap");let e=null;t.addEventListener("pointerdown",i=>{const o=i.target.closest("button");if(!(!o||e)){e={el:o,i:+o.dataset.i,id:i.pointerId,x0:i.clientX,y0:i.clientY,on:!1,to:-1};try{o.setPointerCapture(i.pointerId)}catch{}}}),t.addEventListener("pointermove",i=>{if(!e||i.pointerId!==e.id)return;const o=i.clientX-e.x0,c=i.clientY-e.y0;if(!e.on){if(o*o+c*c<64)return;e.on=!0,e.el.classList.add("drag")}e.el.style.transform="translate("+o+"px,"+c+"px)";let s=-1,f=676;[...t.children].forEach((h,d)=>{if(h.classList.remove("drop"),d===e.i)return;const k=h.getBoundingClientRect(),S=i.clientX-k.left-k.width/2,p=i.clientY-k.top-k.height/2,g=S*S+p*p;g<f&&(f=g,s=d)}),e.to=s,s>=0&&t.children[s].classList.add("drop")});const a=i=>{if(!e||i.pointerId!==e.id)return;const{el:o,i:c,on:s,to:f}=e;e=null,o.classList.remove("drag"),o.style.transform="",[...t.children].forEach(h=>h.classList.remove("drop")),s&&(gn=!0,setTimeout(()=>{gn=!1},60),f>=0&&i.type==="pointerup"&&Ca(c,f))};t.addEventListener("pointerup",a),t.addEventListener("pointercancel",a)})(),r("memReset").addEventListener("click",()=>{E("member_reset");const t=b;he(Sn()),tt(__T("メンバーを初期設定に戻しました"),__T("元に戻す"),()=>he(t))});const ki=t=>btoa(String.fromCharCode.apply(null,new TextEncoder().encode(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),vi=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),e=>e.charCodeAt(0)));async function Ti(){const t=JSON.stringify(Gt(b));if(Pe&&Pe.body===t)return Pe.url;let e;try{const a=await fetch("/api/share",{method:"POST",headers:{"content-type":"application/json"},body:t});if(!a.ok)throw 0;const i=await a.json();if(!i||!i.token)throw 0;e=location.origin+"/s/"+i.token}catch{e=location.origin+location.pathname+"#m="+ki(JSON.stringify(qi(Gt(b))))}return Pe={body:t,url:e},e}async function Si(t,e){try{return await navigator.clipboard.writeText(t),!0}catch{}try{const a=e||r("shareUrl");a.focus(),a.setSelectionRange(0,t.length);const i=document.execCommand("copy");return a.blur(),i}catch{return!1}}const yn=(t,e)=>Promise.race([Si(t,e),new Promise(a=>setTimeout(()=>a(!1),800))]);r("memShare").addEventListener("click",async()=>{const t=r("memShare");t.disabled=!0;const e=await Ti();t.disabled=!1,r("shareUrl").value=e,r("shareOut").hidden=!1,v("share_create",{method:/\/s\//.test(e)?"short_link":"embedded",members:b.members.length,named:b.members.filter(a=>a.name.trim()).length,has_group:b.group.trim()?1:0}),tt(await yn(e)?__T("共有URLをコピーしました"):__T("共有URLができました。「コピー」を押してね"))}),r("shareCopy").addEventListener("click",async()=>{tt(await yn(r("shareUrl").value)?__T("共有URLをコピーしました"):__T("コピーできませんでした。URLを長押ししてコピーしてね"))});{let t=null;try{t=Gt(JSON.parse(localStorage.getItem(Ma)))}catch{}t&&(b=t,Q=t.members.slice())}Zt(),ue();function Aa(){const t=new URL(location.href),e=t.pathname.match(/^\/s\/([^/]+)\/?$/),a=e?e[1]:t.searchParams.get("t"),i=(t.hash.match(/[#&]m=([\w-]+)/)||[])[1]||t.searchParams.get("m");if(!a&&!i)return;t.searchParams.delete("t"),t.searchParams.delete("m"),history.replaceState(null,"",location.pathname+t.search);const o=s=>{if(!s){tt(__T("共有されたメンバー設定を読み込めませんでした"));return}const f=b,h=!Ta(f,s)&&!Ta(f,Sn());he(s),v("share_open",{members:s.members.length,has_group:s.group?1:0}),tt((s.group?"「"+s.group+__T("」の"):__T("共有された"))+__T("メンバー設定を読み込みました"),h?__T("元に戻す"):"",()=>he(f))},c=e&&r("sharedCfg");if(c){let s=null;try{s=Gt(JSON.parse(c.textContent))}catch{}o(s)}else if(a){if(!/^[0-9a-z]{8,12}$/.test(a)){o(null);return}fetch("/api/load?t="+a).then(s=>s.ok?s.json():null).then(s=>o(Gt(s)),()=>o(null))}else{let s=null;try{s=Gt(JSON.parse(vi(i)))}catch{}o(s)}}Aa(),addEventListener("hashchange",Aa);
 // setSize clears the drawing buffer. A ResizeObserver may run after drawing,
 // so apply its changes just before the next frame, including HUD/chat toggles.
 let viewportDirty=false;
@@ -1589,7 +1638,7 @@ function _syncPeersFromPres(){
   });
   const keep=new Set(list.map(x=>x.pid));
   u.peers.forEach((p,pid)=>{
-    if(!keep.has(pid)){clearTimeout(p.bubT);_rmCamFlashSpr(p.flashSpr);Yn(p.rig);p.tag.remove();u.peers.delete(pid);if(u.ready){tt(p.name+__T(" が退出しました"));roomChat.system(p.name+__T(" が退出しました"))}}
+    if(!keep.has(pid)){clearTimeout(p.bubT);_rmCamFlashSpr(p.flashSpr);Yn(p.rig);p.tag.remove();u.peers.delete(pid);if(u.ready){tt(p.name+__T(" が退出しました"));const name=p.name;roomChat.system(()=>name+__T(" が退出しました"))}}
   });
   list.forEach(item=>{
     if(item.pid===u.myPid)return;
@@ -1599,7 +1648,7 @@ function _syncPeersFromPres(){
       tag.className="nameTag";bubEl.className="chatBub";tag.append(nmEl,bubEl);r("names").appendChild(tag);
       p={pid:item.pid,rig:Gn({lite:!0}),S:Ci(),seatX:0,seatZ:Ft,fresh:!0,tag,nmEl,bubEl,bubT:0,ej:item.ej,flashSpr:_mkCamFlashSpr(),flashT:-9,hideAt:0};
       u.peers.set(item.pid,p);
-      if(u.ready){tt(item.name+__T(" が入りました"));roomChat.system(item.name+__T(" が入りました"))}
+      if(u.ready){tt(item.name+__T(" が入りました"));const name=item.name;roomChat.system(()=>name+__T(" が入りました"))}
     }
     p.name=item.name;
     p.rig.shirt.color.set(item.color);
@@ -1841,7 +1890,7 @@ function joinedRoom(response,lag){
   }
   pe();updRoomStat();
   window.__onRoomStateChange&&window.__onRoomStateChange(!0);
-  if(first){tt(__T("ルームに参加しました: #")+u.code);roomChat.system(__T("ルームに参加しました: #")+u.code);if(innerWidth>=720)roomChat.open(!0)}
+  if(first){tt(__T("ルームに参加しました: #")+u.code);const code=u.code;roomChat.system(()=>__T("ルームに参加しました: #")+code);if(innerWidth>=720)roomChat.open(!0)}
 }
 
 function _onWsMsg(m){
@@ -1936,11 +1985,11 @@ const roomConnection=window.createRoomConnection({
   },
   onRetry(){tt(__T("接続が切れました。再接続中…"))},
   onEnd(reason){
-    if(reason==="room_closed"){Ke("这个房间已关闭");directory.refresh();return}
+    if(reason==="room_closed"){Ke(__T("このルームは閉じられました"));directory.refresh();return}
     if(reason==="room_kicked"||reason==="kicked"){Ke(window.RoomVoice?.kickMessage?.());return}
     if(reason==="admin_session_ended"){
       directory.endSession();
-      Ke("管理员会话已结束");
+      Ke(__T("管理者セッションが終了しました"));
       return;
     }
     if(reason==="room_full")Ke(__T("ルームが満員です"));
@@ -2247,7 +2296,7 @@ window.addEventListener("beforeunload",()=>{if(T&&u.ws){try{u.ws.close()}catch{}
   code=code.toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,12);
   if(code.length>=4){u.want=code;r("roomPanel").classList.add("open");r("roomBtn").setAttribute("aria-expanded","true")}
 }
-pe();const Da="masai.pad.v1";function Rt(t,e,a){const i=t<0;if(e===2&&a&&n.tate){Xt(t,!n[i?"gLk":"gRk"]);return}e===1?(A[i?"l":"r"]=a,a&&(A[i?"lastL":"lastR"]=1)):(A[i?"ul":"ur"]=a,a&&(A[i?"lastL":"lastR"]=2)),Dt(t)}const Ue=[["jump",__T("JUMP（長押しで高く）"),qe,se],["init",__T("初動（溜めて離す）"),sa,en],["handL",__T("左手 上げ振り"),()=>Rt(-1,1,!0),()=>Rt(-1,1,!1)],["handR",__T("右手 上げ振り"),()=>Rt(1,1,!0),()=>Rt(1,1,!1)],["pointR",__T("右手 指差し（単独）"),()=>ptR(!0),()=>ptR(!1)],["upL",__T("左手 前後振り"),()=>n.tate?Xt(-1,!n.gLk):trigSw(-1)],["upR",__T("右手 前後振り"),()=>n.tate?Xt(1,!n.gRk):trigSw(1)],["lock",__T("ロック"),()=>Ot(!n.lock)],["tate",__T("縦揺れ"),()=>{n.tate?st(!1):n.ground&&st(!0)}],["hb",__T("ヘドバン"),()=>setHb(!0),()=>setHb(!1)],["kata",__T("肩組み"),kataFn],["lift",__T("リフト"),un],["clap",__T("クラップ"),sn],["uo",__T("UOグルグル"),uoFn],["uoAct",__T("UO操作（消灯/折り直し）"),uoActFn],["fan",__T("ワイパー"),fanFn],["press",__T("押し下げ"),pressFn],["penL",__T("左手 持ち物切替"),rnL],["penR",__T("右手 持ち物切替"),rnR],["wave",__T("指差し⇄手振り"),an],["oshi",__T("推し切替"),ln],["back",__T("柵持ち⇄柵離し"),fn],["cam",__T("視点切替"),()=>Ne()],["look",__T("視点リセット"),Ea],["hud",__T("表示（ボタンを隠す）"),mn]],En={jump:"b0",init:"b2",handL:"b6",handR:"b7",pointR:null,upL:"b4",upR:"b5",lock:"b13",tate:"b15",hb:null,kata:null,lift:"b14",cam:"b11",clap:"a1+",uo:null,fan:null,penL:null,penR:"a0-",wave:"a0+",oshi:"b8",hud:"b9",back:null,look:null},xn=[__T("十字↑"),__T("十字↓"),__T("十字←"),__T("十字→")],Oi={xb:["A","B","X","Y","LB","RB","LT","RT","Select","Start",__T("Lスティック押し"),__T("Rスティック押し"),...xn,__T("Xboxボタン")],ps:["×","○","□","△","L1","R1","L2","R2","Create","Options","L3","R3",...xn,__T("PSボタン")],ns:["B","A","Y","X","L","R","ZL","ZR","−","＋",__T("Lスティック押し"),__T("Rスティック押し"),...xn,"HOME"]},Pi=t=>/054c|sony|dualsense|dualshock|playstation/i.test(t)?"ps":/057e|nintendo|joy-con|switch|pro controller/i.test(t)?"ns":"xb";let B=Object.assign({},En),Kt=!0,de=0,Ge="xb",Mn="",F=null,Ye=[];const me={};{let t=null;try{t=JSON.parse(localStorage.getItem(Da))}catch{}t&&typeof t=="object"&&(t.map&&typeof t.map=="object"&&Object.keys(En).forEach(e=>{const a=t.map[e];(a===null||typeof a=="string"&&/^(b\d{1,2}|a\d[+-])$/.test(a))&&(B[e]=a)}),t.vib===!1&&(Kt=!1))}function ge(){try{localStorage.setItem(Da,JSON.stringify({map:B,vib:Kt}))}catch{}}function kn(){const t=[];if(navigator.getGamepads)for(const e of navigator.getGamepads())e&&e.connected&&t.push(e);return t}const Ba=t=>!!t&&(t.pressed||t.value>.5);function Ka(t,e){const a=e[0]==="b",i=parseInt(e.slice(1),10),o=e.endsWith("+");for(const c of t)if(a){if(Ba(c.buttons[i]))return!0}else{const s=c.axes[i];if(s!=null&&(o?s>.6:s<-.6))return!0}return!1}function Ua(t){const e=[];for(const a of t)a.buttons.forEach((i,o)=>{Ba(i)&&e.push("b"+o)}),a.axes.forEach((i,o)=>{o===2||o===3||(i>.6?e.push("a"+o+"+"):i<-.6&&e.push("a"+o+"-"))});return e}function Di(t){if(!t)return __T("未割り当て");if(t[0]==="b"){const i=parseInt(t.slice(1),10);return (Oi[Ge][i]?__T(Oi[Ge][i]):__T("ボタン")+i)}const e=parseInt(t.slice(1),10),a=t.endsWith("+");return e===0?__T("左スティック")+(a?"→":"←"):e===1?__T("左スティック")+(a?"↓":"↑"):__T("軸")+e+(a?"＋":"−")}function Ct(){const t=r("padList");t.textContent="",Ue.forEach(([e,a])=>{const i=document.createElement("li"),o=document.createElement("span");o.className="nm",o.textContent=__T(a);const c=document.createElement("button");c.type="button",c.dataset.id=e,c.className="bind"+(F===e?" cap":"")+(B[e]?"":" none"),c.textContent=F===e?__T("ボタンを押して…"):Di(B[e]);const s=document.createElement("button");s.type="button",s.dataset.clr=e,s.className="clr",s.textContent="×",s.disabled=!B[e],s.setAttribute("aria-label",a+__T("の割り当てを外す")),i.append(o,c,s),t.appendChild(i)}),r("padState").textContent=de?__T("接続中：")+Mn:__T("コントローラーをつないで、ボタンを何か押すと認識されます。"),r("padVib").checked=Kt}function Ga(){Ue.forEach(([t,,,e])=>{me[t]&&(me[t]=!1,e&&e())})}r("padList").addEventListener("click",t=>{const e=t.target.closest("button");e&&(e.dataset.clr?(B[e.dataset.clr]=null,F=null,ge()):(F=F===e.dataset.id?null:e.dataset.id,Ye=Ua(kn()),Ga()),Ct())}),r("padVib").addEventListener("change",t=>{Kt=t.target.checked,E("pad_vibration",Kt?"on":"off"),ge(),Kt&&Fe(.6,.6,150)}),r("padReset").addEventListener("click",()=>{E("pad_reset");const t=B;B=Object.assign({},En),F=null,ge(),Ct(),tt(__T("コントローラーの割り当てを初期設定に戻しました"),__T("元に戻す"),()=>{B=t,ge(),Ct()})}),addEventListener("keydown",t=>{t.code==="Escape"&&F&&(F=null,Ct())});function Fe(t,e,a){if(!(!Kt||!de))for(const i of kn())try{const o=i.vibrationActuator;if(o&&o.playEffect){const c=o.playEffect("dual-rumble",{duration:a,strongMagnitude:t,weakMagnitude:e});c&&c.catch&&c.catch(()=>{})}else i.hapticActuators&&i.hapticActuators[0]&&i.hapticActuators[0].pulse&&i.hapticActuators[0].pulse(Math.max(t,e),a)}catch{}}const Ya=t=>Math.abs(t)<.15?0:(t-Math.sign(t)*.15)/.85,W={yaw:0,pitch:0},vn=x(0,0,0),Bi=document.querySelector('#panel .tabp[data-tab="pad"]');function Ki(t){if(_photo.st>=2)return;const e=kn(),a=e.length?e[0].id.replace(/\s*\(.*\)\s*$/,"")||__T("コントローラー"):"",i=e.length?Pi(e[0].id):Ge;if((e.length!==de||a!==Mn||i!==Ge)&&(e.length?de||M("gamepad_"+i):Ga(),de=e.length,Mn=a,Ge=i,Ct()),!e.length)return;if(F&&!(r("panel").classList.contains("open")&&Bi.classList.contains("on"))&&(F=null,Ct()),F){const s=Ua(e),f=s.find(h=>!Ye.includes(h));if(Ye=Ye.filter(h=>s.includes(h)),f){E("pad_remap");const h=Object.keys(B).find(d=>d!==F&&B[d]===f);h&&(B[h]=B[F]),B[F]=f,F=null,ge(),Ct(),Ue.forEach(([d])=>{me[d]=!!B[d]&&Ka(e,B[d])})}return}_photo.st===0&&Ue.forEach(([s,,f,h])=>{const d=B[s],k=!!d&&Ka(e,d);k!==!!me[s]&&(me[s]=k,k?f():h&&h())});let o=0,c=0;e.forEach(s=>{const f=s.axes[2]||0,h=s.axes[3]||0;Math.abs(f)>Math.abs(o)&&(o=f),Math.abs(h)>Math.abs(c)&&(c=h)}),W.yaw=Math.max(-1.2,Math.min(1.2,W.yaw-Ya(o)*1.6*t)),W.pitch=Math.max(-.6,Math.min(.6,W.pitch-Ya(c)*1.2*t))}Ct();const _myCols=["#77dd77","#ffdd88","#77bbdd","#7777aa","#ff8899"];
+pe();const Da="masai.pad.v1";function Rt(t,e,a){const i=t<0;if(e===2&&a&&n.tate){Xt(t,!n[i?"gLk":"gRk"]);return}e===1?(A[i?"l":"r"]=a,a&&(A[i?"lastL":"lastR"]=1)):(A[i?"ul":"ur"]=a,a&&(A[i?"lastL":"lastR"]=2)),Dt(t)}const Ue=[["jump","JUMP（長押しで高く）",qe,se],["init","初動（溜めて離す）",sa,en],["handL","左手 上げ振り",()=>Rt(-1,1,!0),()=>Rt(-1,1,!1)],["handR","右手 上げ振り",()=>Rt(1,1,!0),()=>Rt(1,1,!1)],["pointR","右手 指差し（単独）",()=>ptR(!0),()=>ptR(!1)],["upL","左手 前後振り",()=>n.tate?Xt(-1,!n.gLk):trigSw(-1)],["upR","右手 前後振り",()=>n.tate?Xt(1,!n.gRk):trigSw(1)],["lock","ロック",()=>Ot(!n.lock)],["tate","縦揺れ",()=>{n.tate?st(!1):n.ground&&st(!0)}],["hb","ヘドバン",()=>setHb(!0),()=>setHb(!1)],["kata","肩組み",kataFn],["lift","リフト",un],["clap","クラップ",sn],["uo","UOグルグル",uoFn],["uoAct","UO操作（消灯/折り直し）",uoActFn],["fan","ワイパー",fanFn],["press","押し下げ",pressFn],["penL","左手 持ち物切替",rnL],["penR","右手 持ち物切替",rnR],["wave","指差し⇄手振り",an],["oshi","推し切替",ln],["back","柵持ち⇄柵離し",fn],["cam","視点切替",()=>Ne()],["look","視点リセット",Ea],["hud","表示（ボタンを隠す）",mn]],En={jump:"b0",init:"b2",handL:"b6",handR:"b7",pointR:null,upL:"b4",upR:"b5",lock:"b13",tate:"b15",hb:null,kata:null,lift:"b14",cam:"b11",clap:"a1+",uo:null,fan:null,penL:null,penR:"a0-",wave:"a0+",oshi:"b8",hud:"b9",back:null,look:null},xn=["十字↑","十字↓","十字←","十字→"],Oi={xb:["A","B","X","Y","LB","RB","LT","RT","Select","Start","Lスティック押し","Rスティック押し",...xn,"Xboxボタン"],ps:["×","○","□","△","L1","R1","L2","R2","Create","Options","L3","R3",...xn,"PSボタン"],ns:["B","A","Y","X","L","R","ZL","ZR","−","＋","Lスティック押し","Rスティック押し",...xn,"HOME"]},Pi=t=>/054c|sony|dualsense|dualshock|playstation/i.test(t)?"ps":/057e|nintendo|joy-con|switch|pro controller/i.test(t)?"ns":"xb";let B=Object.assign({},En),Kt=!0,de=0,Ge="xb",Mn="",F=null,Ye=[];const me={};{let t=null;try{t=JSON.parse(localStorage.getItem(Da))}catch{}t&&typeof t=="object"&&(t.map&&typeof t.map=="object"&&Object.keys(En).forEach(e=>{const a=t.map[e];(a===null||typeof a=="string"&&/^(b\d{1,2}|a\d[+-])$/.test(a))&&(B[e]=a)}),t.vib===!1&&(Kt=!1))}function ge(){try{localStorage.setItem(Da,JSON.stringify({map:B,vib:Kt}))}catch{}}function kn(){const t=[];if(navigator.getGamepads)for(const e of navigator.getGamepads())e&&e.connected&&t.push(e);return t}const Ba=t=>!!t&&(t.pressed||t.value>.5);function Ka(t,e){const a=e[0]==="b",i=parseInt(e.slice(1),10),o=e.endsWith("+");for(const c of t)if(a){if(Ba(c.buttons[i]))return!0}else{const s=c.axes[i];if(s!=null&&(o?s>.6:s<-.6))return!0}return!1}function Ua(t){const e=[];for(const a of t)a.buttons.forEach((i,o)=>{Ba(i)&&e.push("b"+o)}),a.axes.forEach((i,o)=>{o===2||o===3||(i>.6?e.push("a"+o+"+"):i<-.6&&e.push("a"+o+"-"))});return e}function Di(t){if(!t)return __T("未割り当て");if(t[0]==="b"){const i=parseInt(t.slice(1),10);return (Oi[Ge][i]?__T(Oi[Ge][i]):__T("ボタン")+i)}const e=parseInt(t.slice(1),10),a=t.endsWith("+");return e===0?__T("左スティック")+(a?"→":"←"):e===1?__T("左スティック")+(a?"↓":"↑"):__T("軸")+e+(a?"＋":"−")}function Ct(){const t=r("padList");t.textContent="",Ue.forEach(([e,a])=>{const i=document.createElement("li"),o=document.createElement("span");o.className="nm",o.textContent=__T(a);const c=document.createElement("button");c.type="button",c.dataset.id=e,c.className="bind"+(F===e?" cap":"")+(B[e]?"":" none"),c.textContent=F===e?__T("ボタンを押して…"):Di(B[e]);const s=document.createElement("button");s.type="button",s.dataset.clr=e,s.className="clr",s.textContent="×",s.disabled=!B[e],s.setAttribute("aria-label",window.__I18N.lang==="ja"?__T(a)+"の割り当てを外す":"取消绑定："+__T(a)),i.append(o,c,s),t.appendChild(i)}),r("padState").textContent=de?__T("接続中：")+Mn:__T("コントローラーをつないで、ボタンを何か押すと認識されます。"),r("padVib").checked=Kt}function Ga(){Ue.forEach(([t,,,e])=>{me[t]&&(me[t]=!1,e&&e())})}r("padList").addEventListener("click",t=>{const e=t.target.closest("button");e&&(e.dataset.clr?(B[e.dataset.clr]=null,F=null,ge()):(F=F===e.dataset.id?null:e.dataset.id,Ye=Ua(kn()),Ga()),Ct())}),r("padVib").addEventListener("change",t=>{Kt=t.target.checked,E("pad_vibration",Kt?"on":"off"),ge(),Kt&&Fe(.6,.6,150)}),r("padReset").addEventListener("click",()=>{E("pad_reset");const t=B;B=Object.assign({},En),F=null,ge(),Ct(),tt(__T("コントローラーの割り当てを初期設定に戻しました"),__T("元に戻す"),()=>{B=t,ge(),Ct()})}),addEventListener("keydown",t=>{t.code==="Escape"&&F&&(F=null,Ct())});function Fe(t,e,a){if(!(!Kt||!de))for(const i of kn())try{const o=i.vibrationActuator;if(o&&o.playEffect){const c=o.playEffect("dual-rumble",{duration:a,strongMagnitude:t,weakMagnitude:e});c&&c.catch&&c.catch(()=>{})}else i.hapticActuators&&i.hapticActuators[0]&&i.hapticActuators[0].pulse&&i.hapticActuators[0].pulse(Math.max(t,e),a)}catch{}}const Ya=t=>Math.abs(t)<.15?0:(t-Math.sign(t)*.15)/.85,W={yaw:0,pitch:0},vn=x(0,0,0),Bi=document.querySelector('#panel .tabp[data-tab="pad"]');function Ki(t){if(_photo.st>=2)return;const e=kn(),a=e.length?e[0].id.replace(/\s*\(.*\)\s*$/,"")||__T("コントローラー"):"",i=e.length?Pi(e[0].id):Ge;if((e.length!==de||a!==Mn||i!==Ge)&&(e.length?de||M("gamepad_"+i):Ga(),de=e.length,Mn=a,Ge=i,Ct()),!e.length)return;if(F&&!(r("panel").classList.contains("open")&&Bi.classList.contains("on"))&&(F=null,Ct()),F){const s=Ua(e),f=s.find(h=>!Ye.includes(h));if(Ye=Ye.filter(h=>s.includes(h)),f){E("pad_remap");const h=Object.keys(B).find(d=>d!==F&&B[d]===f);h&&(B[h]=B[F]),B[F]=f,F=null,ge(),Ct(),Ue.forEach(([d])=>{me[d]=!!B[d]&&Ka(e,B[d])})}return}_photo.st===0&&Ue.forEach(([s,,f,h])=>{const d=B[s],k=!!d&&Ka(e,d);k!==!!me[s]&&(me[s]=k,k?f():h&&h())});let o=0,c=0;e.forEach(s=>{const f=s.axes[2]||0,h=s.axes[3]||0;Math.abs(f)>Math.abs(o)&&(o=f),Math.abs(h)>Math.abs(c)&&(c=h)}),W.yaw=Math.max(-1.2,Math.min(1.2,W.yaw-Ya(o)*1.6*t)),W.pitch=Math.max(-.6,Math.min(.6,W.pitch-Ya(c)*1.2*t))}Ct();const _myCols=["#77dd77","#ffdd88","#77bbdd","#7777aa","#ff8899"];
 let _ledT=-1,_rainLast=0;
 function Ui(t,e,a){
   const _now=performance.now(),dtR=Math.min(.05,(_now-_rainLast)/1e3);_rainLast=_now;
@@ -2384,6 +2433,9 @@ function _stepCamFlashSpr(spr,dt,px,py,pz){
 function _escHtml(str){
   return String(str??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
+function _photoLangJa(){
+  return document.documentElement.lang==="ja";
+}
 function _playPhotoSfx(kind){
   try{
     const Ctx=window.AudioContext||window.webkitAudioContext;
@@ -2454,22 +2506,23 @@ function _ensurePhoneAndStaff(){
   }
 }
 function _updPhotoHudLang(){
+  const ja=_photoLangJa();
   const cBtn=r("phCancelBtn"),hint=r("phKeyHint"),pat=r("phPatrolLbl"),warn=r("staffWarn"),ret=r("ejectReturnBtn");
-  if(cBtn)cBtn.textContent="收起 (Esc)";
-  if(hint)hint.textContent="按 0 / - 拍照";
+  if(cBtn)cBtn.textContent=ja?"しまう (Esc)":"收起 (Esc)";
+  if(hint)hint.textContent=ja?"0 / - で撮影":"按 0 / - 拍照";
   if(pat&&_photo.st===1){
-    pat.textContent=_photo.lastWarn?"⚠️ 工作人员已注意到这边！":"👀 工作人员巡逻中…";
+    pat.textContent=_photo.lastWarn?(ja?"⚠️ スタッフがこちらに気づいた！":"⚠️ 工作人员已注意到这边！"):(ja?"👀 スタッフ巡回中…":"👀 工作人员巡逻中…");
   }
   if(warn){
     warn.textContent=_photo.reasonKind==="peacock"
-      ?"🚨 工作人员：「这位观众！演出期间严禁使用强光改造应援棒（孔雀）！请立即配合离场！」"
-      :"🚨 工作人员：「这位观众！演出期间严禁拍照！请立即配合离场！」";
+      ?(ja?"🚨 係員：「お客様！高輝度改造ペンライト（クジャク）の使用は禁止です！ただちにご退場願います！」":"🚨 工作人员：「这位观众！演出期间严禁使用强光改造应援棒（孔雀）！请立即配合离场！」")
+      :(ja?"🚨 係員：「お客様！公演中の撮影は禁止です！ただちにご退場願います！」":"🚨 工作人员：「这位观众！演出期间严禁拍照！请立即配合离场！」");
   }
   if(ret){
-    ret.textContent=T?"点此返回房间":"点此返回会场";
+    ret.textContent=ja?(T?"ここをクリックしてルームに戻る":"ここをクリックして会場に戻る"):(T?"点此返回房间":"点此返回会场");
   }
   const sav=r("ejectSaveBtn");
-  if(sav)sav.textContent="💾 保存通知书图片";
+  if(sav)sav.textContent=ja?"💾 通知書を画像保存":"💾 保存通知书图片";
   if(_photo.st===3)_renderEjectDoc();
 }
 function _stopActiveMovesForPhoto(){
@@ -2582,56 +2635,91 @@ function _peacockEject(){
   _sendAct("ph",{v:1});
 }
 function _getEjectDocData(){
+  const ja=_photoLangJa();
   const d=_photo.caughtDate||new Date();
   const Y=d.getFullYear(),M=d.getMonth()+1,D=d.getDate();
   const hh=String(d.getHours()).padStart(2,"0"),mm=String(d.getMinutes()).padStart(2,"0");
-  const rawName=(et.name||"").trim()||"迷子观众";
+  const rawName=(et.name||"").trim()||(ja?"ご来場のお客様":"迷子观众");
   const venue="LIVE HOUSE RiNG"+(T&&u.code?("（Room #"+u.code+"）"):"");
   const evName=_photo.eventTitle||"MyGO!!!!! Special LIVE";
   const reason=_photo.reasonKind==="peacock"
-    ?"演出进行中持续使用高亮度改造应援器材（孔雀）造成严重光害并干扰周围观众及演出秩序"
-    :(_photo.timeoutCaught?"演出进行中未经许可举起摄影设备企图拍摄并触发闪光灯":"演出进行中未经许可使用摄影设备拍照及开启闪光灯");
-  return{d,Y,M,D,hh,mm,rawName,venue,evName,reason};
+    ?(ja?"公演中における高輝度改造ペンライト（クジャク）の連続使用および周囲への著しい光害行為":"演出进行中持续使用高亮度改造应援器材（孔雀）造成严重光害并干扰周围观众及演出秩序")
+    :(ja
+      ?(_photo.timeoutCaught?"公演中の無許可撮影企図およびフラッシュ誤発光":"公演中における無許可撮影およびフラッシュの使用")
+      :(_photo.timeoutCaught?"演出进行中未经许可举起摄影设备企图拍摄并触发闪光灯":"演出进行中未经许可使用摄影设备拍照及开启闪光灯"));
+  return{ja,d,Y,M,D,hh,mm,rawName,venue,evName,reason};
 }
 function _renderEjectDoc(){
   const paper=r("ejectPaper"),ret=r("ejectReturnBtn"),sav=r("ejectSaveBtn");
   if(!paper)return;
   const info=_getEjectDocData();
-  const {Y,M,D,hh,mm,reason}=info;
+  const {ja,Y,M,D,hh,mm,reason}=info;
   const dispName=_escHtml(info.rawName);
   const venue=_escHtml(info.venue);
   const evName=_escHtml(info.evName);
-  if(ret)ret.textContent=T?"点此返回房间":"点此返回会场";
-  if(sav)sav.textContent="💾 保存通知书图片";
-  paper.innerHTML=
-    '<div class="ejTop">'+
-      '<div class="ejTo"><span class="ejFill">'+dispName+'</span> 先生/女士</div>'+
-      '<div class="ejRight"><div>'+Y+'年 '+M+'月 '+D+'日</div><div>LIVE HOUSE RiNG 运营事务局</div></div>'+
-    '</div>'+
-    '<h2 class="ejTitle" id="ejectDocTitle">通知书</h2>'+
-    '<p class="ejLead">您在本会场主办或运营的活动中实施了下列行为：</p>'+
-    '<div class="ejSec">【行为内容】</div>'+
-    '<div class="ejField">时间：<span class="ejLine">'+Y+'年 '+M+'月 '+D+'日 '+hh+'时 '+mm+'分左右</span></div>'+
-    '<div class="ejField">地点：<span class="ejLine">'+venue+'</span></div>'+
-    '<div class="ejField">活动名称：<span class="ejLine">'+evName+'</span></div>'+
-    '<div class="ejField">内容：</div>'+
-    '<ul class="ejChecks">'+
-      '<li><span class="ejBox"></span>对活动工作人员、观众或其他人员实施暴力或伤害行为<div class="ejSub">（受害者：＿＿＿＿＿＿＿＿　行为内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</div></li>'+
-      '<li><span class="ejBox"></span>妨碍本会场业务之行为<div class="ejSub">（行为内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</div></li>'+
-      '<li><span class="ejBox">✓</span>违反本会场规定的禁止事项的行为<div class="ejSub">（ <span class="ejBlank">'+reason+'</span> ）</div></li>'+
-      '<li><span class="ejBox"></span>其他行为：（＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</li>'+
-    '</ul>'+
-    '<p class="ejBody">据此，本事务局特此通知，今后禁止您进入及参加由 LIVE HOUSE RiNG 及相关演出运营方所主办或运营的一切活动（包括但不限于现场公演、签名会、朗读会、舞台演出等各种形式及名称的活动）。</p>'+
-    '<div class="ejEnd">此致</div>'+
-    '<hr class="ejHr">'+
-    '<h3 class="ejConfirmTitle">确认书</h3>'+
-    '<div class="ejField">致：LIVE HOUSE RiNG 运营事务局</div>'+
-    '<p class="ejLead" style="margin-top:10px">本人已确认并理解上述通知书的内容。</p>'+
-    '<div class="ejSign">'+
-      '<div>'+Y+'年 '+M+'月 '+D+'日</div>'+
-      '<div>席位：<span class="ejLine">LIVE HOUSE RiNG 最前管理区域</span></div>'+
-      '<div>姓名：<span class="ejLine">'+dispName+'</span></div>'+
-    '</div>';
+  if(ret)ret.textContent=ja?(T?"ここをクリックしてルームに戻る":"ここをクリックして会場に戻る"):(T?"点此返回房间":"点此返回会场");
+  if(sav)sav.textContent=ja?"💾 通知書を画像保存":"💾 保存通知书图片";
+  if(ja){
+    paper.innerHTML=
+      '<div class="ejTop">'+
+        '<div class="ejTo"><span class="ejFill">'+dispName+'</span> 様</div>'+
+        '<div class="ejRight"><div>'+Y+'年 '+M+'月 '+D+'日</div><div>LIVE HOUSE RiNG 運営事務局</div></div>'+
+      '</div>'+
+      '<h2 class="ejTitle" id="ejectDocTitle">通知書</h2>'+
+      '<p class="ejLead">貴殿は、当会場が主催または運営するイベントにおいて、下記の行為を行いました。</p>'+
+      '<div class="ejSec">【行為内容】</div>'+
+      '<div class="ejField">日時：<span class="ejLine">'+Y+'年 '+M+'月 '+D+'日 '+hh+'時 '+mm+'分 頃</span></div>'+
+      '<div class="ejField">場所：<span class="ejLine">'+venue+'</span></div>'+
+      '<div class="ejField">公演名：<span class="ejLine">'+evName+'</span></div>'+
+      '<div class="ejField">内容：</div>'+
+      '<ul class="ejChecks">'+
+        '<li><span class="ejBox"></span>イベント係員、観客その他の関係者に対する暴力または傷害行為<div class="ejSub">（被害者：＿＿＿＿＿＿＿＿　行為内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</div></li>'+
+        '<li><span class="ejBox"></span>当会場の業務を妨害する行為<div class="ejSub">（行為内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</div></li>'+
+        '<li><span class="ejBox">✓</span>当会場が定める禁止事項に違反する行為<div class="ejSub">（ <span class="ejBlank">'+reason+'</span> ）</div></li>'+
+        '<li><span class="ejBox"></span>その他の行為：（＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</li>'+
+      '</ul>'+
+      '<p class="ejBody">上記により、当事務局は貴殿に対し、今後 LIVE HOUSE RiNG ならびに関連運営主体が主催または運営する一切のイベント（ライブ公演、お渡し会、朗読会、舞台公演など形態・名称を問わない全ての催事）への入場および参加を禁止することを通知いたします。</p>'+
+      '<div class="ejEnd ja">以上</div>'+
+      '<hr class="ejHr">'+
+      '<h3 class="ejConfirmTitle">確認書</h3>'+
+      '<div class="ejField">LIVE HOUSE RiNG 運営事務局 御中</div>'+
+      '<p class="ejLead" style="margin-top:10px">私は、上記通知書の内容を確認し、理解いたしました。</p>'+
+      '<div class="ejSign">'+
+        '<div>'+Y+'年 '+M+'月 '+D+'日</div>'+
+        '<div>席番：<span class="ejLine">LIVE HOUSE RiNG 最前エリア</span></div>'+
+        '<div>氏名：<span class="ejLine">'+dispName+'</span></div>'+
+      '</div>';
+  }else{
+    paper.innerHTML=
+      '<div class="ejTop">'+
+        '<div class="ejTo"><span class="ejFill">'+dispName+'</span> 先生/女士</div>'+
+        '<div class="ejRight"><div>'+Y+'年 '+M+'月 '+D+'日</div><div>LIVE HOUSE RiNG 运营事务局</div></div>'+
+      '</div>'+
+      '<h2 class="ejTitle" id="ejectDocTitle">通知书</h2>'+
+      '<p class="ejLead">您在本会场主办或运营的活动中实施了下列行为：</p>'+
+      '<div class="ejSec">【行为内容】</div>'+
+      '<div class="ejField">时间：<span class="ejLine">'+Y+'年 '+M+'月 '+D+'日 '+hh+'时 '+mm+'分左右</span></div>'+
+      '<div class="ejField">地点：<span class="ejLine">'+venue+'</span></div>'+
+      '<div class="ejField">活动名称：<span class="ejLine">'+evName+'</span></div>'+
+      '<div class="ejField">内容：</div>'+
+      '<ul class="ejChecks">'+
+        '<li><span class="ejBox"></span>对活动工作人员、观众或其他人员实施暴力或伤害行为<div class="ejSub">（受害者：＿＿＿＿＿＿＿＿　行为内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</div></li>'+
+        '<li><span class="ejBox"></span>妨碍本会场业务之行为<div class="ejSub">（行为内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</div></li>'+
+        '<li><span class="ejBox">✓</span>违反本会场规定的禁止事项的行为<div class="ejSub">（ <span class="ejBlank">'+reason+'</span> ）</div></li>'+
+        '<li><span class="ejBox"></span>其他行为：（＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）</li>'+
+      '</ul>'+
+      '<p class="ejBody">据此，本事务局特此通知，今后禁止您进入及参加由 LIVE HOUSE RiNG 及相关演出运营方所主办或运营的一切活动（包括但不限于现场公演、签名会、朗读会、舞台演出等各种形式及名称的活动）。</p>'+
+      '<div class="ejEnd">此致</div>'+
+      '<hr class="ejHr">'+
+      '<h3 class="ejConfirmTitle">确认书</h3>'+
+      '<div class="ejField">致：LIVE HOUSE RiNG 运营事务局</div>'+
+      '<p class="ejLead" style="margin-top:10px">本人已确认并理解上述通知书的内容。</p>'+
+      '<div class="ejSign">'+
+        '<div>'+Y+'年 '+M+'月 '+D+'日</div>'+
+        '<div>席位：<span class="ejLine">LIVE HOUSE RiNG 最前管理区域</span></div>'+
+        '<div>姓名：<span class="ejLine">'+dispName+'</span></div>'+
+      '</div>';
+  }
 }
 function _photoEnterEjected(){
   _photo.st=3;
@@ -2791,7 +2879,7 @@ function _stepPhotoScene(t,e){
       const pat=r("phPatrolLbl");
       if(pat){
         pat.classList.toggle("warn",warn);
-        pat.textContent=warn?"⚠️ 工作人员已注意到这边！":"👀 工作人员巡逻中…";
+        pat.textContent=warn?(_photoLangJa()?"⚠️ スタッフがこちらに気づいた！":"⚠️ 工作人员已注意到这边！"):(_photoLangJa()?"👀 スタッフ巡回中…":"👀 工作人员巡逻中…");
       }
     }
     const swX=Math.sin(t*2.4)*.014+Math.sin(t*6.1)*.003*(warn?2.4:1);
@@ -2857,12 +2945,12 @@ function _stepPhotoScene(t,e){
 }
 function _downloadEjectPng(){
   const info=_getEjectDocData();
-  const {Y,M,D,hh,mm,rawName,venue,evName,reason}=info;
+  const {ja,Y,M,D,hh,mm,rawName,venue,evName,reason}=info;
   const W=1240,H=1754,MX=116,RW=W-MX*2;
   const cv=document.createElement("canvas");
   cv.width=W;cv.height=H;
   const c=cv.getContext("2d");
-  const serif='"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif';
+  const serif='"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun","Yu Mincho","Hiragino Mincho ProN","MS PMincho",serif';
 
   c.fillStyle="#faf8f3";
   c.fillRect(0,0,W,H);
@@ -2903,14 +2991,14 @@ function _downloadEjectPng(){
   c.fillStyle="#181818";c.textBaseline="alphabetic";
   // Top row: addressee & date/issuer
   const dateStr=Y+"年 "+M+"月 "+D+"日";
-  const issuer="LIVE HOUSE RiNG 运营事务局";
+  const issuer=ja?"LIVE HOUSE RiNG 運営事務局":"LIVE HOUSE RiNG 运营事务局";
   c.font="700 31px "+serif;
   const nameW=Math.max(190,c.measureText(rawName).width+28);
   c.textAlign="center";
   c.fillText(rawName,MX+nameW/2,158);
   drawUnderline(MX,MX+nameW,158);
   c.textAlign="left";c.font="400 28px "+serif;
-  c.fillText(" 先生/女士",MX+nameW+4,158);
+  c.fillText(ja?" 様":" 先生/女士",MX+nameW+4,158);
 
   c.textAlign="right";c.font="400 26px "+serif;
   c.fillText(dateStr,W-MX,132);
@@ -2918,17 +3006,17 @@ function _downloadEjectPng(){
 
   // Title
   c.textAlign="center";c.font="700 42px "+serif;
-  c.fillText("通  知  书",W/2,256);
+  c.fillText(ja?"通  知  書":"通  知  书",W/2,256);
 
   // Lead-in
   let y=322;
   c.textAlign="left";c.font="400 27px "+serif;
-  y=drawWrap("您在本会场主办或运营的活动中实施了下列行为：",MX,y,RW,46,54);
+  y=drawWrap(ja?"貴殿は、当会場が主催または運営するイベントにおいて、下記の行為を行いました。":"您在本会场主办或运营的活动中实施了下列行为：",MX,y,RW,46,54);
 
   // Behavior section
   y+=18;
   c.font="700 27px "+serif;
-  c.fillText("【行为内容】",MX,y);
+  c.fillText(ja?"【行為内容】":"【行为内容】",MX,y);
   y+=48;
 
   const drawField=(lbl,val)=>{
@@ -2938,22 +3026,27 @@ function _downloadEjectPng(){
     c.font="700 27px "+serif;
     const lines=wrapLines(val,RW-lw-16,0);
     lines.forEach((ln,i)=>{
-      const lx=MX+lw+4;
+      const lx=i===0?MX+lw+4:MX+lw+4;
       const ly=y+i*44;
       c.fillText(ln,lx,ly);
       drawUnderline(lx-4,lx+Math.max(220,c.measureText(ln).width+12),ly);
     });
     y+=lines.length*44+12;
   };
-  drawField("时间：",Y+"年 "+M+"月 "+D+"日 "+hh+"时 "+mm+"分左右");
-  drawField("地点：",venue);
-  drawField("活动名称：",evName);
+  drawField(ja?"日時：":"时间：",Y+"年 "+M+"月 "+D+"日 "+hh+"時 ".replace("時",ja?"時":"时")+mm+(ja?"分 頃":"分左右"));
+  drawField(ja?"場所：":"地点：",venue);
+  drawField(ja?"公演名：":"活动名称：",evName);
 
   c.font="400 27px "+serif;
-  c.fillText("内容：",MX,y);
+  c.fillText(ja?"内容：":"内容：",MX,y);
   y+=46;
 
-  const items=[
+  const items=ja?[
+    [!1,"イベント係員、観客その他の関係者に対する暴力または傷害行為","（被害者：＿＿＿＿＿＿＿＿　行為内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）"],
+    [!1,"当会場の業務を妨害する行為","（行為内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）"],
+    [!0,"当会場が定める禁止事項に違反する行為",""],
+    [!1,"その他の行為：（＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）",""]
+  ]:[
     [!1,"对活动工作人员、观众或其他人员实施暴力或伤害行为","（受害者：＿＿＿＿＿＿＿＿　行为内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）"],
     [!1,"妨碍本会场业务之行为","（行为内容：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿）"],
     [!0,"违反本会场规定的禁止事项的行为",""],
@@ -3000,11 +3093,14 @@ function _downloadEjectPng(){
   // Disposition body
   y+=18;
   c.font="400 27px "+serif;c.fillStyle="#181818";
-  const bodyTxt="据此，本事务局特此通知，今后禁止您进入及参加由 LIVE HOUSE RiNG 及相关演出运营方所主办或运营的一切活动（包括但不限于现场公演、签名会、朗读会、舞台演出等各种形式及名称的活动）。";
+  const bodyTxt=ja
+    ?"上記により、当事務局は貴殿に対し、今後 LIVE HOUSE RiNG ならびに関連運営主体が主催または運営する一切のイベント（ライブ公演、お渡し会、朗読会、舞台公演など形態・名称を問わない全ての催事）への入場および参加を禁止することを通知いたします。"
+    :"据此，本事务局特此通知，今后禁止您进入及参加由 LIVE HOUSE RiNG 及相关演出运营方所主办或运营的一切活动（包括但不限于现场公演、签名会、朗读会、舞台演出等各种形式及名称的活动）。";
   y=drawWrap(bodyTxt,MX,y,RW,46,54);
 
   y+=22;
-  c.fillText("此致",MX+54,y);
+  if(ja){c.textAlign="right";c.fillText("以上",W-MX,y);c.textAlign="left"}
+  else{c.fillText("此致",MX+54,y)}
 
   // Divider & Confirmation stub
   y+=52;
@@ -3012,33 +3108,33 @@ function _downloadEjectPng(){
 
   y+=56;
   c.textAlign="center";c.font="700 34px "+serif;
-  c.fillText("确  认  书",W/2,y);
+  c.fillText(ja?"確  認  書":"确  认  书",W/2,y);
 
   y+=54;
   c.textAlign="left";c.font="400 26px "+serif;
-  c.fillText("致：LIVE HOUSE RiNG 运营事务局",MX,y);
+  c.fillText(ja?"LIVE HOUSE RiNG 運営事務局 御中":"致：LIVE HOUSE RiNG 运营事务局",MX,y);
   y+=52;
-  c.fillText("本人已确认并理解上述通知书的内容。",MX+54,y);
+  c.fillText(ja?"私は、上記通知書の内容を確認し、理解いたしました。":"本人已确认并理解上述通知书的内容。",MX+54,y);
 
   // Signature block
   const sx=W-MX-430;
   y+=72;
   c.fillText(dateStr,sx,y);
   y+=50;
-  const seatLbl="席位：",seatVal="LIVE HOUSE RiNG 最前管理区域";
+  const seatLbl=ja?"席番：":"席位：",seatVal=ja?"LIVE HOUSE RiNG 最前エリア":"LIVE HOUSE RiNG 最前管理区域";
   c.fillText(seatLbl,sx,y);
   const sw=c.measureText(seatLbl).width;
   c.font="700 26px "+serif;c.fillText(seatVal,sx+sw+4,y);
   drawUnderline(sx+sw,sx+sw+Math.max(260,c.measureText(seatVal).width+16),y);
   y+=50;
-  const nmLbl="姓名：";
+  const nmLbl=ja?"氏名：":"姓名：";
   c.font="400 26px "+serif;c.fillText(nmLbl,sx,y);
   const nw2=c.measureText(nmLbl).width;
   c.font="700 26px "+serif;c.fillText(rawName,sx+nw2+4,y);
   drawUnderline(sx+nw2,sx+nw2+Math.max(260,c.measureText(rawName).width+16),y);
 
   const stamp=Y+String(M).padStart(2,"0")+String(D).padStart(2,"0")+"_"+hh+mm;
-  const fname="LIVE_HOUSE_RiNG_通知书_"+stamp+".png";
+  const fname="LIVE_HOUSE_RiNG_"+(ja?"通知書_":"通知书_")+stamp+".png";
   const trigger=url=>{
     const a=document.createElement("a");
     a.href=url;a.download=fname;
@@ -3047,7 +3143,7 @@ function _downloadEjectPng(){
   c.textAlign="center";
   c.font="400 24px "+serif;
   c.fillStyle="#555";
-  c.fillText("Live 模拟器生成的虚构通知书",W/2,H-52);
+  c.fillText(ja?"LIVEシミュレーターによる架空の通知書":"Live 模拟器生成的虚构通知书",W/2,H-52);
   if(cv.toBlob){
     cv.toBlob(blob=>{
       if(!blob){trigger(cv.toDataURL("image/png"));return}
@@ -3058,7 +3154,7 @@ function _downloadEjectPng(){
   }else{
     trigger(cv.toDataURL("image/png"));
   }
-  tt("已保存通知书图片");
+  tt(ja?"通知書の画像を保存しました":"已保存通知书图片");
 }
 r("phShutBtn")&&r("phShutBtn").addEventListener("click",()=>_photoSnap(!1));
 r("phCancelBtn")&&r("phCancelBtn").addEventListener("click",()=>_photoCancel());
@@ -3400,4 +3496,4 @@ _updPkBlurFx(e,show?"concert":s.t,stage?.camera??G);
 Ni(stage?.camera??G);
 (window.__biliOn&&window.__syncBili&&window.__syncBili(G,$.clientWidth||innerWidth,$.clientHeight||innerHeight))}Wa(),(function(){const t="masai.hero.v2",e="masai.tutorial.v2",o=r("hero"),c=r("tut");if(!o||!c)return;const s=r("tutSpot"),f=r("tutTip"),h=r("tutTitle"),d=r("tutBody"),k=r("tutIdx"),S=r("tutNext"),p=r("tutSkip"),g=[{target:"bJ",title:__T("⬆️ JUMPボタン"),body:__T(`タップで跳ぶ（キーは Space）。長押しで高く・短押しで小さく。
 上↑で初動、↓でロック、→で縦揺れ。`)},{target:"bL",also:"bR",title:__T("🙌 左手・右手"),body:__T("左右の「手振り（R / U）」と「上げ振り（F / J）」でペンライトを振り、上部チップの「指差し（E）」で推しにアピール。")},{target:"chips",title:__T("🎛 演出チップ"),body:__T("UOグルグル・ワイパー・持ち物切替・リフトなどを操作。")},{target:"cam",also:"setBtn",title:__T("📹 視点＆設定"),body:__T(`「視点」でカメラ切替。「設定」でメンバーの人数・色・名前を変えて推しグループを再現、URLでシェアできる。
-右上「表示」でUIを隠せば画面録画に使える。`)}];let y=0,K=!0;function X(z){const H=document.getElementById(z);return H?H.getBoundingClientRect():null}function At(z,H){const q=Math.min(z.top,H.top),pt=Math.min(z.left,H.left),je=Math.max(z.right,H.right),Tn=Math.max(z.bottom,H.bottom);return{top:q,left:pt,right:je,bottom:Tn,width:je-pt,height:Tn-q}}function R(){const z=g[y];h.textContent=__T(z.title),d.textContent=__T(z.body),k.textContent=y+1+" / "+g.length,S.textContent=y===g.length-1?__T("とじる"):__T("次へ");let H=X(z.target);if(!H){w();return}if(z.also){const q=X(z.also);q&&(H=At(H,q))}s.style.top=H.top-6+"px",s.style.left=H.left-6+"px",s.style.width=H.width+12+"px",s.style.height=H.height+12+"px",K?f.setAttribute("data-first","1"):f.removeAttribute("data-first"),requestAnimationFrame(()=>{const q=f.getBoundingClientRect(),pt=innerWidth,je=innerHeight,ji=H.top-14-q.height>8?H.top-14-q.height:H.bottom+14,Ji=Math.max(8,Math.min(pt-q.width-8,H.left+H.width/2-q.width/2));f.style.top=Math.max(8,Math.min(je-q.height-8,ji))+"px",f.style.left=Ji+"px",K=!1})}function j(){o.hidden=!1,o.classList.add("show")}function Ut(){o.classList.remove("show"),o.hidden=!0;try{localStorage.setItem(t,"1")}catch{}}function l(){y=0,K=!0,c.hidden=!1,c.classList.add("show"),R(),addEventListener("resize",R),addEventListener("orientationchange",R)}function w(){c.classList.remove("show"),c.hidden=!0,removeEventListener("resize",R),removeEventListener("orientationchange",R);try{localStorage.setItem(e,"1")}catch{}}r("heroGo").addEventListener("click",()=>{v("onboarding",{step:"hero_start"}),Ut(),l()}),r("heroSkip").addEventListener("click",()=>{v("onboarding",{step:"hero_skip"}),Ut();try{localStorage.setItem(e,"1")}catch{}}),S.addEventListener("click",()=>{y<g.length-1?(y++,R()):(v("onboarding",{step:"tutorial_done"}),w())}),p.addEventListener("click",()=>{v("onboarding",{step:"tutorial_skip",at:y+1}),w()});const C=r("replayTut");C&&C.addEventListener("click",()=>{v("onboarding",{step:"tutorial_replay"}),r("panel").classList.remove("open"),r("setBtn").setAttribute("aria-expanded","false"),o.hidden=!1,o.classList.add("show")});let O=!1,lt=!1;try{O=!!localStorage.getItem(t)}catch{}try{lt=!!localStorage.getItem(e)}catch{}const runAfterNotice=()=>{O?(lt||l(),!window.BGM_LIST?.some(t=>t.performance)&&setTimeout(()=>tt(__T("🎵 お気に入りの曲を流しながら、リズムに合わせて遊ぶのがおすすめです！"),__T("OK"),()=>{}),350)):(v("onboarding",{step:"hero_shown"}),j())};const sn=r("siteNotice");if(sn){const qrBox=r("snQrBox"),donBtn=r("snDonateBtn"),entBtn=r("snEnterBtn"),clsBtn=r("snCloseX"),cpBtn=r("snQqCopy"),adCpBtn=r("snAdQqCopy"),reBtn=r("reopenNotice");let firstClosed=!1;const copyNum=(num,okMsg,failMsg)=>{const ok=()=>tt(__T(okMsg)),fail=()=>tt(__T(failMsg)),fb=()=>{try{const ta=document.createElement("textarea");ta.value=num;ta.style.cssText="position:fixed;opacity:0;left:-9999px";document.body.appendChild(ta);ta.select();const s=document.execCommand("copy");ta.remove();s?ok():fail()}catch{fail()}};navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(num).then(ok,fb):fb()};const setQr=on=>{if(!qrBox||!donBtn)return;qrBox.hidden=!on;donBtn.classList.toggle("open",on);donBtn.setAttribute("aria-expanded",on?"true":"false");if(on)requestAnimationFrame(()=>{try{qrBox.scrollIntoView({behavior:"smooth",block:"nearest"})}catch{}})};const openSn=()=>{setQr(!1);sn.hidden=!1;sn.classList.add("show")};const closeSn=()=>{if(sn.hidden)return;sn.classList.remove("show");sn.hidden=!0;setQr(!1);if(!firstClosed){firstClosed=!0;runAfterNotice()}};donBtn&&donBtn.addEventListener("click",()=>setQr(qrBox.hidden));entBtn&&entBtn.addEventListener("click",closeSn);clsBtn&&clsBtn.addEventListener("click",closeSn);sn.addEventListener("click",ev=>{if(ev.target===sn)closeSn()});cpBtn&&cpBtn.addEventListener("click",()=>copyNum("1131867016","グループ番号をコピーしました：1131867016","コピーできませんでした（1131867016）"));adCpBtn&&adCpBtn.addEventListener("click",()=>copyNum("2407363930","QQ番号をコピーしました：2407363930","コピーできませんでした（2407363930）"));reBtn&&reBtn.addEventListener("click",()=>{r("panel").classList.remove("open");r("setBtn").setAttribute("aria-expanded","false");openSn()});addEventListener("keydown",ev=>{if(!sn.hidden&&ev.key==="Escape"){ev.preventDefault();!qrBox.hidden?setQr(!1):closeSn()}})}else runAfterNotice()})()})();
+右上「表示」でUIを隠せば画面録画に使える。`)}];let y=0,K=!0;function X(z){const H=document.getElementById(z);return H?H.getBoundingClientRect():null}function At(z,H){const q=Math.min(z.top,H.top),pt=Math.min(z.left,H.left),je=Math.max(z.right,H.right),Tn=Math.max(z.bottom,H.bottom);return{top:q,left:pt,right:je,bottom:Tn,width:je-pt,height:Tn-q}}function R(){const z=g[y];h.textContent=__T(z.title),d.textContent=__T(z.body),k.textContent=y+1+" / "+g.length,S.textContent=y===g.length-1?__T("とじる"):__T("次へ");let H=X(z.target);if(!H){w();return}if(z.also){const q=X(z.also);q&&(H=At(H,q))}s.style.top=H.top-6+"px",s.style.left=H.left-6+"px",s.style.width=H.width+12+"px",s.style.height=H.height+12+"px",K?f.setAttribute("data-first","1"):f.removeAttribute("data-first"),requestAnimationFrame(()=>{const q=f.getBoundingClientRect(),pt=innerWidth,je=innerHeight,ji=H.top-14-q.height>8?H.top-14-q.height:H.bottom+14,Ji=Math.max(8,Math.min(pt-q.width-8,H.left+H.width/2-q.width/2));f.style.top=Math.max(8,Math.min(je-q.height-8,ji))+"px",f.style.left=Ji+"px",K=!1})}function j(){o.hidden=!1,o.classList.add("show")}function Ut(){o.classList.remove("show"),o.hidden=!0;try{localStorage.setItem(t,"1")}catch{}}function l(){y=0,K=!0,c.hidden=!1,c.classList.add("show"),R(),addEventListener("resize",R),addEventListener("orientationchange",R)}function w(){c.classList.remove("show"),c.hidden=!0,removeEventListener("resize",R),removeEventListener("orientationchange",R);try{localStorage.setItem(e,"1")}catch{}}r("heroGo").addEventListener("click",()=>{v("onboarding",{step:"hero_start"}),Ut(),l()}),r("heroSkip").addEventListener("click",()=>{v("onboarding",{step:"hero_skip"}),Ut();try{localStorage.setItem(e,"1")}catch{}}),S.addEventListener("click",()=>{y<g.length-1?(y++,R()):(v("onboarding",{step:"tutorial_done"}),w())}),p.addEventListener("click",()=>{v("onboarding",{step:"tutorial_skip",at:y+1}),w()});const C=r("replayTut");C&&C.addEventListener("click",()=>{v("onboarding",{step:"tutorial_replay"}),r("panel").classList.remove("open"),r("setBtn").setAttribute("aria-expanded","false"),o.hidden=!1,o.classList.add("show")});addEventListener("langchange",()=>{!c.hidden&&R()});let O=!1,lt=!1;try{O=!!localStorage.getItem(t)}catch{}try{lt=!!localStorage.getItem(e)}catch{}const runAfterNotice=()=>{O?(lt||l(),!window.BGM_LIST?.some(t=>t.performance)&&setTimeout(()=>tt(__T("🎵 お気に入りの曲を流しながら、リズムに合わせて遊ぶのがおすすめです！"),__T("OK"),()=>{}),350)):(v("onboarding",{step:"hero_shown"}),j())};const sn=r("siteNotice");if(sn){const qrBox=r("snQrBox"),donBtn=r("snDonateBtn"),entBtn=r("snEnterBtn"),clsBtn=r("snCloseX"),cpBtn=r("snQqCopy"),adCpBtn=r("snAdQqCopy"),reBtn=r("reopenNotice");let firstClosed=!1;const copyNum=(num,okMsg,failMsg)=>{const ok=()=>tt(__T(okMsg)),fail=()=>tt(__T(failMsg)),fb=()=>{try{const ta=document.createElement("textarea");ta.value=num;ta.style.cssText="position:fixed;opacity:0;left:-9999px";document.body.appendChild(ta);ta.select();const s=document.execCommand("copy");ta.remove();s?ok():fail()}catch{fail()}};navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(num).then(ok,fb):fb()};const setQr=on=>{if(!qrBox||!donBtn)return;qrBox.hidden=!on;donBtn.classList.toggle("open",on);donBtn.setAttribute("aria-expanded",on?"true":"false");if(on)requestAnimationFrame(()=>{try{qrBox.scrollIntoView({behavior:"smooth",block:"nearest"})}catch{}})};const openSn=()=>{setQr(!1);sn.hidden=!1;sn.classList.add("show")};const closeSn=()=>{if(sn.hidden)return;sn.classList.remove("show");sn.hidden=!0;setQr(!1);if(!firstClosed){firstClosed=!0;runAfterNotice()}};donBtn&&donBtn.addEventListener("click",()=>setQr(qrBox.hidden));entBtn&&entBtn.addEventListener("click",closeSn);clsBtn&&clsBtn.addEventListener("click",closeSn);sn.addEventListener("click",ev=>{if(ev.target===sn)closeSn()});cpBtn&&cpBtn.addEventListener("click",()=>copyNum("1131867016","グループ番号をコピーしました：1131867016","コピーできませんでした（1131867016）"));adCpBtn&&adCpBtn.addEventListener("click",()=>copyNum("2407363930","QQ番号をコピーしました：2407363930","コピーできませんでした（2407363930）"));reBtn&&reBtn.addEventListener("click",()=>{r("panel").classList.remove("open");r("setBtn").setAttribute("aria-expanded","false");openSn()});addEventListener("keydown",ev=>{if(!sn.hidden&&ev.key==="Escape"){ev.preventDefault();!qrBox.hidden?setQr(!1):closeSn()}})}else runAfterNotice()})()})();

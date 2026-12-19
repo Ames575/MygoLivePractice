@@ -1,6 +1,24 @@
 (function(){
   const $ = id => document.getElementById(id);
   const T = s => (window.__T ? window.__T(s) : s);
+  window.__I18N?.register?.({
+    "📺 正在打开视频": "📺 動画を開いています",
+    "正在解析直播…": "配信を確認中…",
+    "▶ 重播": "▶ もう一度再生",
+    "▶ 房间播放": "▶ ルームで再生",
+    "启用本机声音": "この端末で音声をオンにする",
+    "重新连接直播": "配信に再接続",
+    "在斗鱼打开": "DouYu で開く",
+    "在斗鱼打开直播": "DouYu で配信を開く",
+    "直播间暂未开播": "配信はまだ始まっていません",
+    "时长不可用": "長さ不明",
+    "斗鱼直播": "DouYu の配信",
+    "B 站直播": "bilibili の配信",
+    "B 站视频": "bilibili の動画",
+    "请输入 B 站视频、直播或斗鱼直播链接": "bilibili の動画・配信または DouYu の配信 URL を入力してください",
+    "当前联机服务器还不支持斗鱼直播": "接続中のサーバーは DouYu の配信に対応していません",
+    "未找到斗鱼房间，请试试带房间号的链接": "DouYu の配信が見つかりません。ルーム番号を含む URL をお試しください"
+  });
   const vidBtn = $("vidBtn"), panel = $("vidPanel"),
         inp = $("biliIn"), hideChk = $("hideBand"), lightChk = $("hideLights"), stageChk = $("hideStage"),
         sizeEl = $("biliSize"), sizeV = $("biliSizeV"), yEl = $("biliY"), yV = $("biliYV"),
@@ -182,45 +200,47 @@
     vidBtn.hidden=!canSet;
     panel.inert=!canSet;
     scrEl.inert=!canSet;
-    vidBtn.textContent = openingPlayer ? "📺 正在打开视频" :
+    vidBtn.textContent = openingPlayer ? T("📺 正在打开视频") :
       active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
     vidBtn.classList.toggle("playing", active);
-    inp.placeholder="B 站视频、直播或斗鱼直播链接";
+    inp.placeholder=T("B 站视频、直播或斗鱼直播链接");
+    inp.setAttribute("aria-label", inp.placeholder);
     inp.disabled=!canSet;
     timeRow.hidden=!state.joined||!canSet||live;
-    $("syncTimeLbl").textContent="播放起点";
+    $("syncTimeLbl").textContent=T("播放起点");
     loadRow.hidden=!canSet;
     loadBtn.disabled=!canSet||liveLookup!==null;
-    loadBtn.textContent=liveLookup ? "正在解析直播…" :
-      canReplay ? "▶ 重播" :
-      state.joined ? "▶ 房间播放" : T("▶ 背景スクリーンに読み込む");
+    loadBtn.textContent=liveLookup ? T("正在解析直播…") :
+      canReplay ? T("▶ 重播") :
+      state.joined ? T("▶ 房间播放") : T("▶ 加载到舞台背景板");
     actRow.hidden=!canSet||(!active&&!state.video);
     closeBtn.disabled=!canSet;
     captureControls.hidden=state.joined;
     syncSeekSource(state);
     syncCatchRow.hidden=!canSet||!currentMedia||(!state.joined&&currentMedia.type!=="live");
     syncCatchBtn.textContent=currentMedia?.type==="live" ?
-      (liveNotice==="muted"||liveNotice==="blocked" ? "启用本机声音" : "重新连接直播") :
-      "同步当前进度";
+      (liveNotice==="muted"||liveNotice==="blocked" ? T("启用本机声音") : T("重新连接直播")) :
+      T("同步当前进度");
     external.hidden=!currentMedia;
     if(currentMedia)external.href=sourceUrl(currentMedia);
     const douyu=currentMedia?.provider==="douyu";
-    external.textContent=douyu?"在斗鱼打开":"在 B 站打开";
+    external.textContent=T(douyu?"在斗鱼打开":"在 B 站打开");
     douyuWatch.hidden=canSet||!douyu;
     if(douyuWatch.hidden)douyuWatch.removeAttribute("href");
     else douyuWatch.href=sourceUrl(currentMedia);
-    douyuWatch.textContent="斗鱼 ↗";
-    douyuWatch.setAttribute("aria-label","在斗鱼打开直播");
+    douyuWatch.textContent=T("斗鱼 ↗");
+    douyuWatch.setAttribute("aria-label",T("在斗鱼打开直播"));
+    if(currentFrame)currentFrame.title=T(douyu?"斗鱼直播":currentMedia?.type==="live"?"B 站直播":"B 站视频");
     if(currentFrame?.dataset.roomVideo){
       const canActivateLive=canSet&&currentMedia?.type==="live"&&(douyu||liveNotice==="muted"||liveNotice==="blocked");
       currentFrame.style.pointerEvents=canActivateLive?"auto":"none";
     }
     liveStatus.hidden=liveNotice!=="offline";
-    liveStatus.textContent="直播间暂未开播";
+    liveStatus.textContent=T("直播间暂未开播");
     vidTip.hidden=state.joined;
     capBtn.textContent = (active && mode === "capture")
       ? T("🔄 キャプチャ画面を切り替え")
-      : T("🖥️ タブ・ウィンドウをキャプチャ");
+      : T("🖥️ 捕获标签页 / 窗口");
   }
 
   // Keep the same 960×540 player (and playback clock) in both layouts.
@@ -301,13 +321,19 @@
     }
   };
 
-  function showToast(msg) {
+  let videoToast = null;
+  function showToast(key) {
     const t = $("toast");
     if (!t) return;
+    const msg = T(key);
+    videoToast = {key, msg};
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(window.__biliToastT);
-    window.__biliToastT = setTimeout(() => t.classList.remove("show"), 3200);
+    window.__biliToastT = setTimeout(() => {
+      if (t.textContent === videoToast?.msg) t.classList.remove("show");
+      videoToast = null;
+    }, 3200);
   }
 
   function stopCaptureOnly() {
@@ -595,8 +621,8 @@
     seekRow.hidden=!seekSource;
     seekBar.disabled=seekDuration<=1;
     seekBar.max=String(Math.max(0,seekDuration-1));
-    seekBar.setAttribute("aria-label","房间播放进度");
-    seekEnd.textContent=seekDuration?fmtSec(seekDuration):seekLookup?"…":"时长不可用";
+    seekBar.setAttribute("aria-label",T("房间播放进度"));
+    seekEnd.textContent=seekDuration?fmtSec(seekDuration):seekLookup?"…":T("时长不可用");
     updateSeekProgress();
   }
 
@@ -697,8 +723,6 @@
     }
     const ifr = document.createElement("iframe");
     ifr.src = src.href;
-    ifr.title=douyu?"斗鱼直播":
-      live?"B 站直播":"B 站视频";
     if(douyu){
       ifr.dataset.provider="douyu";
       ifr.classList.toggle("douyu-compact",!mobileDouyu);
@@ -746,8 +770,8 @@
     updUI();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
       showToast(location.protocol === "file:"
-        ? T("ローカル file:// では画面共有を使えません。HTTPS ページまたは localhost で開いてください")
-        : T("このブラウザは画面キャプチャに対応していません（PC版 Chrome / Edge 推奨）"));
+        ? "ローカル file:// では画面共有を使えません。HTTPS ページまたは localhost で開いてください"
+        : "このブラウザは画面キャプチャに対応していません（PC版 Chrome / Edge 推奨）");
       return;
     }
     const wantAudio = !!capAudioChk.checked;
@@ -771,7 +795,7 @@
       }
     } catch (err) {
       if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
-      showToast(T("このブラウザは画面キャプチャに対応していません（PC版 Chrome / Edge 推奨）"));
+      showToast("このブラウザは画面キャプチャに対応していません（PC版 Chrome / Edge 推奨）");
       return;
     }
     if (!stream) return;
@@ -816,7 +840,7 @@
     updUI();
     panel.classList.remove("open");
     vidBtn.setAttribute("aria-expanded", "false");
-    showToast(T("ステージの大型スクリーンに投影しました！元タブで「ウェブ全画面」にすると最適です"));
+    showToast("ステージの大型スクリーンに投影しました！元タブで「ウェブ全画面」にすると最適です");
   }
 
   function closeVideo(fromCaptureEnd, silent=false) {
@@ -836,7 +860,7 @@
     stageEl.classList.remove("on");
     if (window.__setBili3D) window.__setBili3D(false, false, void 0, void 0, false, false);
     updUI();
-    if(!silent)showToast((fromCaptureEnd || wasCap) ? T("画面キャプチャを終了しました") : T("背景動画を閉じました"));
+    if(!silent)showToast((fromCaptureEnd || wasCap) ? "画面キャプチャを終了しました" : "背景動画を閉じました");
   }
 
   function hideVideoPanel() {
@@ -888,7 +912,7 @@
     }
     loadVideo(media,false);
     hideVideoPanel();
-    if(media.type==="vod")showToast(T("背景スクリーンに動画を読み込みました！再生ボタンを押してください"));
+    if(media.type==="vod")showToast("背景スクリーンに動画を読み込みました！再生ボタンを押してください");
   }
 
   function syncVideo(state) {
@@ -1090,5 +1114,13 @@
       }
     }
   };
+  window.addEventListener("langchange", () => {
+    // Update the existing player in place. Reloading the source would reset playback.
+    updUI();
+    const toast = $("toast");
+    if (videoToast && toast?.textContent === videoToast.msg) {
+      videoToast.msg = toast.textContent = T(videoToast.key);
+    }
+  });
   syncVideo(room.state);
 })();

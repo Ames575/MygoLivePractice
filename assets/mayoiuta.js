@@ -28,6 +28,20 @@ if(!track)return;
 const T=THREE,V=(...args)=>new T.Vector3(...args),$=id=>document.getElementById(id);
 const music=window.practiceMusic,modes=$('modes'),normal=$('normalMode'),live=$('liveMode'),hdBtn=$('hdModelBtn');
 const second=window.BGM_LIST.find(t=>t.performance==='tanebi');
+const tr=window.__T;
+window.__I18N?.register?.({
+  '精细模型':'高精細モデル',
+  '加载模型…':'モデルを読み込み中…',
+  '正在后台加载五人精细角色与舞台模型':'メンバー5人とステージの高精細モデルをバックグラウンドで読み込んでいます',
+  '⚠️ 重试模型':'⚠️ モデルを再読込',
+  '精细模型加载失败，点击重试':'高精細モデルを読み込めませんでした。タップして再試行します',
+  '⚠️ 重试动作':'⚠️ モーションを再読込',
+  '演出动作加载失败，点击重试':'ライブモーションを読み込めませんでした。タップして再試行します',
+  '演出动作':'ライブモーション',
+  '正在按需加载当前曲目的专属演出动作':'選択した曲のライブモーションを読み込んでいます',
+  '已启用精细角色模型（点击可切回轻量模型）':'高精細モデルを使用中です。タップすると軽量モデルに戻ります',
+  '已切换为轻量模型（点击重新启用精细模型）':'軽量モデルを使用中です。タップすると高精細モデルに切り替わります'
+});
 
 let api=null,enabled=false,manualOff=false;
 let basePromise=null,baseFailed=false,basePct=-1;
@@ -47,23 +61,23 @@ function syncHdButton(){
   hdBtn.classList.toggle('err',songFailed||baseFailed&&!loadingBase);
   hdBtn.setAttribute('aria-pressed',String(!!api&&enabled));
   if(loadingBase){
-    hdBtn.textContent=basePct>=0?`⏳ 精细模型 ${basePct}%`:'⏳ 加载模型…';
-    hdBtn.title='正在后台加载五人精细角色与舞台模型';
+    hdBtn.textContent=basePct>=0?`⏳ ${tr('精细模型')} ${basePct}%`:'⏳ '+tr('加载模型…');
+    hdBtn.title=tr('正在后台加载五人精细角色与舞台模型');
   }else if(baseFailed&&!api){
-    hdBtn.textContent='⚠️ 重试模型';
-    hdBtn.title='精细模型加载失败，点击重试';
+    hdBtn.textContent=tr('⚠️ 重试模型');
+    hdBtn.title=tr('精细模型加载失败，点击重试');
   }else if(songFailed){
-    hdBtn.textContent='⚠️ 重试动作';
-    hdBtn.title='演出动作加载失败，点击重试';
+    hdBtn.textContent=tr('⚠️ 重试动作');
+    hdBtn.title=tr('演出动作加载失败，点击重试');
   }else if(loadingSong){
-    hdBtn.textContent=perf==='mayoiuta'&&motionPct>=0?`⏳ 演出动作 ${motionPct}%`:'⏳ 演出动作…';
-    hdBtn.title='正在按需加载当前曲目的专属演出动作';
+    hdBtn.textContent='⏳ '+tr('演出动作')+(perf==='mayoiuta'&&motionPct>=0?` ${motionPct}%`:'…');
+    hdBtn.title=tr('正在按需加载当前曲目的专属演出动作');
   }else if(api&&enabled){
-    hdBtn.textContent='✨ 精细模型';
-    hdBtn.title='已启用精细角色模型（点击可切回轻量模型）';
+    hdBtn.textContent='✨ '+tr('精细模型');
+    hdBtn.title=tr('已启用精细角色模型（点击可切回轻量模型）');
   }else{
-    hdBtn.textContent='✨ 精细模型';
-    hdBtn.title=api?'已切换为轻量模型（点击重新启用精细模型）':'按需加载五人精细角色与舞台模型';
+    hdBtn.textContent='✨ '+tr('精细模型');
+    hdBtn.title=tr(api?'已切换为轻量模型（点击重新启用精细模型）':'按需加载五人精细角色与舞台模型');
   }
 }
 
@@ -232,7 +246,6 @@ function ensureBase(){
         return;
       }
       modes.hidden=!hasTrack;
-      normal.textContent='普通';
       normal.setAttribute('aria-pressed',String(!performing));
       live.setAttribute('aria-pressed',String(performing));
       views.sync(canChoose,performing);
@@ -413,7 +426,13 @@ if(hdBtn){
   });
 }
 
-syncHdButton();
+function labelStage(){
+  normal.textContent=tr('普通');
+  live.textContent=tr('演出');
+  syncHdButton();
+}
+window.addEventListener('langchange',labelStage);
+labelStage();
 
 // Honour explicit deep-links (?hd=1 or member-specific ?view=tomori / ?avatar=anon) in the background
 // while keeping default visits 100% zero-download on startup.

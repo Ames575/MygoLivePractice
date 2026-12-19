@@ -4,8 +4,8 @@ window.createAudienceAvatars = function (T, cast) {
   'use strict';
   const V = (...args) => new T.Vector3(...args), Q = () => new T.Quaternion();
   const members = {
-    Tomori: ['高松灯', '#77bbdd'], Anon: ['千早爱音', '#ff8899'],
-    Soyo: ['长崎爽世', '#ffdd88'], Raana: ['要乐奈', '#77dd77'], Taki: ['椎名立希', '#9999cc']
+    Tomori: ['高松燈', '#77bbdd'], Anon: ['千早愛音', '#ff8899'],
+    Soyo: ['長崎そよ', '#ffdd88'], Raana: ['要楽奈', '#77dd77'], Taki: ['椎名立希', '#9999cc']
   };
   const ids = Object.keys(members);
   const byKey = new Map(ids.map(id => [id.toLowerCase(), id]));
@@ -19,15 +19,21 @@ window.createAudienceAvatars = function (T, cast) {
 
   // Keep the player's costume independent of the performer they are cheering for.
   let shown;
+  function labelChoice() {
+    const name=window.__T(members[shown][0]);
+    const ja=window.__I18N?.lang==='ja';
+    button.textContent=name;
+    button.title=window.__T('切换角色');
+    button.setAttribute('aria-label',ja?'キャラクターを切り替える（現在は'+name+'）':'切换角色，当前'+name);
+  }
   function showChoice(id) {
     if (shown===id) return;
     shown=id;
-    const [name,color] = members[id];
-    button.textContent=name;
-    button.style.setProperty('--member-color',color);
-    button.setAttribute('aria-label','切换角色，当前'+name);
+    button.style.setProperty('--member-color',members[id][1]);
+    labelChoice();
   }
   showChoice(byKey.get(me.avatar) || ids[0]);
+  window.addEventListener('langchange',labelChoice);
   button.onclick = () => {
     const next = ids[(ids.indexOf(shown)+1)%ids.length];
     me.avatar=next.toLowerCase();

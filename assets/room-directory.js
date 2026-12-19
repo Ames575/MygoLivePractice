@@ -1,4 +1,21 @@
 "use strict";
+window.__I18N?.register?.({
+  "管理员登录失败": "管理者ログインに失敗しました",
+  "请重新登录管理员": "管理者として再ログインしてください",
+  "尝试次数过多，请稍后再试": "試行回数が上限に達しました。しばらくしてからお試しください",
+  "房间号已被占用": "そのルーム番号は使用中です",
+  "无法完成操作，请重试": "操作できませんでした。もう一度お試しください",
+  "固定房间已创建": "固定ルームを作成しました",
+  "固定房间": "固定ルーム",
+  "已满": "満員",
+  "加入": "参加",
+  "关闭房间": "ルームを閉じる",
+  "正在查找房间…": "ルームを読み込み中…",
+  "当前没有开启的房间": "現在開いているルームはありません",
+  "暂时无法加载房间列表": "ルーム一覧を読み込めません",
+  "房间已关闭": "ルームを閉じました",
+});
+
 // Public room listing and same-origin admin session. The relay owns membership.
 window.createRoomDirectory = function ({ canJoin, join, toast }) {
   const r = (id) => document.getElementById(id);
@@ -15,6 +32,7 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
   const ADMIN_SESSION_PATH = "/admin/session";
   let roomAdminSession = { enabled: false, authenticated: false };
   let roomAdminBusy = false;
+  let adminStatus = "";
   let directoryRooms = [];
   let directoryState = "loading";
   let directoryView = "";
@@ -41,25 +59,26 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
     adminPanel.hidden = !roomAdminSession.enabled;
     adminLogin.hidden = roomAdminSession.authenticated;
     r("roomAdminManage").hidden = !roomAdminSession.authenticated;
-    r("roomAdminTitle").textContent = "管理员";
-    r("roomAdminLoginBtn").textContent = "登录";
-    r("roomAdminLogout").textContent = "退出管理";
-    r("fixedRoomCreateBtn").textContent = "创建固定房间";
+    r("roomAdminTitle").textContent = __T("管理员");
+    r("roomAdminLoginBtn").textContent = __T("登录");
+    r("roomAdminLogout").textContent = __T("退出管理");
+    r("fixedRoomCreateBtn").textContent = __T("创建固定房间");
     for (const [input, label] of [
       [adminKey, "管理员密钥"],
       [fixedRoomCode, "房间号（4–12 位）"],
       [fixedRoomName, "房间名（可选）"],
     ]) {
-      input.placeholder = label;
-      input.setAttribute("aria-label", label);
+      input.placeholder = __T(label);
+      input.setAttribute("aria-label", input.placeholder);
     }
     for (const button of adminPanel.querySelectorAll("button")) button.disabled = roomAdminBusy;
     renderRoomDirectory();
   }
 
   function displayRoomAdminStatus(message) {
+    adminStatus = message;
     const status = r("roomAdminStatus");
-    status.textContent = message;
+    status.textContent = __T(message);
     status.hidden = !message;
   }
 
@@ -129,7 +148,7 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
     }
     error = error || "无法完成操作，请重试";
     displayRoomAdminStatus(error);
-    if (!adminPanel.open) toast(error);
+    if (!adminPanel.open) toast(__T(error));
     return false;
   }
 
@@ -163,6 +182,7 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
 
   function renderRoomDirectory() {
     const snapshot = JSON.stringify([
+      window.__I18N?.lang,
       directoryState,
       directoryRooms,
       roomAdminSession.authenticated,
@@ -181,7 +201,7 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
       if (room.persistent) {
         const kind = document.createElement("span");
         kind.className = "room-kind";
-        kind.textContent = "固定房间" + (room.name ? " · #" + room.code : "");
+        kind.textContent = __T("固定房间") + (room.name ? " · #" + room.code : "");
         code.append(kind);
       }
       const count = document.createElement("span");
@@ -192,7 +212,7 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
       join.className = "ghostBtn";
       join.dataset.roomCode = room.code;
       join.disabled = room.players >= room.max_players;
-      join.textContent = join.disabled ? "已满" : "加入";
+      join.textContent = __T(join.disabled ? "已满" : "加入");
       join.setAttribute("aria-label", join.textContent + " #" + room.code);
       if (room.code === focused?.roomCode && !join.disabled) restoreFocus = join;
       item.append(code, count, join);
@@ -202,8 +222,8 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
         close.className = "ghostBtn";
         close.dataset.closeRoom = room.code;
         close.disabled = roomAdminBusy;
-        close.textContent = "关闭";
-        close.setAttribute("aria-label", "关闭房间 #" + room.code);
+        close.textContent = __T("关闭");
+        close.setAttribute("aria-label", __T("关闭房间") + " #" + room.code);
         if (room.code === focused?.closeRoom && !close.disabled) restoreFocus = close;
         item.append(close);
       }
@@ -217,14 +237,14 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
         visibleRoomObserver.observe(button);
     }
     restoreFocus?.focus({ preventScroll: true });
-    r("roomDirectoryTitle").textContent = "开启的房间";
+    r("roomDirectoryTitle").textContent = __T("开启的房间");
     const status =
       {
         loading: "正在查找房间…",
         empty: "当前没有开启的房间",
         unavailable: "暂时无法加载房间列表",
       }[directoryState] || "";
-    directoryStatus.textContent = status;
+    directoryStatus.textContent = __T(status);
     directoryStatus.hidden = !status;
   }
 
@@ -287,11 +307,18 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
   roomDirectoryObserver.observe(directoryPanel, { attributes: true, attributeFilter: ["class"] });
   roomDirectoryObserver.observe(directoryLobby, { attributes: true, attributeFilter: ["hidden"] });
   document.addEventListener("visibilitychange", updateRoomDirectoryPolling);
+  window.addEventListener("langchange", () => {
+    renderRoomAdmin();
+    displayRoomAdminStatus(adminStatus);
+  });
   directoryList.addEventListener("click", async (event) => {
     const close = event.target.closest("button[data-close-room]");
     if (close && !close.disabled && roomAdminSession.authenticated) {
       const code = close.dataset.closeRoom;
-      if (!confirm(`关闭房间 #${code}？房间内的玩家也会退出。`)) return;
+      const prompt = window.__I18N?.lang === "ja"
+        ? `ルーム #${code} を閉じますか？参加者は全員退出します。`
+        : `关闭房间 #${code}？房间内的玩家也会退出。`;
+      if (!confirm(prompt)) return;
       if (await changeRoomAdmin("/admin/rooms/" + code, "DELETE")) {
         displayRoomAdminStatus("房间已关闭");
         refreshRoomDirectoryAfterChange();

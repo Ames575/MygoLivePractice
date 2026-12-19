@@ -134,7 +134,7 @@ button {
   gap: 6px;
 }
 #bar {
-  padding-right: 158px;
+  padding-right: var(--toolbar-right, 228px);
 }
 body.hud1 #bar,
 body.hud2 #bar,
@@ -335,6 +335,7 @@ body.hud2 #topR .b:hover {
   border-radius: 10px;
   background: #ffffff0a;
 }
+html:lang(ja) #memMap:after { content: "客席"; }
 #memMap:after {
   content: "观众席";
   position: absolute;
@@ -2016,4 +2017,18 @@ body.hud2 #vidPanel {
   width: 0;
   background: linear-gradient(90deg, var(--cy), var(--hot));
   pointer-events: none;
+}
+
+html:lang(ja) {
+  --body: "Hiragino Sans", "Yu Gothic", Meiryo, "Noto Sans JP", sans-serif;
+  --disp: var(--body);
+}
+#langBtn {
+  min-width: 4.8em;
+  color: var(--cy);
+  border-color: rgba(61, 242, 255, 0.35);
+}
+@media (max-width: 400px) {
+  #topR { gap: 4px; }
+  #topR .b { font-size: 12px; padding-inline: 6px; }
 }

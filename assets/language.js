@@ -1,5 +1,10 @@
 (function(){
   const ZH = {
+    "ステージを再読み込み": "重新加载舞台",
+    "🤜 グータッチ": "🤜 对拳",
+    "✊ 拳を上げる": "✊ 举拳",
+    "このルームは閉じられました": "这个房间已关闭",
+    "管理者セッションが終了しました": "管理员会话已结束",
     "縦揺れ": "纵摇",
     "ガッツ": "握拳",
     "左手": "左手",
@@ -139,7 +144,7 @@
     "未読み込み": "未加载",
     "-- music フォルダに MP3 を入れてください --": "-- 请在 music 文件夹放入 MP3 --",
     "曲を選んで読み込みボタンを押してください（未読み込み）": "请选择曲目并点击加载（未加载任何音频）",
-    "music フォルダに MP3 がありません。「📂 フォルダ選択」または「🎵 MP3選択」も使えます": "music 文件夹暂无曲目，也可点击「📂 选文件夹」或「🎵 选MP3」",
+    "music フォルダに MP3 がありません。「📂 フォルダーを選択」または「🎵 MP3を選択」も使えます": "music 文件夹暂无曲目，也可点击「📂 选文件夹」或「🎵 选MP3」",
     "読み込み中…": "正在加载音频…",
     "読み込み完了！カウントダウン中：": "加载完成！倒计时：",
     "再生中": "播放中",
@@ -227,9 +232,53 @@
     "コピーできませんでした（2407363930）": "复制失败，请手动复制 QQ：2407363930"
   };
 
-  window.__T = function(s) {
-    if (typeof s !== "string") return s;
-    return s in ZH ? ZH[s] : s;
+  // Older controls pass Japanese source strings, newer modules pass Chinese.
+  // Only translate application-owned copy. Player content never enters the table.
+  const JA = Object.create(null);
+  for (const [ja, zh] of Object.entries(ZH)) JA[zh] ??= ja;
+  const KEY = "masai.lang.v1";
+  const valid = value => value === "zh" || value === "ja";
+  const query = new URLSearchParams(location.search).get("lang");
+  let lang = "zh";
+  if (valid(query)) lang = query;
+  else {
+    try {
+      const saved = localStorage.getItem(KEY);
+      if (valid(saved)) lang = saved;
+    } catch {}
+  }
+
+  function translate(text) {
+    if (typeof text !== "string") return text;
+    if (lang === "ja") return JA[text] ?? text;
+    return Object.hasOwn(ZH, text) ? ZH[text] : text;
+  }
+
+  const title = document.title;
+  function updateDocument(){
+    document.documentElement.lang = lang;
+    document.title = lang === "ja" ? "ライブシミュレーター" : title;
+  }
+  function setLang(next) {
+    if (!valid(next) || next === lang) return;
+    lang = next;
+    try { localStorage.setItem(KEY, lang); } catch {}
+    // Preserve song, view, room and any configuration encoded in the fragment.
+    const url = new URL(location.href);
+    if (url.searchParams.has("lang")) {
+      url.searchParams.set("lang", lang);
+      try { history.replaceState(history.state, "", url); } catch {}
+    }
+    updateDocument();
+    window.dispatchEvent(new Event("langchange"));
+  }
+
+  window.__T = translate;
+  window.__I18N = {
+    get lang() { return lang; },
+    register(pairs) { Object.assign(JA, pairs); },
+    setLang,
+    toggle: () => setLang(lang === "zh" ? "ja" : "zh")
   };
-  window.__I18N = { lang: "zh" };
+  updateDocument();
 })();

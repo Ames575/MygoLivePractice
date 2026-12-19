@@ -2,6 +2,8 @@
 
 基于 **Three.js** 构建的浏览器端 **MyGO!!!!!** 3D Live House 前排打 Call 模拟器，支持桌面键盘、手机触控、游戏手柄、地下艺骨架回放与开圈、多人联机房间、实时聊天、B 站背景巨幕与标签页高清投屏以及内置 BGM 播放。
 
+右上角点「日本語」切换日语，点「中文」切回简体中文。浏览器会记住手动选择。链接带有 `?lang=ja` 或 `?lang=zh` 时优先使用指定语言，也可以组合为 `?song=tanebi&lang=ja`。切换时会保留播放进度、机位和房间连接。昵称、聊天、公告及自选曲名按原文显示。
+
 ---
 
 ## 在完整模拟器中播放《迷星叫》和《焚音打》
@@ -294,6 +296,8 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 
 对配置了双曲的本地服务设置 `SIM_URL=http://127.0.0.1:18768/`，在可加载 Playwright 与 Edge 的环境中运行以下回归。
 
+- `node scripts/check-language.cjs --concert` 核对右上角切换、触控布局、设置、语言记忆以及播放中的成员机位。省略 `--concert` 可只测界面。
+- `node scripts/check-language-rooms.cjs` 在本机测试服务创建临时房间，核对两位玩家各自的语言、聊天与公告草稿、权限和长连接。
 - `node scripts/check-stage-start.cjs` 对比十组精细舞台首帧，模拟第二曲脚本延迟和持续失败。
 - `node scripts/check-mobile-stage.cjs` 核对贴图选择、分片故障、动作替换、切歌和同一房间内连续重试。
 - `node scripts/check-video-fallback.cjs` 验证脚本缺失、WebGL 上下文丢失和同一播放器恢复。
@@ -303,13 +307,17 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 
 页面保留经典脚本入口和一个渲染循环。房间中继统一持有成员和权限状态，音乐和视频分别消费同一个 `RoomMedia` 时钟。`simulator.js` 读取 `practiceMusic` 并调用舞台的 `sample` 和 `draw`。新增曲目时沿用共享时钟和舞台。
 
+修改 `index.html` 中的中文文案时，同步更新 `assets/language-static.js` 的日语对照表。动态文案由所属模块用 `window.__I18N.register` 注册，使用 `window.__T` 读取，收到 `langchange` 时仅更新显示。用户输入不参与翻译。
+
 ```text
 .
 ├── index.html                    # 页面结构、元数据和脚本加载顺序
 ├── assets/                       # 本地 Three.js r128、语音客户端、地下艺骨架与模块
 │   ├── simulator.js              # 练习场景、玩家动作、镜头和主循环
 │   ├── simulator.css / room-layout.css  # 舞台、操作区、房间与聊天布局
-│   ├── language.js / fullscreen.js      # 文案和全屏操作
+│   ├── language.js               # 语言偏好、翻译表和 langchange 事件
+│   ├── language-static.js        # 首次渲染前绑定页面文案与右上角切换按钮
+│   ├── fullscreen.js             # 全屏操作
 │   ├── room-connection.js        # WebSocket 建连、回退、重连与首份状态校验
 │   ├── room-chat.js              # 草稿、回执、聊天记录与气泡
 │   ├── room-media.js             # 房间时钟、播放权限、公告与控制回包

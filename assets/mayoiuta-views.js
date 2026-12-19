@@ -3,26 +3,29 @@ window.createMayoViews = function(T, cast, host) {
   'use strict';
   const fixed = host.options;
   const profiles = [
-    ['Tomori','灯',20], ['Anon','爱音',36], ['Soyo','爽世',36],
-    ['Raana','乐奈',41], ['Taki','立希',41]
+    ['Tomori','灯','燈',20], ['Anon','爱音','愛音',36], ['Soyo','爽世','そよ',36],
+    ['Raana','乐奈','楽奈',41], ['Taki','立希','立希',41]
   ];
   const members = new Map();
-  for (const [id,name,down] of profiles) {
+  for (const [id,zh,ja,down] of profiles) {
     const c = cast[id];
     members.set(id.toLowerCase(), {
-      group:c.group, name: name+'主观', bones:c.byName, down:T.MathUtils.degToRad(down),
+      group:c.group, get name(){return window.__I18N?.lang==='ja'?ja+'視点':zh+'主观'},
+      bones:c.byName, down:T.MathUtils.degToRad(down),
       mask:c.skins.filter(mesh=>/^(face|eye|hair)/i.test(mesh.name))
     });
   }
   const label = document.getElementById('camName');
   const picker = document.getElementById('camPick');
   const select = document.getElementById('viewSelect');
-  const options = new Map([['auto','自动运镜'], ...fixed.filter(v=>v.k!=='free').map(v=>[v.k,v.n]),
-                           ...Array.from(members, ([k,v])=>[k,v.name])]);
+  const options = new Map([['auto',()=>window.__I18N?.lang==='ja'?'自動カメラ':'自动运镜'],
+                           ...fixed.filter(v=>v.k!=='free').map(v=>[v.k,()=>v.n]),
+                           ...Array.from(members, ([k,v])=>[k,()=>v.name])]);
   const free = fixed.find(v=>v.k==='free');
-  if (free) options.set(free.k,free.n);
+  if (free) options.set(free.k,()=>free.n);
   const keys = [...options.keys()];
-  for (const [key,name] of options) select.add(new Option(name,key));
+  const nameFor = key => options.get(key)();
+  for (const key of keys) select.add(new Option(nameFor(key),key));
   const params = new URLSearchParams(location.search);
   const initial = params.get('view');
   const live = params.get('mode')==='live'||!options.has(initial)||initial==='auto';
@@ -31,6 +34,11 @@ window.createMayoViews = function(T, cast, host) {
   let available=false, performing=false, practiceKey=live?'tpp':host.key;
   let previousTime=null, cutTime=-Infinity;
   const current = ()=>available && choice && (performing || choice!=='auto') ? choice : host.key;
+  window.addEventListener('langchange',()=>{
+    // Only relabel the current selection. Opening a different view would reset cut smoothing.
+    for (const option of select.options) option.text=nameFor(option.value);
+    if (available) label.textContent=nameFor(current());
+  });
   function sync(enabled,concert) {
     previousTime=null;
     available=enabled;
@@ -38,11 +46,11 @@ window.createMayoViews = function(T, cast, host) {
     picker.hidden=!available;
     select.options[0].hidden=select.options[0].disabled=!concert;
     if (!available) {
-      label.textContent=options.get(host.key);
+      label.textContent=nameFor(host.key);
       return;
     }
     const k=current();
-    label.textContent=options.get(k);
+    label.textContent=nameFor(k);
     select.value=k;
   }
   function choose(key) {
@@ -135,7 +143,7 @@ window.createMayoViews = function(T, cast, host) {
       choose(on?'auto':practiceKey);
     },
     get key(){return current()},
-    get label(){return options.get(current())},
+    get label(){return nameFor(current())},
     get member(){return members.has(current())},
     get directed(){return current()==='auto'}
   };

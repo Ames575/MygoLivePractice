@@ -10,7 +10,8 @@
     const on = isFs();
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-pressed", on ? "true" : "false");
-    btn.textContent = on ? "✕ 退出全屏" : "⛶ 全屏";
+    const ja = window.__I18N?.lang === "ja";
+    btn.textContent = on ? (ja ? "✕ 全画面終了" : "✕ 退出全屏") : (ja ? "⛶ 全画面" : "⛶ 全屏");
   }
   function onFsChange() {
     updFs();
@@ -19,7 +20,9 @@
   }
   btn.addEventListener("click", () => {
     if (!canFs()) {
-      alert("当前浏览器不支持网页全屏，可尝试添加到主屏幕或使用桌面浏览器。");
+      alert(window.__I18N?.lang === "ja"
+        ? "このブラウザでは全画面表示ができません。ホーム画面に追加するか、パソコンのブラウザでお試しください。"
+        : "当前浏览器不支持网页全屏，可尝试添加到主屏幕或使用桌面浏览器。");
       return;
     }
     try {
@@ -34,5 +37,6 @@
     } catch (e) {}
   });
   ["fullscreenchange", "webkitfullscreenchange", "mozfullscreenchange", "MSFullscreenChange"].forEach(ev => document.addEventListener(ev, onFsChange));
+  window.addEventListener("langchange", updFs);
   updFs();
 })();

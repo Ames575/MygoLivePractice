@@ -1,6 +1,13 @@
 (function(){
   const $ = id => document.getElementById(id);
   const T = s => (window.__T ? window.__T(s) : s);
+  window.__I18N?.register?.({
+    "该服务器暂不支持房间音乐同步": "このサーバーではルームの音楽を同期できません",
+    "正在连接房间…": "ルームに接続中…",
+    "等待房主或管理员选歌": "ホストまたは管理者の選曲を待っています",
+    "歌曲加载失败": "曲を読み込めませんでした",
+    "重试": "再試行"
+  });
   const btn = $("bgmBtn"), panel = $("bgmPanel"), picker = $("bgmPicker"),
         selectBtn = $("bgmSel"), selectedLabel = $("bgmSelectedLabel"), options = $("bgmOptions"),
         localFiles = $("bgmLocalFiles"), transport = $("bgmTransport"), primaryRow = $("bgmPrimaryRow"),
@@ -41,6 +48,7 @@
   let playAttempt = null;
   let needsGesture = false;
   let roomLoadError = false;
+  let localLoadError = false;
   let ejectMuted = false;
   const syncBgmVol = () => { audio.volume = (Number(volEl.value) / 100) * (ejectMuted ? 0.14 : 1); };
 
@@ -92,12 +100,15 @@
     if (state === "idle") {
       if (roomJoined && !roomState()?.ready) {
         statEl.textContent = roomState()?.supported === false
-          ? "该服务器暂不支持房间音乐同步"
-          : "正在连接房间…";
+          ? T("该服务器暂不支持房间音乐同步")
+          : T("正在连接房间…");
       } else if (roomJoined && !canControl()) {
-        statEl.textContent = "等待房主或管理员选歌";
+        statEl.textContent = T("等待房主或管理员选歌");
+      } else if (localLoadError) {
+        statEl.hidden = false;
+        statEl.textContent = T("読み込みに失敗しました。music フォルダ内に MP3 があるか確認してください");
       } else if (!shownTracks.length) {
-        statEl.textContent = T("music フォルダに MP3 がありません。「📂 フォルダ選択」または「🎵 MP3選択」も使えます");
+        statEl.textContent = T("music フォルダに MP3 がありません。「📂 フォルダーを選択」または「🎵 MP3を選択」も使えます");
       }
       btn.textContent = "🎵 BGM";
       btn.classList.remove("playing");
@@ -130,7 +141,7 @@
     }
     if (roomLoadError) {
       statEl.hidden = false;
-      statEl.textContent = "歌曲加载失败";
+      statEl.textContent = T("歌曲加载失败");
     } else if (needsGesture) statEl.hidden = true;
     updateControls();
   }
@@ -182,7 +193,7 @@
     nowEl.hidden = curTrack?.key === selectedKey;
     cdCancel.hidden = !editable || state !== "countdown";
     listenBtn.hidden = !(roomJoined && roomSong?.playing && (needsGesture || roomLoadError));
-    listenBtn.textContent = roomLoadError ? "重试" : "▶ 同步收听";
+    listenBtn.textContent = roomLoadError ? T("重试") : T("▶ 同步收听");
     primaryRow.hidden = goBtn.hidden && listenBtn.hidden;
     if (selectBtn.disabled && !options.hidden) closePicker();
   }
@@ -217,13 +228,15 @@
     options.children[old]?.setAttribute("aria-selected", "false");
     const track = shownTracks[index];
     selectedKey = track.key;
+    localLoadError = false;
     selectedLabel.textContent = track.title;
     options.children[index].setAttribute("aria-selected", "true");
-    updateControls();
+    updStatusText();
     closePicker(true);
   }
 
   function rebuildSelect(keepKey = selectedKey) {
+    localLoadError = false;
     shownTracks = roomJoined ? tracks.filter(track => track.shared) : tracks;
     selectedKey = shownTracks.some(tr => tr.key === keepKey) ? keepKey : "";
     if (!selectedKey) selectedKey = shownTracks.find(track => track.performance)?.key || "";
@@ -643,6 +656,7 @@
   async function loadSelectedAndCountdown() {
     const tr = shownTracks.find(t => t.key === selectedKey);
     if (!tr || !canControl()) return;
+    localLoadError = false;
     if (tr.performance) {
       window.requestConcertStage?.(tr.performance, { auto: true });
     }
@@ -737,8 +751,8 @@
     } catch (err) {
       if (seq !== loadSeq) return;
       goBtn.disabled = !selectedKey;
+      localLoadError = true;
       stopAll(true);
-      statEl.textContent = T("読み込みに失敗しました。music フォルダ内に MP3 があるか確認してください");
     }
   }
 
@@ -904,6 +918,11 @@
     closePicker();
   });
 
+  window.addEventListener("langchange", () => {
+    // Song titles belong to the installed catalogue or to local files.
+    selectedLabel.textContent = selectedTrack()?.title || T("曲を選択");
+    updStatusText();
+  });
   window.addEventListener("roommediachange", onRoomMediaChange);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && roomJoined && roomSong) syncRoomPlayback();

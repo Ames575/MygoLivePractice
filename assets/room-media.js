@@ -1,4 +1,21 @@
 "use strict";
+window.__I18N?.register?.({
+  "编辑": "編集",
+  "公告已更新": "お知らせが更新されました",
+  "保留草稿": "下書きを残す",
+  "移除公告": "お知らせを削除",
+  "公告发送失败，请重试": "お知らせを送信できませんでした。もう一度お試しください",
+  "房间有新公告": "ルームに新しいお知らせがあります",
+  "查看": "見る",
+  "房间公告已清空": "ルームのお知らせが削除されました",
+  "公告已更新，请核对后再发布": "お知らせが更新されました。内容を確認してから投稿してください",
+  "请检查公告内容，最多 200 字": "お知らせの内容を確認してください（最大200文字）",
+  "你已没有公告编辑权限": "お知らせの編集権限がなくなりました",
+  "公告保存失败，请重试": "お知らせを保存できませんでした。もう一度お試しください",
+  "直播设置保存失败，请重试": "配信設定を保存できませんでした。もう一度お試しください",
+  "房间播放更新失败": "ルームの再生状態を更新できませんでした",
+});
+
 // Own the shared playback clock, grants, acknowledgements and room notices.
 // Player and video controllers still consume the same public RoomMedia API.
 window.createRoomMedia = function ({ room, connected, toast, chat }) {
@@ -77,20 +94,21 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
       const changed = editing && !pending && original !== announcement;
       section.hidden = !ready || (!editable && !announcement);
       edit.hidden = !editable || editing;
-      edit.textContent = announcement ? "编辑" : "设置";
+      edit.textContent = __T(announcement ? "编辑" : "设置");
       current.hidden = !announcement || (editing && !changed);
       editor.hidden = !editing;
       if (!editing) return;
       const size = Array.from(input.value).length;
       const draft = input.value.trim();
-      count.textContent = changed ? "公告已更新" : size + "/200";
+      count.textContent = changed ? __T("公告已更新") : size + "/200";
       count.classList.toggle("warn", changed || size > 200);
       input.disabled = cancel.disabled = !!pending;
       clear.hidden = !input.value;
       clear.disabled = !!pending;
       save.disabled = !!pending || (!changed && (size > 200 || draft === announcement));
-      save.textContent = changed ? "保留草稿" : !draft && announcement ? "移除公告" : "发布";
+      save.textContent = __T(changed ? "保留草稿" : !draft && announcement ? "移除公告" : "发布");
     }
+    window.addEventListener("langchange", render);
     edit.addEventListener("click", () => {
       original = input.value = roomMediaState.announcement;
       render();
@@ -125,7 +143,7 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
       try {
         room.ws.send(JSON.stringify({ topic: room.topic, event: "room_announcement", payload, ref }));
       } catch {
-        toast("公告发送失败，请重试");
+        toast(__T("公告发送失败，请重试"));
         return;
       }
       pending = ref;
@@ -139,15 +157,15 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
           current.textContent = announcement || "";
           current.scrollTop = 0;
           if (ready && announcement) {
-            chat.system("房间公告 · " + announcement);
+            chat.system(() => __T("房间公告") + " · " + announcement);
             if (!r("roomPanel").classList.contains("open")) {
-              toast("房间有新公告", "查看", () => {
+              toast(__T("房间有新公告"), __T("查看"), () => {
                 if (section.hidden) return;
                 if (!r("roomPanel").classList.contains("open")) r("roomBtn").click();
                 section.scrollIntoView({ block: "nearest" });
               });
             }
-          } else if (ready && previous.announcement) chat.system("房间公告已清空");
+          } else if (ready && previous.announcement) chat.system(() => __T("房间公告已清空"));
         }
         render();
       },
@@ -157,10 +175,10 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
         if (message.payload?.status === "ok") reset();
         else {
           const reason = message.payload?.response?.reason;
-          if (reason === "announcement_changed") toast("公告已更新，请核对后再发布");
-          else if (reason === "invalid_announcement") toast("请检查公告内容，最多 200 字");
-          else if (reason === "host_only") toast("你已没有公告编辑权限");
-          else toast("公告保存失败，请重试");
+          if (reason === "announcement_changed") toast(__T("公告已更新，请核对后再发布"));
+          else if (reason === "invalid_announcement") toast(__T("请检查公告内容，最多 200 字"));
+          else if (reason === "host_only") toast(__T("你已没有公告编辑权限"));
+          else toast(__T("公告保存失败，请重试"));
         }
         render();
         return true;
@@ -216,9 +234,9 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
     if (m.event === "phx_reply" && roomNoticeUi.reply(m)) return true;
     if (m.event === "phx_reply" && roomMediaRefs.delete(m.ref)) {
       if (m.payload?.response?.reason === "live_source_storage_unavailable") {
-        toast("直播设置保存失败，请重试");
+        toast(__T("直播设置保存失败，请重试"));
       } else if (m.payload?.status === "error") {
-        toast("房间播放更新失败");
+        toast(__T("房间播放更新失败"));
       }
       return true;
     }

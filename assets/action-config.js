@@ -12,6 +12,14 @@ const translations = {
     conflict: "此键已用于", reserved: "此键由游戏或浏览器保留", invalid: "无法使用此键",
     play: "执行", hold: "按住", shortcuts: "自定义动作快捷栏", resetDone: "已恢复默认配置",
   },
+  ja: {
+    config: "操作設定", title: "アクション設定", all: "すべて", movement: "基本動作",
+    hands: "手とペンライト", call: "応援動作", performance: "ヲタ芸", view: "視点と画面", room: "ルームと再生",
+    reset: "初期設定に戻す", close: "閉じる", key: "キー設定", pin: "画面ボタン",
+    unbound: "未設定", listening: "キーを入力", assign: "キーを入力、Backspace で解除、Esc でキャンセル",
+    conflict: "割り当て済み", reserved: "このキーは予約されています", invalid: "このキーは使用できません",
+    play: "実行", hold: "長押し", shortcuts: "カスタムアクション", resetDone: "初期設定に戻しました",
+  },
 };
 const categories = ["all", "movement", "hands", "call", "performance", "view", "room"];
 const labels = {
@@ -21,7 +29,7 @@ const labels = {
 };
 
 function language() {
-  return "zh";
+  return (window.__I18N?.lang ?? document.documentElement.lang) === "ja" ? "ja" : "zh";
 }
 
 function keyLabel(code) {
@@ -29,7 +37,7 @@ function keyLabel(code) {
 }
 
 function actionLabel(item) {
-  return item.zh;
+  return item[language()] || item.zh || item.ja;
 }
 
 function readPins() {
@@ -354,6 +362,12 @@ function mountActionConfig() {
   window.addEventListener("blur", () => releaseHolds());
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) releaseHolds();
+  });
+  window.addEventListener("langchange", () => {
+    capturing = "";
+    say();
+    render();
+    refreshShortcuts();
   });
   window.addEventListener("mygo:techniquesloaded", () => {
     render();

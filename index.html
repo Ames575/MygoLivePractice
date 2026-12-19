@@ -43,7 +43,7 @@
   "applicationSubCategory": "Simulation",
   "operatingSystem": "Any",
   "browserRequirements": "Requires WebGL",
-  "inLanguage": "zh-CN",
+  "inLanguage": ["zh-CN", "ja"],
   "isAccessibleForFree": true,
   "image": "https://ames575.github.io/MygoLivePractice/og.png",
   "screenshot": "https://ames575.github.io/MygoLivePractice/og.png",
@@ -59,11 +59,11 @@
   "name": "Live模拟器",
   "alternateName": "MyGO!!!!! Live Practice",
   "url": "https://ames575.github.io/MygoLivePractice/",
-  "inLanguage": "zh-CN"
+  "inLanguage": ["zh-CN", "ja"]
 }
 </script>
-<script src="./assets/language.js?v=1"></script>
-<link rel="stylesheet" href="./assets/simulator.css?v=1">
+<script src="./assets/language.js?v=i18n-1"></script>
+<link rel="stylesheet" href="./assets/simulator.css?v=i18n-1">
 <link rel="stylesheet" href="./assets/room-voice.css">
 <link rel="stylesheet" href="./assets/room-song.css">
 <link rel="stylesheet" href="./assets/room-layout.css?v=1">
@@ -126,6 +126,7 @@
 </div>
 <div id="topR" data-nosnippet>
   <button class="b" id="lookReset" type="button" hidden>重置视角</button>
+  <button class="b" id="langBtn" type="button" lang="ja">日本語</button>
   <button class="b" id="fsBtn" type="button" aria-pressed="false">⛶ 全屏</button>
   <button class="b" id="hudBtn" type="button">界面<kbd>H</kbd></button>
 </div>
@@ -133,7 +134,7 @@
 <div id="names" data-nosnippet><div id="myBub" style="display:none"><span class="chatBub" id="myBubTxt"></span></div></div>
 <div id="pkBlurFx" hidden data-nosnippet></div>
 <aside id="chatBox" aria-labelledby="chatTitle" data-nosnippet>
-  <div class="chHd"><div><b id="chatTitle">💬 房间聊天</b><span id="chatCnt"></span></div><button id="chatMin" type="button" aria-label="minimize">−</button></div>
+  <div class="chHd"><div><b id="chatTitle">💬 房间聊天</b><span id="chatCnt"></span></div><button id="chatMin" type="button" aria-label="收起聊天">−</button></div>
   <div id="chatLog" role="log" aria-labelledby="chatTitle"></div>
   <div id="chatQuick">
     <button type="button" data-q="迷子でもいい！">迷子でもいい！</button>
@@ -149,7 +150,7 @@
 
 
 <div id="penColPop" data-nosnippet>
-  <div class="pcHd"><b id="pcTitle">应援棒颜色（与推独立）</b><button class="pcX" id="pcClose" type="button" aria-label="close">×</button></div>
+  <div class="pcHd"><b id="pcTitle">应援棒颜色（与推独立）</b><button class="pcX" id="pcClose" type="button" aria-label="关闭">×</button></div>
   <div class="pcModes"><button id="pcModeB" class="on" type="button">双手同步</button><button id="pcModeL" type="button">左手</button><button id="pcModeR" type="button">右手</button></div>
   <div class="pcGrid" id="pcGrid"></div>
   <div class="pcFoot"><span id="pcCustLbl">自定义取色</span><input id="penColPick" type="color" value="#77bbdd"><code id="penColHex">#77BBDD</code><span class="pcLR">L<i id="pcDotL"></i>R<i id="pcDotR"></i></span></div>
@@ -668,30 +669,6 @@
   </div>
 </div>
 
-<script src="./assets/three.min.js"></script>
-<script src="./assets/mayoiuta-crowd.js?v=3"></script>
-<script src="./assets/concert-catalog.js?v=1"></script>
-<script src="./assets/free-camera.js?v=1"></script>
-<script src="./assets/room-voice.js?v=zh-only-1"></script>
-<script src="./assets/room-connection.js?v=1"></script>
-<script src="./assets/room-chat.js?v=1"></script>
-<script src="./assets/room-media.js?v=1"></script>
-<script src="./assets/room-directory.js?v=1"></script>
-<script src="./assets/simulator.js?v=1"></script>
-
-<script src="./music/playlist.js?v=concert-1"></script>
-<script defer data-stage-export="createConcertAssets" src="./assets/concert-assets.js?v=1"></script>
-<script defer data-stage-export="buildMayoStage" src="./assets/mayoiuta-stage.js?v=stage-3"></script>
-<script defer data-stage-export="createMayoContacts" src="./assets/mayoiuta-contact.js?v=stage-3"></script>
-<script defer data-stage-export="createMayoMotion" src="./assets/mayoiuta-idle.js?v=3"></script>
-<script defer data-stage-export="createAudienceAvatars" src="./assets/audience-avatars.js?v=6"></script>
-<script defer data-stage-export="createMayoViews" src="./assets/mayoiuta-views.js?v=4"></script>
-<script defer data-stage-export="requestConcertStage" src="./assets/mayoiuta.js?v=stage-15" onerror="window.__stageLoadFailed?.()"></script>
-<script src="./assets/music-player.js?v=1"></script>
-<script src="./assets/background-video.js?v=1"></script>
-
-<script src="./assets/fullscreen.js?v=1"></script>
-
 <dialog id="actionConfigDialog" aria-labelledby="layoutTitle">
   <header class="editBar">
     <h2 id="layoutTitle">动作配置</h2>
@@ -724,8 +701,33 @@
 </dialog>
 <div id="layoutPark" hidden></div>
 
+<script src="./assets/language-static.js?v=1"></script>
+<script src="./assets/three.min.js"></script>
+<script src="./assets/mayoiuta-crowd.js?v=3"></script>
+<script src="./assets/concert-catalog.js?v=1"></script>
+<script src="./assets/free-camera.js?v=i18n-1"></script>
+<script src="./assets/room-voice.js?v=i18n-1"></script>
+<script src="./assets/room-connection.js?v=1"></script>
+<script src="./assets/room-chat.js?v=i18n-1"></script>
+<script src="./assets/room-media.js?v=i18n-1"></script>
+<script src="./assets/room-directory.js?v=i18n-1"></script>
+<script src="./assets/simulator.js?v=i18n-1"></script>
+
+<script src="./music/playlist.js?v=concert-1"></script>
+<script defer data-stage-export="createConcertAssets" src="./assets/concert-assets.js?v=1"></script>
+<script defer data-stage-export="buildMayoStage" src="./assets/mayoiuta-stage.js?v=stage-3"></script>
+<script defer data-stage-export="createMayoContacts" src="./assets/mayoiuta-contact.js?v=stage-3"></script>
+<script defer data-stage-export="createMayoMotion" src="./assets/mayoiuta-idle.js?v=3"></script>
+<script defer data-stage-export="createAudienceAvatars" src="./assets/audience-avatars.js?v=i18n-1"></script>
+<script defer data-stage-export="createMayoViews" src="./assets/mayoiuta-views.js?v=i18n-1"></script>
+<script defer data-stage-export="requestConcertStage" src="./assets/mayoiuta.js?v=i18n-1" onerror="window.__stageLoadFailed?.()"></script>
+<script src="./assets/music-player.js?v=i18n-1"></script>
+<script src="./assets/background-video.js?v=i18n-1"></script>
+
+<script src="./assets/fullscreen.js?v=i18n-1"></script>
+
 <script src="./assets/crowd-moves.js?v=18"></script>
-<script src="./assets/wotagei.js?v=zh-only-1"></script>
-<script type="module" src="./assets/action-slots.js?v=zh-only-1"></script>
+<script src="./assets/wotagei.js?v=i18n-1"></script>
+<script type="module" src="./assets/action-slots.js?v=i18n-1"></script>
 </body>
 </html>
