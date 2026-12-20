@@ -6,13 +6,9 @@ from pathlib import Path
 import re
 import subprocess
 
+from mayoiuta_source import adapt_rig
+
 root = Path(__file__).resolve().parents[1]
-
-
-def replace_once(text, old, new):
-    if text.count(old) != 1:
-        raise ValueError(f"Unexpected native runtime near {old[:55]}")
-    return text.replace(old, new)
 
 
 def lights(tracks):
@@ -45,18 +41,7 @@ def main():
         if token not in native[i]:
             raise ValueError(f"Missing native module {token}")
 
-    native[2] = replace_once(native[2],
-        "document.getElementById('gear').getAttribute('aria-pressed')!=='false'", "true")
-    # The same color map supplies opaque surfaces and hair / clothing cutouts.
-    # r128 passes through its alpha even on opaque meshes. A define keeps
-    # the corrected shader variant distinct in Three's program cache.
-    native[2] = replace_once(native[2], "mat.onBeforeCompile=(program)=>{", """
-      if(part.alpha==='OPAQUE')mat.defines={...mat.defines,MAYO_OPAQUE:1};
-      mat.onBeforeCompile=(program)=>{""")
-    native[2] = replace_once(native[2], "vec3 src=diffuseColor.rgb;", """#ifdef MAYO_OPAQUE
-            diffuseColor.a=1.0;
-          #endif
-          vec3 src=diffuseColor.rgb;""")
+    native[2] = adapt_rig(native[2])
     data = {"logo": base64.b64encode(args.logo.read_bytes()).decode("ascii"), "lights": cues}
     if args.output_dir:
         args.output_dir.mkdir(parents=True, exist_ok=False)

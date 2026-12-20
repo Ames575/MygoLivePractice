@@ -11,3 +11,10 @@ __pycache__/
 /music/迷星叫.tmp
 /assets/tanebi.local.js
 /music/焚音打.mp3
+
+# Generated concert loaders and local rehearsal audio
+/.local-performances/
+/performances/**/*.local.js
+/performances/**/*.mp3
+/performances/**/*.wav
+/performances/**/*.mp4

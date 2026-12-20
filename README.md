@@ -24,6 +24,10 @@
 
 可用 `MYGO_MAYOIUTA_DIR="$OUTPUT" node scripts/check-mayoiuta-contacts.cjs` 离线逐帧检查已导出的动作。检查覆盖琴手和指板的相对位置、鞋底高度、鼓棒握点和棒轴与鼓组的相交次数，无法排除衣物和手指等局部网格的所有重叠。
 
+### 编辑模型和动作
+
+[演出源文件与构建说明](performances/README.md)包含五人模型、乐器、贴图及《迷星叫》《焚音打》的动作、谱面和镜头。在仓库根目录运行 `python3 -B scripts/build-performances.py --output-dir .local-performances` 即可重建两份脚本。播放时另行提供与演出匹配的 MP3。
+
 ### 服务器安装
 
 服务端一次安装演出包和音频，浏览器从同一站点加载，访客无需手动导入。资源会公开提供给所有访问者，请只发布获准分发的素材。导入工具会复制输入页面中的 JavaScript，只能使用可信来源。
@@ -292,7 +296,7 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 
 ## 本地检查
 
-激活安装了 `requirements.txt` 的 Python 3.12 环境并使用 Node.js 22，在仓库根目录运行 `bash scripts/check-project.sh`。可用 `PYTHON` 指定解释器。该脚本和 PR 工作流无需私有素材即可验证语法、脚本引用、动作、连接回退和后端测试。生产验证工作流仍单独运行。
+激活安装了 `requirements.txt` 的 Python 3.12 环境并使用 Node.js 22，在仓库根目录运行 `bash scripts/check-project.sh`。可用 `PYTHON` 指定解释器。该脚本和 PR 工作流无需原始演出工程或音频即可重建双曲脚本，验证语法、脚本引用、动作、连接回退和后端测试。生产验证工作流仍单独运行。
 
 对配置了双曲的本地服务设置 `SIM_URL=http://127.0.0.1:18768/`，在可加载 Playwright 与 Edge 的环境中运行以下回归。
 
@@ -331,6 +335,10 @@ Cloudflare Tunnel 可以直接指向 `http://127.0.0.1:18743`。在服务器上�
 │   ├── wotagei.css               # 地下艺操作栏与 BPM 样式
 │   ├── wotagei-public-poses.js   # 公开四技骨架（支持离线双击直接加载）
 │   └── wotagei-extra-poses.js    # 扩展技骨架（支持离线双击直接加载）
+├── performances/                 # 共享模型、曲目动作及构建说明
+│   ├── models/                   # 五人模型、乐器与贴图
+│   ├── mayoiuta/                 # 原生动作轨道、灯光与机位
+│   └── tanebi/                   # 五轨谱面、演奏动作和 7th 运镜
 ├── music/                        # 内置 BGM 曲目与 playlist.js 清单
 ├── server/
 │   ├── app.py                    # aiohttp HTTP 静态托管、健康检查与路由入口

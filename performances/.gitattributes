@@ -1,0 +1,5 @@
+*.zlib binary
+*.bin binary
+*.webp binary
+*.json text eol=lf
+*.js text eol=lf
