@@ -1,0 +1,130 @@
+{
+  "parts": {
+    "Tomori": [
+      {
+        "name": "mic_geo",
+        "texture": "PR_mic_basecolor",
+        "n": 280,
+        "k": 918
+      }
+    ],
+    "Taki": [
+      {
+        "name": "Drum_Base_obj",
+        "texture": "PR_45_040_Dr_basecolor",
+        "n": 18879,
+        "k": 41679
+      },
+      {
+        "name": "Drum_Mask_obj",
+        "texture": "PR_45_040_Dr_basecolor",
+        "n": 327,
+        "k": 1158
+      },
+      {
+        "name": "chair",
+        "texture": "PR_45_040_Dr_basecolor",
+        "n": 770,
+        "k": 1536
+      }
+    ],
+    "Stick_L": [
+      {
+        "name": "Stick_L",
+        "texture": "PR_45_040_Dr_basecolor",
+        "n": 72,
+        "k": 282
+      }
+    ],
+    "Stick_R": [
+      {
+        "name": "Stick_R",
+        "texture": "PR_45_040_Dr_basecolor",
+        "n": 72,
+        "k": 282
+      }
+    ],
+    "Soyo": [
+      {
+        "name": "body_Base_obj",
+        "texture": "PR_045_039_Ba_body_basecolor",
+        "n": 4239,
+        "k": 12516
+      },
+      {
+        "name": "body_Mask_obj",
+        "texture": "PR_045_039_Ba_body_basecolor",
+        "n": 177,
+        "k": 426
+      },
+      {
+        "name": "plug",
+        "texture": "PR_045_039_Ba_plug_basecolor",
+        "n": 158,
+        "k": 402
+      }
+    ],
+    "Anon": [
+      {
+        "name": "body_Mask_obj",
+        "texture": "PR_045_037_Gt_body_basecolor",
+        "n": 90,
+        "k": 216
+      },
+      {
+        "name": "body_Transparent_obj",
+        "texture": "PR_045_037_Gt_body_basecolor",
+        "n": 92,
+        "k": 300
+      },
+      {
+        "name": "body_Base_obj",
+        "texture": "PR_045_037_Gt_body_basecolor",
+        "n": 4938,
+        "k": 13572
+      },
+      {
+        "name": "plug",
+        "texture": "PR_045_037_Gt_plug_basecolor",
+        "n": 141,
+        "k": 402
+      }
+    ],
+    "Raana": [
+      {
+        "name": "body_Transparent_obj",
+        "texture": "PR_045_038_Gt_body_basecolor",
+        "n": 92,
+        "k": 300
+      },
+      {
+        "name": "body_Mask_obj",
+        "texture": "PR_045_038_Gt_body_basecolor",
+        "n": 135,
+        "k": 324
+      },
+      {
+        "name": "body_Base_obj",
+        "texture": "PR_045_038_Gt_body_basecolor",
+        "n": 4884,
+        "k": 12633
+      },
+      {
+        "name": "plug",
+        "texture": "PR_045_038_Gt_plug_basecolor",
+        "n": 168,
+        "k": 378
+      }
+    ]
+  },
+  "textures": [
+    "PR_mic_basecolor",
+    "PR_45_040_Dr_basecolor",
+    "PR_045_039_Ba_body_basecolor",
+    "PR_045_039_Ba_plug_basecolor",
+    "PR_045_037_Gt_body_basecolor",
+    "PR_045_037_Gt_plug_basecolor",
+    "PR_045_038_Gt_body_basecolor",
+    "PR_045_038_Gt_plug_basecolor"
+  ]
+}
