@@ -63,6 +63,69 @@ function checkPenlightGrips(){
   }finally{Object.assign(seat.o,saved)}
 }
 
+function checkEmptyHandPoses(){
+  const rig=__playerRig;
+  const saved={
+    hip:rig.hip.clone(), chest:rig.chest.clone(), head:rig.headM.position.clone(),
+    pens:rig.pens.map(p=>p.visible),
+    limbs:rig.limbs.map(l=>({E:l.E.clone(),W:l.W.clone(),grip:l.gripG.visible,finger:l.finger.visible,clap:l.clap||0}))
+  };
+  const camera=new THREE.OrthographicCamera(-8,8,4,-4,.1,25);
+  camera.position.set(0,2,10);camera.updateMatrixWorld();
+  const audience={visible:false,userData:{}};
+  try{
+    rig.hip.set(0,1.1,.62);rig.chest.set(0,1.68,.60);rig.headM.position.set(0,1.91,.60);
+    for(const p of rig.pens)p.visible=false;
+    for(const l of rig.limbs){l.gripG.visible=false;l.finger.visible=false;}
+    mayo.fans.player(rig,0,'empty-hand-test');
+    mayo.fans.draw(__scene,camera,audience,0,{house:1,front:1,rim:1,side:1,phase:0});
+    const body=__scene.getObjectByName('MyGO audience').children.find(m=>m.visible&&/body_base_obj$/i.test(m.name));
+    const avatar=mayo.cast[body.name.split(' · ')[0]];
+    const skin=avatar.skins.find(m=>/^body_base_obj$/i.test(m.name));
+    const {fanJoints,fanInfo}=body.geometry.attributes;
+    const shader={...THREE.ShaderLib.basic,uniforms:{}};
+    body.material.onBeforeCompile(shader);
+    const {data,width,height}=shader.uniforms.audienceBones.value.image;
+    const joint=name=>{
+      const bone=skin.skeleton.bones.indexOf(avatar.byName[name]);
+      const slot=skin.geometry.attributes.skinIndex.array.indexOf(bone);
+      if(bone<0||slot<0)throw Error('Missing hand joint '+name);
+      const matrix=new THREE.Matrix4();
+      return ()=>matrix.fromArray(data,Math.floor(fanInfo.getX(0)*height)*width*4+fanJoints.array[slot]*16);
+    };
+    const spine=joint('Spine2'), lHand=joint('LHand'), rHand=joint('RHand');
+    const scenarios=[
+      ['cheer', [-.31,1.34,.62], [-.15,1.87,.22], 0, .35, -.35],
+      ['clap',  [-.31,1.33,.61], [-.024,1.66,.265], 1, .75, -1],
+    ];
+    for(const [label,eL,wL,clap,minInward,maxStageZ] of scenarios){
+      rig.limbs[0].E.set(...eL); rig.limbs[0].W.set(...wL); rig.limbs[0].clap=clap;
+      rig.limbs[1].E.set(-eL[0],eL[1],eL[2]); rig.limbs[1].W.set(-wL[0],wL[1],wL[2]); rig.limbs[1].clap=clap;
+      mayo.fans.player(rig,0,'empty-hand-test');
+      mayo.fans.draw(__scene,camera,audience,0,{house:1,front:1,rim:1,side:1,phase:0});
+      for(const [side,hand] of [[-1,lHand],[1,rHand]]){
+        const inward=new THREE.Vector3(side,0,0).transformDirection(spine());
+        const palm=new THREE.Vector3(0,-1,0).transformDirection(hand());
+        const thumb=new THREE.Vector3(0,0,1).transformDirection(hand());
+        if(!(palm.dot(inward)>minInward && palm.z<=maxStageZ || (clap && palm.dot(inward)>minInward))){
+          throw Error(`Reversed empty palm on ${label} side=${side}: palm=${palm.toArray()}`);
+        }
+        if(!(thumb.dot(inward)>0)){
+          throw Error(`Reversed empty thumb on ${label} side=${side}: thumb=${thumb.toArray()}`);
+        }
+      }
+    }
+    return {checked:scenarios.length};
+  }finally{
+    rig.hip.copy(saved.hip);rig.chest.copy(saved.chest);rig.headM.position.copy(saved.head);
+    saved.pens.forEach((v,i)=>{rig.pens[i].visible=v});
+    saved.limbs.forEach((s,i)=>{
+      rig.limbs[i].E.copy(s.E);rig.limbs[i].W.copy(s.W);
+      rig.limbs[i].gripG.visible=s.grip;rig.limbs[i].finger.visible=s.finger;rig.limbs[i].clap=s.clap;
+    });
+  }
+}
+
 (async()=>{
   const browser = await chromium.launch({
     executablePath:'/Applications/'+app+'.app/Contents/MacOS/'+app,
@@ -185,6 +248,7 @@ function checkPenlightGrips(){
     await toggleCrowd(false);
     assert.equal((await audit()).count,wide.count);
     console.log('NPC penlight grips',await page.evaluate(checkPenlightGrips));
+    console.log('Empty-hand poses',await page.evaluate(checkEmptyHandPoses));
     await page.click('#liveMode');
     await page.waitForFunction(()=>mayo.performing);
     await page.click('#bgmBtn');await page.click('#bgmGo');

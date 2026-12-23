@@ -20,6 +20,8 @@ SONG = {"file": SONG_FILE, "position": 12.5, "playing": True, "loop": False}
 VOD = {"type": "vod", "bv": "BV1Q541167Qg", "p": 2, "sec": 20, "dm": False}
 LIVE = {"type": "live", "room_id": "22603245"}
 DOUYU = {"type": "live", "room_id": "288016", "provider": "douyu"}
+YOUTUBE_LIVE = {"type": "live", "room_id": "jfKfPfyJRdk", "provider": "youtube"}
+YOUTUBE_VOD = {"type": "vod", "id": "dQw4w9WgXcQ", "provider": "youtube", "sec": 42}
 FIXED_KEY = "test-fixed-room-live-admin-key-7bf284fc"
 FIXED_ROOM = {"code": "media01", "name": "固定舞台"}
 
@@ -50,11 +52,13 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
                 if message["event"] == event:
                     return message["payload"]
 
-    async def join(self, pid, *, modern=True, douyu=False, topic=ROOM, headers=None, name=None):
+    async def join(self, pid, *, modern=True, douyu=False, youtube=False, topic=ROOM, headers=None, name=None):
         socket = await self.client.ws_connect("/realtime", headers=headers or {"Origin": self.origin})
         capabilities = ["room_media"] if modern else []
         if douyu:
             capabilities.append("douyu_live")
+        if youtube:
+            capabilities.append("youtube_media")
         await self.send(socket, "phx_join", {
             "config": {"presence": {"key": pid}},
             "capabilities": capabilities,
@@ -63,6 +67,7 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply["status"], "ok")
         self.assertEqual("room_media" in reply["response"].get("capabilities", []), modern)
         self.assertEqual("douyu_live" in reply["response"].get("capabilities", []), douyu)
+        self.assertEqual("youtube_media" in reply["response"].get("capabilities", []), youtube)
         await self.send(socket, "presence", {"event": "track", "payload": {"n": pid if name is None else name}}, topic=topic)
         await self.read(socket, "presence_state")
         return socket
@@ -281,7 +286,7 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(isolated["song"])
 
     async def test_room_rejects_unrecognized_files_external_urls_and_invalid_timestamps(self):
-        host = await self.join("host", douyu=True)
+        host = await self.join("host", douyu=True, youtube=True)
         for kind, media in (
             ("song", {**SONG, "file": f"../{SONG_FILE}"}),
             ("song", {**SONG, "file": "unknown.mp3"}),
@@ -293,6 +298,11 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
             ("video", {**DOUYU, "room_id": 288016}),
             ("video", {**DOUYU, "provider": "example.org"}),
             ("video", {**DOUYU, "provider": None}),
+            ("video", {**YOUTUBE_LIVE, "room_id": "https://www.youtube.com/live/jfKfPfyJRdk"}),
+            ("video", {**YOUTUBE_LIVE, "room_id": "short"}),
+            ("video", {**YOUTUBE_VOD, "id": "https://youtu.be/dQw4w9WgXcQ"}),
+            ("video", {**YOUTUBE_VOD, "id": "bad<script>"}),
+            ("video", {**YOUTUBE_VOD, "sec": -5}),
             ("video", {**VOD, "bv": "BV<script>"}),
             ("video", {**VOD, "p": 0}),
             ("video", {**VOD, "delay": 60_000}),
@@ -337,10 +347,31 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
     async def test_douyu_requires_clients_to_declare_decoding_support(self):
         host = await self.join("old_host")
         await self.set_media(host, "video", DOUYU, "invalid_media")
-        late = await self.join("late", douyu=True)
+        await self.set_media(host, "video", YOUTUBE_LIVE, "invalid_media")
+        await self.set_media(host, "video", YOUTUBE_VOD, "invalid_media")
+        late = await self.join("late", douyu=True, youtube=True)
         state = await self.read(late, "room_media_state")
         self.assertIsNone(state["video"])
         self.assertEqual(state["revision"], 0)
+
+    async def test_youtube_live_and_vod_sync_and_hide_from_older_clients(self):
+        host = await self.join("host", youtube=True)
+        guest = await self.join("guest", youtube=True)
+        await self.read(guest, "room_media_state")
+        old_guest = await self.join("old_guest", douyu=True)
+        await self.read(old_guest, "room_media_state")
+
+        await self.set_media(host, "video", YOUTUBE_VOD)
+        vod_state = await self.read(guest, "room_media_state")
+        self.assertEqual(vod_state["video"], {**YOUTUBE_VOD, "at": vod_state["video"]["at"]})
+        self.assertIsNone((await self.read(old_guest, "room_media_state"))["video"])
+        async with self.client.get(f"/bilibili/vod/{VOD['bv']}/{VOD['p']}/source?room=media01") as response:
+            self.assertEqual(response.status, 404)
+
+        await self.set_media(host, "video", YOUTUBE_LIVE)
+        live_state = await self.read(guest, "room_media_state")
+        self.assertEqual(live_state["video"], {**YOUTUBE_LIVE, "at": live_state["video"]["at"]})
+        self.assertIsNone((await self.read(old_guest, "room_media_state"))["video"])
 
     async def test_legacy_host_video_is_bridged_and_guest_presence_cannot_change_it(self):
         old_host = await self.join("host", modern=False)
@@ -369,19 +400,21 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fixed_bilibili_and_douyu_restore_without_the_admin(self):
         await self.prepare_fixed_room()
-        for media in (LIVE, DOUYU):
+        for media in (LIVE, DOUYU, YOUTUBE_LIVE):
             with self.subTest(media=media):
-                viewer = await self.join("viewer", douyu=True)
+                viewer = await self.join("viewer", douyu=True, youtube=True)
                 await self.read(viewer, "room_media_state")
                 await self.set_media(viewer, "video", media, "host_only")
-                host = await self.join("host", douyu=True, headers=await self.login_fixed_admin(), name=" 舞台\n主  ")
+                host = await self.join(
+                    "host", douyu=True, youtube=True, headers=await self.login_fixed_admin(), name=" 舞台\n主  ",
+                )
                 await self.set_media(host, "song", SONG)
                 await self.set_media(host, "video", {**media, "actor": "spoofed", "url": "https://ignored.invalid/"})
                 await self.restart_fixed_server()
 
                 expected = {**media, "at": 0}
                 self.assertEqual(await self.fixed_video(), expected)
-                late = await self.join("late", douyu=True)
+                late = await self.join("late", douyu=True, youtube=True)
                 restored = await self.read(late, "room_media_state")
                 self.assertEqual(restored["video"], expected)
                 self.assertIsNone(restored["song"])
@@ -389,7 +422,7 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
                 old_viewer = await self.join("old_viewer")
                 self.assertEqual(
                     (await self.read(old_viewer, "room_media_state"))["video"],
-                    None if media == DOUYU else expected,
+                    None if media in (DOUYU, YOUTUBE_LIVE) else expected,
                 )
                 await late.close()
                 await old_viewer.close()
@@ -398,7 +431,7 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         store = ChatStore(self.fixed_path.with_name("room-chat.sqlite3"), {FIXED_ROOM["code"]})
         self.addAsyncCleanup(store.close)
         events = (await store.live_source_history())["events"]
-        self.assertEqual([event["provider"] for event in events], ["douyu", "bilibili"])
+        self.assertEqual([event["provider"] for event in events], ["youtube", "douyu", "bilibili"])
         self.assertTrue(all(event["actor"] == "舞台主" for event in events))
 
     async def test_fixed_live_stop_and_legacy_vod_clear_the_restorable_source(self):

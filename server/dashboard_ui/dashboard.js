@@ -542,8 +542,9 @@ const liveSourceActions = new Map([
   ["close", "关闭房间"],
 ]);
 const liveSourceProviders = new Map([
-  ["bilibili", { name: "B 站", base: "https://live.bilibili.com/" }],
-  ["douyu", { name: "斗鱼", base: "https://www.douyu.com/" }],
+  ["bilibili", { name: "B 站", base: "https://live.bilibili.com/", prefix: " #", valid: /^[1-9][0-9]{0,11}$/ }],
+  ["douyu", { name: "斗鱼", base: "https://www.douyu.com/", prefix: " #", valid: /^[1-9][0-9]{0,11}$/ }],
+  ["youtube", { name: "YouTube", base: "https://www.youtube.com/live/", prefix: " ", valid: /^[A-Za-z0-9_-]{11}$/ }],
 ]);
 
 function updateLiveSourcesControls() {
@@ -583,8 +584,8 @@ function renderLiveSources(events) {
     if (archived) roomCell.append(makeText("small", "已关闭", "all-chat-archived"));
     const linkCell = makeText("td", "", "live-source");
     const source = liveSourceProviders.get(provider);
-    if (source && typeof source_room_id === "string" && /^[1-9][0-9]{0,11}$/.test(source_room_id)) {
-      linkCell.append(externalLink(source.name + " #" + source_room_id, source.base + source_room_id));
+    if (source && typeof source_room_id === "string" && source.valid.test(source_room_id)) {
+      linkCell.append(externalLink(source.name + source.prefix + source_room_id, source.base + source_room_id));
     } else {
       linkCell.textContent = "—";
     }

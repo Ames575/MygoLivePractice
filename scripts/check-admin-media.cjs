@@ -21,7 +21,7 @@ async function openClient(browser, name) {
     const u=new URL(r.request().url());
     if (u.origin!==target.origin) {
       if (r.request().resourceType()==='document' &&
-          ['www.douyu.com','player.bilibili.com','www.bilibili.com','live.bilibili.com'].includes(u.hostname))
+          ['www.douyu.com','player.bilibili.com','www.bilibili.com','live.bilibili.com','www.youtube.com','www.youtube-nocookie.com'].includes(u.hostname))
         return r.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline player</title>'});
       return r.abort('blockedbyclient');
     }

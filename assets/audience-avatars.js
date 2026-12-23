@@ -450,9 +450,9 @@ window.createAudienceAvatars = function (T, cast) {
     const s = 2*i-1;
     return Q().setFromAxisAngle(up,s*Math.PI/2).multiply(Q().setFromAxisAngle(right,-1.12));
   });
-  const armFrame = Q();
+  const armFrame = Q(), openTurn = Q();
   const handFrame = new T.Matrix4(), handY = V(), handZ = V();
-  function arm(side, s, end, grip, pointing, pointingDir, rod, rail = 0, upright = true) {
+  function arm(side, s, end, grip, pointing, pointingDir, rod, rail = 0, upright = true, clap = 0) {
     dir.subVectors(end,elbow).normalize();
     if (pointing) dir.copy(pointingDir).normalize();
     if (rod) {
@@ -479,8 +479,17 @@ window.createAudienceAvatars = function (T, cast) {
       handZ.crossVectors(basis,handY).normalize();
       wrist.setFromRotationMatrix(handFrame.makeBasis(basis,handY,handZ));
     } else {
-      basis.copy(right).multiplyScalar(-s).applyQuaternion(torso);
-      wrist.setFromUnitVectors(basis,dir).multiply(torso);
+      // Start empty hands from a forward-reaching pronated frame instead of
+      // the sideways palms-down T pose, turning palms inward for claps/idle.
+      local.copy(up).applyQuaternion(torso);
+      const down = T.MathUtils.smoothstep(-dir.dot(local),-.05,.75);
+      const inward = Math.max(down,clap,grip?.75:0);
+      const supination = (-.45-.70*inward)*(1-rail);
+      armFrame.copy(torso)
+        .multiply(rot.setFromAxisAngle(up,s*Math.PI/2))
+        .multiply(openTurn.setFromAxisAngle(right,supination));
+      basis.copy(right).multiplyScalar(-s).applyQuaternion(armFrame);
+      wrist.setFromUnitVectors(basis,dir).multiply(armFrame);
     }
     if (rail) {
       // Lay the palm across the top of the rail and fold the fingers on the stage side.
@@ -493,7 +502,7 @@ window.createAudienceAvatars = function (T, cast) {
       palm.z-=.026*rail;
     }
     if (rod) palm.addScaledVector(handY,.019*size);
-    const frame = rod && upright ? armFrame.multiplyQuaternions(torso, gripFrames[s>0?1:0]) : torso;
+    const frame = !rod ? armFrame : upright ? armFrame.multiplyQuaternions(torso, gripFrames[s>0?1:0]) : torso;
     segment(side+'Arm',side+'ForeArm',shoulder,elbow,frame,true);
     segment(side+'ForeArm',side+'Hand',elbow,palm,frame,true);
     place(side+'Hand',palm,wrist);
@@ -597,7 +606,7 @@ window.createAudienceAvatars = function (T, cast) {
       const rail = stick || l.finger.visible || l.gripG.visible ? 0 :
         1-T.MathUtils.smoothstep(Math.hypot(l.W.y-1.13,l.W.z-.22),.024,.136);
       const goal = l.bumpWeight ? bump(l,side) : l.W;
-      arm(side,l.s,goal,!!stick||l.gripG.visible,l.finger.visible,diff.subVectors(l.tip,l.W),axis,rail,l.uprightGrip);
+      arm(side,l.s,goal,!!stick||l.gripG.visible,l.finger.visible,diff.subVectors(l.tip,l.W),axis,rail,l.uprightGrip,l.clap||0);
     }
     const raised = Math.max(rig.limbs[0].W.y,rig.limbs[1].W.y)-rig.chest.y;
     const cheer = .12+.31*T.MathUtils.smoothstep(raised,-.2,.26);

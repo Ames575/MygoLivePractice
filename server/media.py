@@ -7,8 +7,10 @@ from dataclasses import dataclass
 
 MEDIA_CAPABILITY = "room_media"
 DOUYU_CAPABILITY = "douyu_live"
+YOUTUBE_CAPABILITY = "youtube_media"
 BVID = re.compile(r"BV[A-Za-z0-9]{10}")
 LIVE_ROOM_ID = re.compile(r"[1-9][0-9]{0,11}")
+YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
 def now_ms() -> int:
@@ -35,19 +37,27 @@ def _video(media: dict) -> dict:
     if mode == "live":
         room_id = media.get("room_id")
         provider = media.get("provider", "bilibili")
-        if provider not in ("bilibili", "douyu"):
+        if provider not in ("bilibili", "douyu", "youtube"):
             raise ValueError("unknown live provider")
-        if not isinstance(room_id, str) or not LIVE_ROOM_ID.fullmatch(room_id):
+        valid_id = YOUTUBE_ID if provider == "youtube" else LIVE_ROOM_ID
+        if not isinstance(room_id, str) or not valid_id.fullmatch(room_id):
             raise ValueError("invalid live room ID")
-        if provider == "douyu":
+        if provider in ("douyu", "youtube"):
             return {"type": "live", "room_id": room_id, "provider": provider}
         return {"type": "live", "room_id": room_id}
+
+    if mode == "vod" and media.get("provider") == "youtube":
+        video_id = media.get("id")
+        if not isinstance(video_id, str) or not YOUTUBE_ID.fullmatch(video_id):
+            raise ValueError("invalid YouTube video")
+        return {"type": "vod", "provider": "youtube", "id": video_id, "sec": _number(media.get("sec"), 36000)}
 
     bv = media.get("bv")
     page = media.get("p")
     danmaku = media.get("dm")
     if (
         mode != "vod"
+        or media.get("provider", "bilibili") != "bilibili"
         or not isinstance(bv, str)
         or not BVID.fullmatch(bv)
         or type(page) is not int
@@ -105,6 +115,6 @@ class RoomMedia:
         }
 
     def legacy_vod(self) -> dict | None:
-        if self.video is None or self.video["type"] != "vod":
+        if self.video is None or self.video["type"] != "vod" or self.video.get("provider") == "youtube":
             return None
         return {key: self.video[key] for key in ("bv", "p", "dm", "sec", "at")}

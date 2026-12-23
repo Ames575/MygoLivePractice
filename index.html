@@ -159,7 +159,7 @@
 <div id="vidPanel" class="sheet" data-nosnippet>
   <div class="tabp on">
     <div class="row" style="gap:6px">
-      <input id="biliIn" type="text" aria-label="B 站视频、直播或斗鱼直播链接" placeholder="B 站视频、直播或斗鱼直播链接" autocomplete="off" spellcheck="false">
+      <input id="biliIn" type="text" aria-label="B 站、YouTube 视频/直播或斗鱼直播链接" placeholder="B 站、YouTube 视频/直播或斗鱼直播链接" autocomplete="off" spellcheck="false">
     </div>
     <div class="row" id="biliTimeRow" hidden>
       <label for="syncTimeIn" id="syncTimeLbl">播放起点</label>
@@ -221,7 +221,7 @@
     <div class="btns" id="biliActRow" hidden>
       <button id="biliClose" class="ghostBtn" type="button">✕ 关闭视频</button>
     </div>
-    <p class="hint" id="vidTip">可以直接点击画面操作 B 站播放器。捕获标签页时，可以先打开原视频的网页全屏。</p>
+    <p class="hint" id="vidTip">可以直接点击画面操作 B 站 / YouTube 播放器。捕获标签页时，可以先打开原视频的网页全屏。</p>
     <p class="hint" id="biliLiveStatus" role="status" hidden></p>
   </div>
 </div>
@@ -701,7 +701,7 @@
 </dialog>
 <div id="layoutPark" hidden></div>
 
-<script src="./assets/language-static.js?v=1"></script>
+<script src="./assets/language-static.js?v=2"></script>
 <script src="./assets/three.min.js"></script>
 <script src="./assets/mayoiuta-crowd.js?v=3"></script>
 <script src="./assets/concert-catalog.js?v=1"></script>
@@ -709,20 +709,20 @@
 <script src="./assets/room-voice.js?v=i18n-1"></script>
 <script src="./assets/room-connection.js?v=1"></script>
 <script src="./assets/room-chat.js?v=i18n-1"></script>
-<script src="./assets/room-media.js?v=i18n-1"></script>
+<script src="./assets/room-media.js?v=i18n-2"></script>
 <script src="./assets/room-directory.js?v=i18n-1"></script>
-<script src="./assets/simulator.js?v=i18n-1"></script>
+<script src="./assets/simulator.js?v=i18n-2"></script>
 
 <script src="./music/playlist.js?v=concert-1"></script>
 <script defer data-stage-export="createConcertAssets" src="./assets/concert-assets.js?v=1"></script>
 <script defer data-stage-export="buildMayoStage" src="./assets/mayoiuta-stage.js?v=stage-3"></script>
 <script defer data-stage-export="createMayoContacts" src="./assets/mayoiuta-contact.js?v=stage-3"></script>
 <script defer data-stage-export="createMayoMotion" src="./assets/mayoiuta-idle.js?v=3"></script>
-<script defer data-stage-export="createAudienceAvatars" src="./assets/audience-avatars.js?v=i18n-1"></script>
+<script defer data-stage-export="createAudienceAvatars" src="./assets/audience-avatars.js?v=i18n-2"></script>
 <script defer data-stage-export="createMayoViews" src="./assets/mayoiuta-views.js?v=i18n-1"></script>
 <script defer data-stage-export="requestConcertStage" src="./assets/mayoiuta.js?v=i18n-1" onerror="window.__stageLoadFailed?.()"></script>
 <script src="./assets/music-player.js?v=i18n-1"></script>
-<script src="./assets/background-video.js?v=i18n-1"></script>
+<script src="./assets/background-video.js?v=i18n-3"></script>
 
 <script src="./assets/fullscreen.js?v=i18n-1"></script>
 

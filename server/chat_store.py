@@ -10,11 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unicodedata import category
 
-from .media import LIVE_ROOM_ID, now_ms
+from .media import LIVE_ROOM_ID, YOUTUBE_ID, now_ms
 
 
 PAGE_SIZE = 100
-_LIVE_ORIGINS = {"bilibili": "https://live.bilibili.com", "douyu": "https://www.douyu.com"}
+_LIVE_ORIGINS = {
+    "bilibili": "https://live.bilibili.com",
+    "douyu": "https://www.douyu.com",
+    "youtube": "https://www.youtube.com/live",
+}
 
 
 class ChatStore:
@@ -84,21 +88,23 @@ class ChatStore:
                         text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200)
                     )
                 """)
-                connection.execute("""
-                    CREATE TABLE IF NOT EXISTS fixed_room_live_events (
-                        id INTEGER PRIMARY KEY,
-                        room_key TEXT NOT NULL REFERENCES chat_rooms (room_key),
-                        action TEXT NOT NULL CHECK (action IN ('set', 'stop', 'replace', 'close')),
-                        provider TEXT NOT NULL CHECK (provider IN ('bilibili', 'douyu')),
-                        source_room_id TEXT NOT NULL CHECK (
-                            source_room_id GLOB '[1-9]*' AND source_room_id NOT GLOB '*[^0-9]*'
-                            AND length(source_room_id) <= 12
-                        ),
-                        source_url TEXT NOT NULL,
-                        actor TEXT,
-                        at INTEGER NOT NULL
-                    )
-                """)
+                existing_events_sql = connection.execute(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fixed_room_live_events'"
+                ).fetchone()
+                if existing_events_sql is not None and "'youtube'" not in existing_events_sql[0]:
+                    connection.execute("DROP INDEX IF EXISTS fixed_room_live_event_room_id")
+                    connection.execute("ALTER TABLE fixed_room_live_events RENAME TO fixed_room_live_events_legacy")
+                    ChatStore._create_live_events_table(connection)
+                    connection.execute("""
+                        INSERT INTO fixed_room_live_events (
+                            id, room_key, action, provider, source_room_id, source_url, actor, at
+                        )
+                        SELECT id, room_key, action, provider, source_room_id, source_url, actor, at
+                        FROM fixed_room_live_events_legacy
+                    """)
+                    connection.execute("DROP TABLE fixed_room_live_events_legacy")
+                else:
+                    ChatStore._create_live_events_table(connection)
                 connection.execute("""
                     CREATE INDEX IF NOT EXISTS fixed_room_live_event_room_id
                     ON fixed_room_live_events (room_key, id)
@@ -223,6 +229,34 @@ class ChatStore:
         }
 
     @staticmethod
+    def _create_live_events_table(connection):
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS fixed_room_live_events (
+                id INTEGER PRIMARY KEY,
+                room_key TEXT NOT NULL REFERENCES chat_rooms (room_key),
+                action TEXT NOT NULL CHECK (action IN ('set', 'stop', 'replace', 'close')),
+                provider TEXT NOT NULL CHECK (provider IN ('bilibili', 'douyu', 'youtube')),
+                source_room_id TEXT NOT NULL,
+                source_url TEXT NOT NULL,
+                actor TEXT,
+                at INTEGER NOT NULL,
+                CHECK (
+                    (
+                        provider IN ('bilibili', 'douyu')
+                        AND source_room_id GLOB '[1-9]*'
+                        AND source_room_id NOT GLOB '*[^0-9]*'
+                        AND length(source_room_id) <= 12
+                    )
+                    OR (
+                        provider = 'youtube'
+                        AND length(source_room_id) = 11
+                        AND source_room_id NOT GLOB '*[^-0-9A-Za-z_]*'
+                    )
+                )
+            )
+        """)
+
+    @staticmethod
     def _active_live_source(connection, room_key):
         row = connection.execute("""
             SELECT action, provider, source_room_id
@@ -268,9 +302,10 @@ class ChatStore:
     ) -> None:
         """Commit a live selection or clear any live source for an active fixed generation."""
         if action == "set":
+            valid_id = YOUTUBE_ID if provider == "youtube" else LIVE_ROOM_ID
             if (
                 not isinstance(provider, str) or provider not in _LIVE_ORIGINS
-                or not isinstance(source_room_id, str) or LIVE_ROOM_ID.fullmatch(source_room_id) is None
+                or not isinstance(source_room_id, str) or valid_id.fullmatch(source_room_id) is None
             ):
                 raise ValueError("Invalid live source")
         elif action not in ("stop", "replace") or provider is not None or source_room_id is not None:

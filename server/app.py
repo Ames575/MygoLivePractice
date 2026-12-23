@@ -208,8 +208,8 @@ def create_app(
             video = state["video"] if state else None
             return (
                 video is not None and video["type"] == "vod"
-                and video["bv"] == request.match_info["bvid"]
-                and str(video["p"]) == request.match_info["page"]
+                and video.get("bv") == request.match_info["bvid"]
+                and str(video.get("p")) == request.match_info["page"]
             )
 
         if not selected_source_matches():

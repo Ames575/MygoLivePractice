@@ -26,6 +26,7 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
     ready: false,
     supported: false,
     douyu: false,
+    youtube: false,
     host: false,
     canControl: false,
     host_id: null,
@@ -56,6 +57,7 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
     set(kind, media) {
       if (!roomMediaState.ready || !roomMediaState.canControl || !room.joined || !connected()) return false;
       if (kind === "video" && media?.provider === "douyu" && !roomMediaState.douyu) return false;
+      if (kind === "video" && media?.provider === "youtube" && !roomMediaState.youtube) return false;
       const ref = String(++room.refN);
       try {
         room.ws.send(
@@ -196,6 +198,7 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
       canControl: false,
       supported: response?.capabilities?.includes("room_media") === true,
       douyu: response?.capabilities?.includes("douyu_live") === true,
+      youtube: response?.capabilities?.includes("youtube_media") === true,
     });
   }
 

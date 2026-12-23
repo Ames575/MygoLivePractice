@@ -17,7 +17,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from . import circle_rules as rules
 from .admin import ROOM_CODE, AdminAccess
 from .chat_store import ChatStore
-from .media import DOUYU_CAPABILITY, MEDIA_CAPABILITY, RoomMedia, now_ms
+from .media import DOUYU_CAPABILITY, MEDIA_CAPABILITY, YOUTUBE_CAPABILITY, RoomMedia, now_ms
 from .circle_rules import (
     CIRCLE_ACK_LIMIT, CIRCLE_AUTH_CAPABILITY, CIRCLE_CAPABILITIES, CIRCLE_CAPABILITY,
     CIRCLE_MAX, CIRCLE_OPS, CIRCLE_REQUEST_MEMORY,
@@ -43,7 +43,7 @@ READ_BURST = 16
 WRITE_BURST = 8
 CAPABILITIES = frozenset(
     {
-        "action_batch", "roster_delta", MEDIA_CAPABILITY, DOUYU_CAPABILITY, VOICE_CAPABILITY,
+        "action_batch", "roster_delta", MEDIA_CAPABILITY, DOUYU_CAPABILITY, YOUTUBE_CAPABILITY, VOICE_CAPABILITY,
         CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY, "circle_wall_consent", "chat_ack",
     }
 )
@@ -454,11 +454,14 @@ class RoomRelay:
         peers = (new_peer,) if new_peer is not None else room.peers.values()
         host_id = self.voice.host_id(topic)
         messages = {}
-        is_douyu = room.media.video is not None and room.media.video.get("provider") == "douyu"
+        provider = room.media.video.get("provider") if room.media.video is not None else None
         for peer in peers:
             if peer.presence is None or MEDIA_CAPABILITY not in peer.capabilities:
                 continue
-            show_video = not is_douyu or DOUYU_CAPABILITY in peer.capabilities
+            show_video = (
+                (provider != "douyu" or DOUYU_CAPABILITY in peer.capabilities)
+                and (provider != "youtube" or YOUTUBE_CAPABILITY in peer.capabilities)
+            )
             can_control = self._can_control_room(peer, host_id)
             key = (show_video, can_control)
             if key not in messages:
@@ -515,9 +518,10 @@ class RoomRelay:
         if (
             kind == "video"
             and isinstance(media, dict)
-            and media.get("type") == "live"
-            and media.get("provider") == "douyu"
-            and DOUYU_CAPABILITY not in peer.capabilities
+            and (
+                (media.get("type") == "live" and media.get("provider") == "douyu" and DOUYU_CAPABILITY not in peer.capabilities)
+                or (media.get("provider") == "youtube" and YOUTUBE_CAPABILITY not in peer.capabilities)
+            )
         ):
             return "invalid_media"
         room = self._rooms[topic]

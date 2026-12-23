@@ -10,13 +10,22 @@
     "重新连接直播": "配信に再接続",
     "在斗鱼打开": "DouYu で開く",
     "在斗鱼打开直播": "DouYu で配信を開く",
+    "在 YouTube 打开": "YouTube で開く",
+    "YouTube ↗": "YouTube ↗",
     "直播间暂未开播": "配信はまだ始まっていません",
+    "该 YouTube 视频限制站外嵌入，请在 YouTube 打开": "この YouTube 動画は外部サイトでの埋め込み再生が制限されています。YouTube で開いてください",
+    "该 YouTube 视频限制站外嵌入，请点击「在 YouTube 打开」": "この YouTube 動画は埋め込み再生が制限されています。「YouTube で開く」を押してください",
+    "已将 YouTube 视频加载到舞台背景板，点击画面播放即可！": "YouTube の動画を背景スクリーンに読み込みました！再生ボタンを押してください",
     "时长不可用": "長さ不明",
     "斗鱼直播": "DouYu の配信",
+    "YouTube 直播": "YouTube の配信",
+    "YouTube 视频": "YouTube の動画",
     "B 站直播": "bilibili の配信",
     "B 站视频": "bilibili の動画",
     "请输入 B 站视频、直播或斗鱼直播链接": "bilibili の動画・配信または DouYu の配信 URL を入力してください",
+    "请输入 B 站、YouTube 视频/直播或斗鱼直播链接": "bilibili・YouTube の動画・配信または DouYu の配信 URL を入力してください",
     "当前联机服务器还不支持斗鱼直播": "接続中のサーバーは DouYu の配信に対応していません",
+    "当前联机服务器还不支持 YouTube": "接続中のサーバーは YouTube に対応していません",
     "未找到斗鱼房间，请试试带房间号的链接": "DouYu の配信が見つかりません。ルーム番号を含む URL をお試しください"
   });
   const vidBtn = $("vidBtn"), panel = $("vidPanel"),
@@ -40,6 +49,14 @@
   const liveOrigin = "https://www.bilibili.com";
   const douyuOrigin = "https://www.douyu.com";
   const douyuHosts = new Set(["www.douyu.com", "m.douyu.com", "douyu.com"]);
+  const youtubeEmbedOrigin = "https://www.youtube.com";
+  const youtubeMessageOrigins = new Set(["https://www.youtube.com", "https://www.youtube-nocookie.com"]);
+  const youtubeHosts = new Set([
+    "www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com",
+    "youtu.be", "www.youtube-nocookie.com", "youtube-nocookie.com"
+  ]);
+  const youtubeVideoId = value => /^[A-Za-z0-9_-]{11}$/.test(value || "") ? value : null;
+  const youtubeIdOf = media => media?.provider === "youtube" ? (media.type === "live" ? media.room_id : media.id) : "";
   const liveRoomId = value => /^[1-9]\d{0,11}$/.test(value || "");
   // Bilibili redirects these Singapore Major rooms to two aliases of the same page.
   const eventLiveRooms = {"34":"21622808", "35":"21622811"};
@@ -69,8 +86,57 @@
   let ejectVideoMuted = false;
   let ejectedFallbackFrame = null;
   let liveVolume = 80;
+  let youtubeReady = false;
+  let youtubeIsLive = false;
+  let youtubeTitle = "";
+  let youtubeDuration = 0;
+  let youtubeListenTimer = 0;
+  let youtubeAutoSeekAt = 0;
+  let youtubePlayRetryAt = 0;
+  const youtubePromotedLiveIds = new Set();
+
+  function resetYoutubeState() {
+    clearInterval(youtubeListenTimer);
+    youtubeListenTimer = 0;
+    youtubeReady = false;
+    youtubeIsLive = false;
+    youtubeTitle = "";
+    youtubeDuration = 0;
+    youtubeAutoSeekAt = 0;
+    youtubePlayRetryAt = 0;
+  }
+
+  function sendYoutubeCommand(frame, func, args = []) {
+    frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), youtubeEmbedOrigin);
+  }
+
+  function startYoutubeListening(frame) {
+    clearInterval(youtubeListenTimer);
+    const ping = () => {
+      if (currentFrame !== frame || youtubeReady) {
+        clearInterval(youtubeListenTimer);
+        youtubeListenTimer = 0;
+        return;
+      }
+      frame.contentWindow?.postMessage(
+        JSON.stringify({ event: "listening", id: 1, channel: "widget" }),
+        youtubeEmbedOrigin
+      );
+    };
+    ping();
+    let tries = 0;
+    youtubeListenTimer = setInterval(() => {
+      if (++tries > 16) {
+        clearInterval(youtubeListenTimer);
+        youtubeListenTimer = 0;
+        return;
+      }
+      ping();
+    }, 500);
+  }
 
   async function fetchMediaTitle(media) {
+    if (media.provider === "youtube") return youtubeTitle;
     if (!/^https?:$/.test(location.protocol)) return "";
     const provider = media.provider === "douyu" ? "douyu" : "bilibili";
     const path = media.type === "live"
@@ -124,14 +190,43 @@
     } catch {}
   }
 
+  function parseYoutubeSec(url) {
+    const raw = (url.searchParams.get("t") || url.searchParams.get("start") || "").trim();
+    if (!raw) return 0;
+    const hms = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i);
+    if (hms && (hms[1] || hms[2] || hms[3])) {
+      const sec = (parseInt(hms[1] || "0", 10) * 3600) +
+        (parseInt(hms[2] || "0", 10) * 60) +
+        parseInt(hms[3] || "0", 10);
+      return Math.max(0, Math.min(36000, sec));
+    }
+    return parseSec(raw);
+  }
+
   function parseVideoSource(raw) {
-    const s = (raw || "").trim();
+    const trimmed = (raw || "").trim();
+    const s = (trimmed.match(/https?:\/\/[^\s"'<>]+/i)?.[0] || trimmed).trim();
     const bv = value => /^BV[0-9A-Za-z]{10}$/i.test(value||"") ? "BV"+value.slice(2) : null;
     const standalone = s.match(/^(BV[0-9A-Za-z]{10})(?:\?.*)?$/i);
     let url;
     try { url = new URL(standalone ? "https://www.bilibili.com/video/"+s : /^https?:\/\//i.test(s) ? s : "https://"+s); }
     catch { return null; }
     if (!/^https?:$/.test(url.protocol)||url.username||url.password||url.port) return null;
+    if (youtubeHosts.has(url.hostname)) {
+      if (url.hostname === "youtu.be") {
+        const yt = youtubeVideoId(url.pathname.match(/^\/([^/]+)\/?$/)?.[1]);
+        return yt ? { type: "vod", provider: "youtube", id: yt, sec: parseYoutubeSec(url) } : null;
+      }
+      const liveId = youtubeVideoId(url.pathname.match(/^\/live\/([^/]+)\/?$/)?.[1]);
+      if (liveId) return { type: "live", provider: "youtube", room_id: liveId };
+      let yt = null;
+      if (url.pathname === "/watch" || url.pathname === "/watch/") {
+        yt = youtubeVideoId(url.searchParams.get("v"));
+      } else {
+        yt = youtubeVideoId(url.pathname.match(/^\/(?:embed|shorts|v)\/([^/]+)\/?$/)?.[1]);
+      }
+      return yt ? { type: "vod", provider: "youtube", id: yt, sec: parseYoutubeSec(url) } : null;
+    }
     if(douyuHosts.has(url.hostname)){
       const direct=url.pathname.match(/^\/(?:room\/share\/)?([1-9]\d{0,11})\/?$/)?.[1];
       if(direct)return {type:"live",provider:"douyu",room_id:direct};
@@ -183,6 +278,11 @@
   }
 
   function sourceUrl(media) {
+    if (media.provider === "youtube") {
+      return media.type === "live"
+        ? "https://www.youtube.com/live/" + media.room_id
+        : "https://www.youtube.com/watch?v=" + media.id;
+    }
     if (media.type==="live") {
       const origin=media.provider==="douyu"?douyuOrigin:"https://live.bilibili.com";
       return origin+"/"+media.room_id;
@@ -203,7 +303,7 @@
     vidBtn.textContent = openingPlayer ? T("📺 正在打开视频") :
       active ? (mode === "capture" ? T("🖥️ 共有中") : T("📺 再生中")) : T("📺 背景動画");
     vidBtn.classList.toggle("playing", active);
-    inp.placeholder=T("B 站视频、直播或斗鱼直播链接");
+    inp.placeholder=T("B 站、YouTube 视频/直播或斗鱼直播链接");
     inp.setAttribute("aria-label", inp.placeholder);
     inp.disabled=!canSet;
     timeRow.hidden=!state.joined||!canSet||live;
@@ -217,26 +317,35 @@
     closeBtn.disabled=!canSet;
     captureControls.hidden=state.joined;
     syncSeekSource(state);
-    syncCatchRow.hidden=!canSet||!currentMedia||(!state.joined&&currentMedia.type!=="live");
-    syncCatchBtn.textContent=currentMedia?.type==="live" ?
-      (liveNotice==="muted"||liveNotice==="blocked" ? T("启用本机声音") : T("重新连接直播")) :
-      T("同步当前进度");
+    const douyu=currentMedia?.provider==="douyu";
+    const youtube=currentMedia?.provider==="youtube";
+    const effectiveLive=currentMedia?.type==="live"||(youtube&&youtubeIsLive);
+    const needsSound=liveNotice==="muted"||liveNotice==="blocked";
+    syncCatchRow.hidden=!canSet||!currentMedia||(!state.joined&&!effectiveLive&&!needsSound);
+    syncCatchBtn.textContent=needsSound ? T("启用本机声音") :
+      effectiveLive ? T("重新连接直播") : T("同步当前进度");
     external.hidden=!currentMedia;
     if(currentMedia)external.href=sourceUrl(currentMedia);
-    const douyu=currentMedia?.provider==="douyu";
-    external.textContent=T(douyu?"在斗鱼打开":"在 B 站打开");
-    douyuWatch.hidden=canSet||!douyu;
+    external.textContent=T(douyu?"在斗鱼打开":youtube?"在 YouTube 打开":"在 B 站打开");
+    const showGuestWatch=!canSet&&(douyu||(youtube&&liveNotice==="embed_blocked"));
+    douyuWatch.hidden=!showGuestWatch;
     if(douyuWatch.hidden)douyuWatch.removeAttribute("href");
     else douyuWatch.href=sourceUrl(currentMedia);
-    douyuWatch.textContent=T("斗鱼 ↗");
-    douyuWatch.setAttribute("aria-label",T("在斗鱼打开直播"));
-    if(currentFrame)currentFrame.title=T(douyu?"斗鱼直播":currentMedia?.type==="live"?"B 站直播":"B 站视频");
-    if(currentFrame?.dataset.roomVideo){
-      const canActivateLive=canSet&&currentMedia?.type==="live"&&(douyu||liveNotice==="muted"||liveNotice==="blocked");
-      currentFrame.style.pointerEvents=canActivateLive?"auto":"none";
+    douyuWatch.textContent=T(douyu?"斗鱼 ↗":"YouTube ↗");
+    douyuWatch.setAttribute("aria-label",T(douyu?"在斗鱼打开直播":"在 YouTube 打开"));
+    if(currentFrame){
+      currentFrame.title=T(
+        douyu ? "斗鱼直播" :
+        youtube ? (effectiveLive ? "YouTube 直播" : "YouTube 视频") :
+        currentMedia?.type==="live" ? "B 站直播" : "B 站视频"
+      );
     }
-    liveStatus.hidden=liveNotice!=="offline";
-    liveStatus.textContent=T("直播间暂未开播");
+    if(currentFrame?.dataset.roomVideo){
+      const canActivateFrame=canSet&&((currentMedia?.type==="live"&&(douyu||needsSound))||(youtube&&needsSound));
+      currentFrame.style.pointerEvents=canActivateFrame?"auto":"none";
+    }
+    liveStatus.hidden=liveNotice!=="offline"&&liveNotice!=="embed_blocked";
+    liveStatus.textContent=T(liveNotice==="embed_blocked"?"该 YouTube 视频限制站外嵌入，请在 YouTube 打开":"直播间暂未开播");
     vidTip.hidden=state.joined;
     capBtn.textContent = (active && mode === "capture")
       ? T("🔄 キャプチャ画面を切り替え")
@@ -369,7 +478,7 @@
   }
 
   function nativeKey(media) {
-    return media?.type==="vod"?media.bv+"/"+media.p:"";
+    return media?.type==="vod"&&media.provider!=="youtube"&&media.bv?media.bv+"/"+media.p:"";
   }
 
   function nativeSourceExpired(source) {
@@ -578,6 +687,7 @@
       holder=newNativeVideo(media,source);
     }
     releaseNative(nativeStage);
+    resetYoutubeState();
     nativeStage=holder;
     updateNativePhotoAudio(holder);
     currentMedia=media;
@@ -628,6 +738,13 @@
 
   async function loadSeekDuration() {
     if(!seekSource||seekDuration||seekLookup)return;
+    if(seekSource.startsWith("youtube:")){
+      if(youtubeDuration>1){
+        seekDuration=youtubeDuration;
+        renderSeek();
+      }
+      return;
+    }
     const controller=new AbortController();
     seekLookup=controller;
     renderSeek();
@@ -646,18 +763,26 @@
     }
   }
 
+  function seekKey(media) {
+    if(!media||media.type!=="vod")return "";
+    if(media.provider==="youtube")return youtubeIsLive?"":"youtube:"+media.id;
+    return media.bv+"/"+media.p;
+  }
+
   function syncSeekSource(state) {
     const media=state.ready&&state.canControl&&state.video?.type==="vod"?state.video:null;
-    const source=media?media.bv+"/"+media.p:"";
+    const source=seekKey(media);
     if(source!==seekSource){
       seekLookup?.abort();
       seekLookup=null;
       seekSource=source;
-      seekDuration=0;
+      seekDuration=source.startsWith("youtube:")&&youtubeDuration>1?youtubeDuration:0;
       clearTimeout(seekSubmitTimer);
       seekSubmitTimer=0;
       seekFrom=null;
       if(source)loadSeekDuration();
+    }else if(source.startsWith("youtube:")&&youtubeDuration>1&&seekDuration!==youtubeDuration){
+      seekDuration=youtubeDuration;
     }
     renderSeek();
   }
@@ -679,7 +804,10 @@
       seekFrom=null;
       const {ready,canControl,video}=room.state;
       if(ready&&canControl&&video?.type==="vod"&&key===roomVideoKey){
-        room.set("video",{...video,sec,dm:false});
+        const next=video.provider==="youtube"
+          ? {type:"vod",provider:"youtube",id:video.id,sec}
+          : {...video,sec,dm:false};
+        room.set("video",next);
       }
     },150);
   });
@@ -698,22 +826,63 @@
     releaseNative(previousNative);
     stopCaptureOnly();
     const live=media.type==="live";
+    const youtube=media.provider==="youtube";
+    const ytId=youtubeIdOf(media);
+    if(
+      shared && youtube && active && mode==="bili" &&
+      currentFrame?.dataset.youtubeId===ytId &&
+      currentFrame.dataset.roomVideo==="vod" && !ejectedFallbackFrame &&
+      ((!live && !youtubeIsLive && youtubeReady) || (live && youtubeIsLive))
+    ){
+      currentMedia=media;
+      if(shared)currentFrame.dataset.roomVideo=media.type;
+      if(live)youtubeIsLive=true;
+      if(shared && !live && !youtubeIsLive && youtubeReady){
+        youtubeAutoSeekAt=Date.now();
+        sendYoutubeCommand(currentFrame,"seekTo",[Math.max(0,roomPosition(media)),true]);
+        sendYoutubeCommand(currentFrame,"playVideo");
+      }
+      openingPlayer=false;
+      updUI();
+      return;
+    }
+    resetYoutubeState();
+    if(youtube&&live)youtubeIsLive=true;
     const douyu=live&&media.provider==="douyu";
     const sharedVod=shared&&!live;
     const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||
       (/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
-    const legacyMobileVod=sharedVod&&appleMobile;
+    const legacyMobileVod=sharedVod&&!youtube&&appleMobile;
     const android=/Android/.test(navigator.userAgent);
-    const mobileVod=legacyMobileVod||(sharedVod&&android);
+    const mobileVod=legacyMobileVod||(sharedVod&&!youtube&&android);
     const mobileDouyu=douyu&&(appleMobile||android);
     let player="https://player.bilibili.com/player.html";
-    if(douyu){
+    if(youtube){
+      player=youtubeEmbedOrigin+"/embed/"+ytId;
+    }else if(douyu){
       player=mobileDouyu?"https://m.douyu.com/"+media.room_id:sourceUrl(media)+"#js-player-video-first";
     }else if(live)player=liveOrigin+"/blackboard/live/live-activity-player.html";
     // Bilibili's redirected player can leave the screen blank in iOS WebKit.
     else if(legacyMobileVod)player=liveOrigin+"/blackboard/html5mobileplayer.html";
     const src=new URL(player);
-    if(!douyu){
+    if(youtube){
+      const startSec=!live?Math.floor(shared?roomPosition(media):(media.sec||0)):0;
+      const params={
+        autoplay:live||shared?1:0,
+        controls:shared?0:1,
+        rel:0,
+        playsinline:1,
+        iv_load_policy:3,
+        enablejsapi:1
+      };
+      if(shared){
+        params.disablekb=1;
+        params.fs=0;
+      }
+      if(!live&&startSec>0)params.start=startSec;
+      if(/^https?:$/.test(location.protocol))params.origin=location.origin;
+      src.search=new URLSearchParams(params);
+    }else if(!douyu){
       const params=live ? {cid:media.room_id,enableCtrlUI:shared?0:1,enableAutoPlayTips:shared&&!room.state.canControl?0:1,danmaku:0,entrance:0,recommend:0} :
         {isOutside:"true",bvid:media.bv,p:media.p,t:Math.floor(shared?roomPosition(media):media.sec),high_quality:1,
          danmaku:0,autoplay:mobileVod?"true":shared?1:0,muted:0};
@@ -722,8 +891,11 @@
       src.search=new URLSearchParams(params);
     }
     const ifr = document.createElement("iframe");
-    ifr.src = src.href;
-    if(douyu){
+    ifr.referrerPolicy = youtube ? "strict-origin-when-cross-origin" : "no-referrer";
+    if(youtube){
+      ifr.dataset.provider="youtube";
+      ifr.dataset.youtubeId=ytId;
+    }else if(douyu){
       ifr.dataset.provider="douyu";
       ifr.classList.toggle("douyu-compact",!mobileDouyu);
       ifr.setAttribute("sandbox","allow-scripts allow-same-origin");
@@ -731,16 +903,23 @@
     ifr.setAttribute("scrolling", "no");
     ifr.setAttribute("frameborder", "no");
     // The Bilibili mobile player redirects from player.bilibili.com to www.bilibili.com.
-    ifr.setAttribute("allow",sharedVod?
+    ifr.setAttribute("allow",youtube?
+      "autoplay; encrypted-media; fullscreen; picture-in-picture":
+      sharedVod?
       "autoplay https://player.bilibili.com https://www.bilibili.com; encrypted-media; fullscreen":
       "autoplay; encrypted-media; fullscreen");
-    ifr.referrerPolicy = "no-referrer";
+    ifr.src = src.href;
     if(shared){ifr.dataset.roomVideo=media.type;ifr.tabIndex=-1;ifr.style.pointerEvents="none"}
     currentMedia=media;
     currentFrame=ifr;
     ejectedFallbackFrame=null;
     liveVolume=80;
-    if(ejectVideoMuted){
+    if(youtube){
+      ifr.addEventListener("load",()=>{
+        if(currentFrame===ifr)startYoutubeListening(ifr);
+      });
+    }
+    if(ejectVideoMuted&&!youtube){
       if(live&&!douyu)ifr.addEventListener("load",()=>setBilibiliLiveVolume(ifr,12),{once:true});
       else if(shared&&!live){
         ejectedFallbackFrame=ifr;
@@ -818,6 +997,7 @@
 
     scrEl.textContent = "";
     scrEl.appendChild(v);
+    resetYoutubeState();
     currentFrame=null;
     currentMedia=null;
     ejectedFallbackFrame=null;
@@ -849,6 +1029,7 @@
     releaseNative(previousNative);
     const wasCap = mode === "capture";
     stopCaptureOnly();
+    resetYoutubeState();
     active = false;
     mode = "";
     currentFrame=null;
@@ -873,12 +1054,16 @@
     if((state.joined&&!state.canControl)||liveLookup)return;
     let media=parseVideoSource(inp.value);
     if(!media){
-      showToast("请输入 B 站视频、直播或斗鱼直播链接");
+      showToast("请输入 B 站、YouTube 视频/直播或斗鱼直播链接");
       inp.focus();
       return;
     }
     if(media.provider==="douyu"&&state.joined&&!state.douyu){
       showToast("当前联机服务器还不支持斗鱼直播");
+      return;
+    }
+    if(media.provider==="youtube"&&state.joined&&!state.youtube){
+      showToast("当前联机服务器还不支持 YouTube");
       return;
     }
     if(media.publicId){
@@ -912,7 +1097,11 @@
     }
     loadVideo(media,false);
     hideVideoPanel();
-    if(media.type==="vod")showToast("背景スクリーンに動画を読み込みました！再生ボタンを押してください");
+    if(media.type==="vod"){
+      showToast(media.provider==="youtube"
+        ? "已将 YouTube 视频加载到舞台背景板，点击画面播放即可！"
+        : "背景スクリーンに動画を読み込みました！再生ボタンを押してください");
+    }
   }
 
   function syncVideo(state) {
@@ -964,23 +1153,148 @@
     updUI();
   }
 
+  function activateYoutubeSound(media) {
+    if (!currentFrame || !youtubeReady) return false;
+    sendYoutubeCommand(currentFrame, "unMute");
+    sendYoutubeCommand(
+      currentFrame,
+      "setVolume",
+      [ejectVideoMuted ? Math.round((liveVolume || 80) * .15) : (liveVolume || 80)]
+    );
+    if (room.state.joined && media.type === "vod" && !youtubeIsLive) {
+      youtubeAutoSeekAt = Date.now();
+      sendYoutubeCommand(currentFrame, "seekTo", [Math.max(0, roomPosition(media)), true]);
+    }
+    sendYoutubeCommand(currentFrame, "playVideo");
+    liveNotice = "";
+    updUI();
+    return true;
+  }
+
+  for (const gesture of ["pointerdown", "keydown"]) {
+    window.addEventListener(gesture, () => {
+      if (
+        active && mode === "bili" && currentFrame?.dataset.roomVideo &&
+        currentMedia?.provider === "youtube" && (liveNotice === "muted" || liveNotice === "blocked")
+      ) {
+        activateYoutubeSound(room.state.video || currentMedia);
+      }
+    }, { passive: true });
+  }
+
   syncCatchBtn.addEventListener("click", () => {
     if(room.state.joined&&!room.state.canControl)return;
     const media=room.state.joined?room.state.video:currentMedia;
     if(!media)return;
-    if(media.type==="live"&&(liveNotice==="muted"||liveNotice==="blocked")){
-      for(const action of [{type:"play",value:true},{type:"changeVolume",value:{volume:80}}]){
-        currentFrame?.contentWindow?.postMessage("setPlayer-"+JSON.stringify(action),liveOrigin);
+    if(liveNotice==="muted"||liveNotice==="blocked"){
+      if(media.provider==="youtube"){
+        if(!activateYoutubeSound(media))loadVideo(media,room.state.joined);
+        return;
       }
-      return;
+      if(media.type==="live"){
+        for(const action of [{type:"play",value:true},{type:"changeVolume",value:{volume:80}}]){
+          currentFrame?.contentWindow?.postMessage("setPlayer-"+JSON.stringify(action),liveOrigin);
+        }
+        return;
+      }
     }
     if(room.state.joined&&media.at>room.now())return;
+    if(media.provider==="youtube"&&(media.type==="live"||youtubeIsLive)&&currentFrame){
+      currentFrame.dataset.youtubeId="";
+    }
     if(room.state.joined)loadRoomVideo(media);
     else loadVideo(media,false);
   });
 
   window.addEventListener("roommediachange",event=>syncVideo(event.detail));
   window.addEventListener("message",event=>{
+    if(
+      youtubeMessageOrigins.has(event.origin) &&
+      event.source===currentFrame?.contentWindow &&
+      currentMedia?.provider==="youtube"
+    ){
+      let data=event.data;
+      if(typeof data==="string"){
+        try{data=JSON.parse(data)}catch{return}
+      }
+      if(!data||typeof data!=="object")return;
+      const firstReady=!youtubeReady;
+      youtubeReady=true;
+      clearInterval(youtubeListenTimer);
+      youtubeListenTimer=0;
+      if(firstReady&&ejectVideoMuted){
+        sendYoutubeCommand(currentFrame,"setVolume",[Math.round(liveVolume*.15)]);
+      }
+      if(data.event==="onError"){
+        if([101,150,153].includes(Number(data.info))){
+          openingPlayer=false;
+          liveNotice="embed_blocked";
+          showToast("该 YouTube 视频限制站外嵌入，请点击「在 YouTube 打开」");
+          updUI();
+        }
+        return;
+      }
+      const info=data.info;
+      if(info&&typeof info==="object"){
+        if(typeof info.videoData?.title==="string"&&info.videoData.title.trim()){
+          youtubeTitle=info.videoData.title.trim();
+        }
+        if(info.videoData?.isLive===true&&info.videoData?.isUpcoming!==true){
+          youtubeIsLive=true;
+          const ytId=currentFrame.dataset.youtubeId;
+          if(
+            ytId && room.state.ready && room.state.canControl &&
+            room.state.video?.provider==="youtube" && room.state.video?.type==="vod" &&
+            room.state.video?.id===ytId && !youtubePromotedLiveIds.has(ytId)
+          ){
+            youtubePromotedLiveIds.add(ytId);
+            room.set("video",{type:"live",provider:"youtube",room_id:ytId});
+          }
+        }
+        if(!youtubeIsLive&&Number.isFinite(info.duration)&&info.duration>1){
+          youtubeDuration=Math.min(Math.floor(info.duration),36000);
+        }
+        if(Number.isFinite(info.volume)&&!ejectVideoMuted&&info.volume>0){
+          liveVolume=Math.max(0,Math.min(100,Math.round(info.volume)));
+        }
+        if(info.muted===true&&liveNotice!=="embed_blocked")liveNotice="muted";
+        else if(info.muted===false&&liveNotice==="muted")liveNotice="";
+        if(currentFrame.dataset.roomVideo){
+          if(info.playerState===1){
+            openingPlayer=false;
+            if(liveNotice==="blocked")liveNotice=info.muted?"muted":"";
+            if(currentMedia.type==="vod"&&!youtubeIsLive&&Number.isFinite(info.currentTime)){
+              const target=roomPosition(currentMedia);
+              if(
+                (!youtubeDuration||target<youtubeDuration-1) &&
+                Math.abs(info.currentTime-target)>2.5 &&
+                Date.now()-youtubeAutoSeekAt>4000
+              ){
+                youtubeAutoSeekAt=Date.now();
+                sendYoutubeCommand(currentFrame,"seekTo",[target,true]);
+              }
+            }
+          }else if(info.playerState===-1||info.playerState===5){
+            if(Date.now()-youtubePlayRetryAt>2000){
+              youtubePlayRetryAt=Date.now();
+              sendYoutubeCommand(currentFrame,"playVideo");
+            }else if(!liveNotice){
+              openingPlayer=false;
+              liveNotice="blocked";
+            }
+          }else if(
+            info.playerState===2 && currentMedia.type==="vod" && !youtubeIsLive &&
+            (!youtubeDuration||roomPosition(currentMedia)<youtubeDuration-1) &&
+            Date.now()-youtubeAutoSeekAt>2500 && !liveNotice
+          ){
+            openingPlayer=false;
+            liveNotice="blocked";
+          }
+        }
+        updUI();
+      }
+      return;
+    }
     if(event.origin!==liveOrigin||event.source!==currentFrame?.contentWindow||currentMedia?.type!=="live"||
        currentMedia.provider==="douyu"||
        typeof event.data!=="string"||!event.data.startsWith("playerOperation-"))return;
@@ -1064,6 +1378,12 @@
 
   window.__getEventTitle = () => {
     if (active && mode === "bili" && currentMedia) {
+      if (currentMedia.provider === "youtube") {
+        if (youtubeTitle) return youtubeTitle;
+        return currentMedia.type === "live" || youtubeIsLive
+          ? ("YouTube Live #" + youtubeIdOf(currentMedia))
+          : ("YouTube Video（" + currentMedia.id + "）");
+      }
       const source=currentMedia.provider==="douyu"?"Douyu":"Bilibili";
       return currentMedia.type === "live"
         ? (source + " Live #" + currentMedia.room_id)
@@ -1100,6 +1420,12 @@
       return;
     }
     if (!active || mode !== "bili" || !currentMedia || !currentFrame) return;
+    if (currentMedia.provider === "youtube") {
+      if (youtubeReady) {
+        sendYoutubeCommand(currentFrame, "setVolume", [next ? Math.round(liveVolume * .15) : liveVolume]);
+      }
+      return;
+    }
     if (currentMedia.type === "live") {
       if (currentMedia.provider !== "douyu") {
         setBilibiliLiveVolume(currentFrame, next ? Math.round(liveVolume * .15) : liveVolume);
