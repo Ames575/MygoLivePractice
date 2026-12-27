@@ -67,6 +67,13 @@ def register_concerts(
         except (OSError, ValueError) as error:
             LOGGER.warning("Skipping incomplete Tanebi performance: %s", error)
 
+    firebird = optional_show(shows_dir, "firebird", "FIRE BIRD")
+    if firebird:
+        tracks.append({
+            "file": firebird.audio, "title": "FIRE BIRD", "performance": "firebird",
+            "bpm": 75, "version": firebird.version, "show": firebird.register(app, firebird.version),
+        })
+
     source = playlist.read_text(encoding="utf-8") + f"""
 (() => {{
   const tracks = {json.dumps(tracks, ensure_ascii=False)};

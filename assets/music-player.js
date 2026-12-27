@@ -380,7 +380,7 @@
     if (curTrack?.bpm) {
       const bpmEl = $("bpm");
       if (bpmEl) {
-        bpmEl.value = Math.max(80, Math.min(220, Math.round(curTrack.bpm)));
+        bpmEl.value = Math.round(curTrack.bpm);
         bpmEl.dispatchEvent(new Event("input"));
       }
     }

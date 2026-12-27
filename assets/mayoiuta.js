@@ -312,7 +312,8 @@ function ensureBase(){
         previousPerformance=music.performance;
         syncHdButton();
       }
-      showId=wantMayo&&track.show?'mayoiuta':null;
+      const wantFire=ok&&!window.__biliOn&&music.performance==='firebird'&&!!shows.duration('firebird');
+      showId=wantFire?'firebird':wantMayo&&track.show?'mayoiuta':null;
       if(showId==='mayoiuta'&&!mayoMotionLoaded)ensureMayoMotion();
       // Move rigs only at a frame boundary. A response for a previous song
       // must never switch the active cast or capture Tanebi's rest pose.
@@ -320,14 +321,14 @@ function ensureBase(){
         tanebi.reset();
         sampleMotion(0,null,null);
       }
-      shows.select(!window.__hideBand&&wantMayo&&mayoMotionLoaded?showId:null);
+      shows.select(!window.__hideBand&&(wantFire||wantMayo&&mayoMotionLoaded)?showId:null);
       if(wantTanebi&&!tanebi&&window.createTanebi)attachTanebi();
       if(!music.idle){
         if(wantMayo&&!mayoMotionLoaded)ensureMayoMotion();
         else if(wantTanebi&&!tanebi)ensureTanebi();
       }
       usingTanebi=wantTanebi&&!!tanebi;
-      const synced=usingTanebi||wantMayo;
+      const synced=usingTanebi||wantMayo||!!shows.current;
       const selectable=ok&&!photo&&!window.__biliOn&&!window.__hideBand&&!window.mygoWotagei?.circleCameraOn?.();
       const show=synced&&requested&&selectable;
       if(ok!==active||synced!==hasTrack||show!==performing||selectable!==canChoose){
@@ -354,7 +355,7 @@ function ensureBase(){
       if(performing||views.member)ring.visible=false;
       if(concert){
         for(const m of slots)m.g.visible=false;
-        const pass=shows.band.select(concert.id);
+        const pass=concert.pass||shows.band.select(concert.id);
         const {camera,cues,t}=concert.prepare(scene,normalCamera,position===null?null:time,pass,audience.visible,clock);
         activeCamera=camera;
         const fog=scene.fog.density,extras=audience.visible;
@@ -420,7 +421,7 @@ function ensureBase(){
       get loadingShow(){return shows.loading(music.performance)},
       get show(){return shows.current?.id??null},
       get activeCast(){return shows.current?.cast??cast},
-      get pass(){return enabled?shows.band.select(music.performance):null},
+      get pass(){return enabled?(shows.current?.pass||shows.band.select(music.performance)):null},
       get enabled(){return enabled},
       get duration(){return usingTanebi?tanebi.duration:shows.duration(showId)??duration},
       get ownCamera(){return enabled&&(views.directed||views.member)},get view(){return views.key},
@@ -486,7 +487,7 @@ labelStage();
 // Honour explicit deep-links (?hd=1 or member-specific ?view=tomori / ?avatar=anon) in the background
 // while keeping default visits 100% zero-download on startup.
 const params=new URLSearchParams(location.search);
-const memberKeys=new Set(['tomori','anon','soyo','raana','taki']);
+const memberKeys=new Set(['tomori','anon','soyo','raana','taki','yukina','sayo','lisa','ako','rinko']);
 if(params.get('hd')==='1'||memberKeys.has((params.get('view')||'').toLowerCase())||memberKeys.has((params.get('avatar')||'').toLowerCase())){
   requestConcertStage(params.get('song'),{auto:true});
 }
