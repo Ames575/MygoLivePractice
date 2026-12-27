@@ -2,6 +2,7 @@ import asyncio
 import json
 import sqlite3
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
@@ -11,6 +12,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from server.admin import FixedRooms
 from server.app import create_app
 from server.chat_store import ChatStore
+from server.local_shows import optional_show
 from server.media import now_ms
 
 
@@ -24,6 +26,28 @@ YOUTUBE_LIVE = {"type": "live", "room_id": "jfKfPfyJRdk", "provider": "youtube"}
 YOUTUBE_VOD = {"type": "vod", "id": "dQw4w9WgXcQ", "provider": "youtube", "sec": 42}
 FIXED_KEY = "test-fixed-room-live-admin-key-7bf284fc"
 FIXED_ROOM = {"code": "media01", "name": "固定舞台"}
+
+
+def write_show(directory, performance, audio, extra=None):
+    package = directory / performance
+    assets = {
+        audio: b"ID3-local", "show.js": b"export {}",
+        "data/show.json": b'{"end":60.5}', "data/camera.bin": b"camera",
+        "data/meteor/catalog.json": b"{}", "data/meteor/lighting.json": b"{}",
+        "export/video/led.mp4": b"012345",
+    }
+    for name, content in assets.items():
+        path = package / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    files = {name: sha256(content).hexdigest() for name, content in assets.items()}
+    files.update(extra or {})
+    raw = json.dumps(files, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    version = sha256(raw.encode()).hexdigest()[:16]
+    (package / "manifest.json").write_text(json.dumps({
+        "id": performance, "version": version, "duration": 60.5, "files": files,
+    }))
+    return version
 
 
 class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
@@ -195,6 +219,62 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((song["file"], song["position"]), ("焚音打.mp3", 302.75))
         await self.set_media(host, "song", SONG)
         self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], SONG_FILE)
+
+    async def test_local_shows_share_playlist_and_room_and_only_serve_listed_assets(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        version = write_show(directory, "mayoiuta", SONG_FILE)
+        package = directory / "mayoiuta"
+        (package / "data/private.json").write_bytes(b"private")
+        (package / "show.js.gz").write_bytes(b"also private")
+        await self.start_server(shows_dir=str(directory))
+        async with self.client.get("/music/playlist.js") as response:
+            source = await response.text()
+            self.assertNotIn(str(directory), source)
+            track, = json.loads(source.split("const tracks = ")[1].split(";")[0])
+        self.assertTrue(track["requireMobileStage"])
+        base = f"/shows/{track['performance']}/{version}/"
+        self.assertEqual(track["show"], {"base": base, "version": version, "duration": 60.5})
+        async with self.client.get("/music/" + track["file"], headers={"Range": "bytes=4-"}) as response:
+            self.assertEqual(response.status, 206)
+            self.assertEqual(await response.read(), b"local")
+        async with self.client.get(base + "export/video/led.mp4", headers={"Range": "bytes=1-2"}) as response:
+            self.assertEqual(response.status, 206)
+            self.assertEqual(response.headers["Content-Range"], "bytes 1-2/6")
+            self.assertEqual(await response.read(), b"12")
+        async with self.client.get("/assets/mayoiuta.local.js?v=" + track["version"]) as response:
+            self.assertEqual(await response.read(), b"/* stage */")
+            self.assertIn("immutable", response.headers["Cache-Control"])
+        async with self.client.get(base + "show.js", headers={"Accept-Encoding": "gzip"}) as response:
+            self.assertEqual(await response.read(), b"export {}")
+            self.assertIn("immutable", response.headers["Cache-Control"])
+        (package / "data/camera.bin").unlink()
+        (package / "data/camera.bin").symlink_to(package / "data/private.json")
+        for name in ("manifest.json", SONG_FILE, "data/private.json", "data/camera.bin", "show.js.gz"):
+            async with self.client.get(base + name) as response:
+                self.assertEqual(response.status, 404)
+        host = await self.join("host")
+        await self.set_media(host, "song", SONG)
+        guest = await self.join("guest")
+        self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], SONG_FILE)
+
+    async def test_invalid_local_shows_keep_original_playlist_and_audio(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        write_show(directory, "mayoiuta", SONG_FILE)
+        (directory / "mayoiuta/show.js").write_bytes(b"tampered")
+        with self.assertLogs("server.local_shows", level="WARNING"):
+            await self.start_server(shows_dir=directory)
+        async with self.client.get("/music/playlist.js") as response:
+            source = await response.text()
+            self.assertNotIn('"show":', source)
+        async with self.client.get("/music/" + SONG_FILE) as response:
+            self.assertEqual(await response.read(), b"ID3-0123456789")
+
+    def test_local_show_rejects_manifest_path_traversal(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        (directory / "secret.bin").write_bytes(b"private")
+        write_show(directory, "mayoiuta", SONG_FILE, {"data/../../secret.bin": sha256(b"private").hexdigest()})
+        with self.assertLogs("server.local_shows", level="WARNING"):
+            self.assertIsNone(optional_show(directory, "mayoiuta", "迷星叫"))
 
     async def test_incomplete_optional_concert_keeps_original(self):
         extra = Path(self.enterContext(TemporaryDirectory()))

@@ -100,6 +100,7 @@ def create_app(
     deployment_request_file: Path | str | None = None,
     mayoiuta_dir: Path | str | None = None,
     tanebi_dir: Path | str | None = None,
+    shows_dir: Path | str | None = None,
 ):
     app = web.Application()
     music = SITE_ROOT / "music"
@@ -109,6 +110,7 @@ def create_app(
     if mayoiuta_dir:
         song_files |= register_concerts(
             app, music / "playlist.js", Path(mayoiuta_dir), Path(tanebi_dir) if tanebi_dir else None,
+            Path(shows_dir) if shows_dir else None,
         )
     fixed_rooms = FixedRooms(fixed_rooms_path)
     admin = AdminAccess(admin_key if fixed_rooms.enabled else None, shared_key=shared_admin_key)
@@ -286,6 +288,7 @@ def main():
             deployment_request_file=os.environ.get("MYGO_LIVE_DEPLOY_REQUEST_FILE"),
             mayoiuta_dir=os.environ.get("MYGO_MAYOIUTA_DIR"),
             tanebi_dir=os.environ.get("MYGO_TANEBI_DIR"),
+            shows_dir=os.environ.get("MYGO_SHOWS_DIR"),
         )
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))

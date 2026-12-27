@@ -696,7 +696,7 @@ window.createAudienceAvatars = function (T, cast) {
     used=halos.instanceCount=0;
     const {house,front,rim,side,phase} = cues;
     const ambientOnly=window.__biliOn&&window.__hideLights;
-    haze.visible=floor.visible=!ambientOnly;
+    haze.visible=floor.visible=!ambientOnly&&!cues.ownStage;
     if (ambientOnly) wash.set(.94,.82,.72,0);
     else wash.set(.88+.30*house,.86+.24*front,.82+.32*rim+.22*side,phase);
     for (const batch of Object.values(batches)) batch.count=0;

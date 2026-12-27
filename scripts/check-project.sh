@@ -27,6 +27,14 @@ function check(source, filename, module, lineOffset = 0) {
     throw error;
   }
 }
+for (const file of ['assets/concert-renderer.js','assets/concert-shows.js','assets/GLTFLoader.js']) {
+  check(read(file), file, true);
+}
+// HD stage modules are loaded dynamically and do not appear in index.html.
+for (const file of fs.readdirSync('assets/meteor').filter(name=>name.endsWith('.js'))) {
+  const path='assets/meteor/'+file;
+  check(read(path), path, true);
+}
 for (const [page, folder] of [['index.html', ''], ['server/dashboard_ui/index.html', 'server/dashboard_ui/']]) {
   const html = read(page);
   for (const [, url] of html.matchAll(/<link\b[^>]*\bhref=["']([^"'?#]+\.css)(?:[?#][^"']*)?["']/gi)) {
@@ -57,4 +65,5 @@ done
 node scripts/check-wotagei-pose.mjs
 node scripts/check-room-connection.cjs
 node scripts/check-concert-catalog.cjs
+node scripts/check-meteor-lighting.cjs
 "$python" -B -m unittest discover -s tests
