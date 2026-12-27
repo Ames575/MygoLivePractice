@@ -205,9 +205,9 @@ async def _lookup_vod_source(request):
     if type(cid) is not int or cid <= 0:
         raise web.HTTPBadGateway()
     playback = await _vod_api_data(request.app[BILIBILI_SESSION], "/x/player/playurl", {
-        "bvid": request.match_info["bvid"], "cid": cid, "qn": 16, "fnval": 1, "platform": "html5",
+        "bvid": request.match_info["bvid"], "cid": cid, "qn": 64, "fnval": 1, "platform": "html5",
     })
-    if not isinstance(playback, dict) or playback.get("format") != "mp4":
+    if not isinstance(playback, dict) or playback.get("format") not in ("mp4720", "mp4"):
         raise web.HTTPBadGateway()
     segments = playback.get("durl")
     if not isinstance(segments, list) or len(segments) != 1 or not isinstance(segments[0], dict):
