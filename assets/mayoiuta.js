@@ -53,7 +53,7 @@ function syncHdButton(){
   hdBtn.hidden=false;
   const loadingBase=!!basePromise&&!api;
   const perf=music?.performance;
-  const loadingSong=!!api&&enabled&&(perf==='mayoiuta'?!!mayoMotionPromise:perf==='tanebi'&&!!tanebiPromise);
+  const loadingSong=!!api&&enabled&&(!!api.loadingShow||(perf==='mayoiuta'?!!mayoMotionPromise:perf==='tanebi'&&!!tanebiPromise));
   const songFailed=!!api&&enabled&&failedMotions.has(perf);
   hdBtn.disabled=loadingBase;
   hdBtn.classList.toggle('on',!!api&&enabled);
@@ -202,9 +202,10 @@ function ensureBase(){
     root.name='迷星叫';
     const props=members.map(id=>gameProp(id));
     const sticks=['Stick_R','Stick_L'].map(gameProp);
-    const [people,lightStage]=await Promise.all([
+    const [people,lightStage,{createConcertShows}]=await Promise.all([
       Promise.all(members.map(id=>bandFactory.person(id))),
       buildMayoStage(T,root,offset,liveMarks,window.mayoSet),
+      import('./concert-shows.js'),
       readyGameProps(),
     ]);
     delete window.mayoSet;
@@ -218,14 +219,21 @@ function ensureBase(){
       }
       c.feet=V();c.ground=0;root.add(c.group);
     }
+    // Keep the head's neutral rotation even if textures arrive mid-song.
+    const headRest=new Map(people.map(c=>[c.byName.Head,c.byName.Head.getWorldQuaternion(new T.Quaternion())]));
     const fans=window.createAudienceAvatars?.(T,cast);
     const views=createMayoViews(T,cast,window.practiceViews);
+    const sampleMotion=createMayoMotion(T,cast,correctContacts);
+    const shows=createConcertShows({T,cast,root,offset,views,headRest,sampleMotion},syncHdButton,(id,error)=>{
+      failedMotions.add(id);
+      console.warn('Stage unavailable',id,error);
+    });
+    const useRenderer=(create,performance='mayoiuta')=>shows.band.replace(create,performance);
     requested=views.live;
     let canChoose=false;
     // The adapter records the scene it receives for later reset(). A late
     // download must not capture a frame of the previous song as the rest pose.
     let rest=second?rememberRestPose(root):null;
-    const sampleMotion=createMayoMotion(T,cast,correctContacts);
     function place(c,m,concert){
       const p=c.group.position;
       if(concert)p.copy(c.mark).add(offset);
@@ -235,7 +243,7 @@ function ensureBase(){
       }
       p.y+=c.ground;
     }
-    let usingTanebi=false,previousPerformance;
+    let usingTanebi=false,previousPerformance,showId=null;
     const viewSize=new T.Vector2();
 
     function controls(){
@@ -261,9 +269,11 @@ function ensureBase(){
       const next=!!on;
       if(enabled===next)return;
       enabled=next;
+      if(!enabled)shows.suspend();
       root.visible=enabled;
       fans?.setEnabled(enabled);
       if(!enabled){
+        showId=null;
         if(tanebi?.active)tanebi.reset();
         active=false;hasTrack=false;performing=false;canChoose=false;
         controls();
@@ -302,6 +312,15 @@ function ensureBase(){
         previousPerformance=music.performance;
         syncHdButton();
       }
+      showId=wantMayo&&track.show?'mayoiuta':null;
+      if(showId==='mayoiuta'&&!mayoMotionLoaded)ensureMayoMotion();
+      // Move rigs only at a frame boundary. A response for a previous song
+      // must never switch the active cast or capture Tanebi's rest pose.
+      if(!wantTanebi&&tanebi?.active){
+        tanebi.reset();
+        sampleMotion(0,null,null);
+      }
+      shows.select(!window.__hideBand&&wantMayo&&mayoMotionLoaded?showId:null);
       if(wantTanebi&&!tanebi&&window.createTanebi)attachTanebi();
       if(!music.idle){
         if(wantMayo&&!mayoMotionLoaded)ensureMayoMotion();
@@ -325,8 +344,37 @@ function ensureBase(){
       return api;
     }
     function draw(renderer,scene,normalCamera,slots,ring,audience,player,clock){
+      shows.start(renderer,failedMotions.has(showId)?null:showId);
       if(!root.parent)scene.add(root);
-      root.visible=true;
+      const concert=shows.current;
+      root.visible=!concert;
+      const {x:w,y:h}=renderer.getSize(viewSize);
+      const dpr=Math.min(Math.max(devicePixelRatio,1.25),2,Math.sqrt(2640000/(w*h)));
+      if(w&&h&&renderer.getPixelRatio()!==dpr)renderer.setPixelRatio(dpr);
+      if(performing||views.member)ring.visible=false;
+      if(concert){
+        for(const m of slots)m.g.visible=false;
+        const pass=shows.band.select(concert.id);
+        const {camera,cues,t}=concert.prepare(scene,normalCamera,position===null?null:time,pass,audience.visible,clock);
+        activeCamera=camera;
+        const fog=scene.fog.density,extras=audience.visible;
+        try{
+          // Directed shots have a choreographed crowd. Keep the local player
+          // and real peers, but omit duplicate synthetic rows for this draw.
+          audience.visible=extras&&!views.directed;
+          audience.userData.clearView(null,player);
+          fans?.draw(scene,camera,audience,clock,cues);
+          scene.fog.density=0;
+          views.hideHead();
+          if(pass)pass.render(scene,camera,t);
+          else renderer.render(scene,camera);
+        }finally{
+          views.restoreHead();
+          scene.fog.density=fog;
+          audience.visible=extras;
+        }
+        return;
+      }
       const directed=views.directed;
       const liveNow=usingTanebi&&position!==null&&!window.__hideBand;
       if(!liveNow&&tanebi?.active){
@@ -347,7 +395,6 @@ function ensureBase(){
         for(const c of Object.values(cast))c.group.visible=false;
       }
       const lightCues=liveNow?tanebi.light(lightStage):lightStage(cast,time,directed,hasTrack?null:(practiceBeat??clock*.5));
-      if(performing||views.member)ring.visible=false;
       if(directed&&liveNow)activeCamera=tanebi.camera;
       else if(directed){
         cam.aspect=normalCamera.aspect;
@@ -356,14 +403,11 @@ function ensureBase(){
       }else activeCamera=views.member?views.eyes(normalCamera.aspect,hasTrack?position:null,liveNow?tanebi.cuts:liveCuts):normalCamera;
       audience.userData.clearView(directed?activeCamera:null,player);
       fans?.draw(scene,activeCamera,audience,clock,lightCues);
-      const {x:w,y:h}=renderer.getSize(viewSize);
-      const dpr=Math.min(Math.max(devicePixelRatio,1.25),2,Math.sqrt(2640000/(w*h)));
-      if(w&&h&&renderer.getPixelRatio()!==dpr)renderer.setPixelRatio(dpr);
       const fog=scene.fog.density;
       if(performing)scene.fog.density=.011;
       try{
         views.hideHead();
-        renderer.render(scene,activeCamera);
+        shows.band.practice(active&&hasTrack?music.performance:null,scene,activeCamera,time);
       }finally{
         views.restoreHead();
         scene.fog.density=fog;
@@ -371,10 +415,14 @@ function ensureBase(){
     }
     normal.onclick=()=>setMode(false);
     live.onclick=()=>setMode(true);
-    api=window.mayo={draw,sample,cast,setMode,setEnabled,tanebi,fans,views,
-      ensureMayoMotion,ensureTanebi,
+    api=window.mayo={draw,sample,cast,useRenderer,setMode,setEnabled,tanebi,fans,views,
+      ensureMayoMotion,ensureTanebi,loadShow:shows.load,
+      get loadingShow(){return shows.loading(music.performance)},
+      get show(){return shows.current?.id??null},
+      get activeCast(){return shows.current?.cast??cast},
+      get pass(){return enabled?shows.band.select(music.performance):null},
       get enabled(){return enabled},
-      get duration(){return usingTanebi?tanebi.duration:duration},
+      get duration(){return usingTanebi?tanebi.duration:shows.duration(showId)??duration},
       get ownCamera(){return enabled&&(views.directed||views.member)},get view(){return views.key},
       get active(){return enabled&&!!active},get camera(){return activeCamera},
       get performing(){return enabled&&performing},get time(){return time}};
@@ -401,6 +449,7 @@ function requestConcertStage(perf,options={}){
   return ensureBase().then(stage=>{
     if(!manualOff){
       stage.setEnabled(true);
+      stage.loadShow(target);
       if(target==='mayoiuta')ensureMayoMotion();
       else if(target==='tanebi')ensureTanebi();
     }

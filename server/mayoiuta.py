@@ -8,6 +8,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .concert_assets import register_stage_assets
+from .local_shows import LocalShow, optional_show
 
 
 LOGGER = logging.getLogger(__name__)
@@ -20,10 +21,13 @@ def _version(path: Path) -> str:
         return file_digest(source, "sha256").hexdigest()[:12]
 
 
-def _register_track(app: web.Application, directory: Path, performance: str, title: str, bpm: int) -> dict:
+def _register_track(
+    app: web.Application, directory: Path, performance: str, title: str, bpm: int,
+    show: LocalShow | None = None,
+) -> dict:
     """Validate both files before registering either route."""
     bundle = directory / f"{performance}.local.js"
-    song = directory / f"{title}.mp3"
+    song = show.root / show.audio if show else directory / f"{title}.mp3"
     version = f"{_version(bundle)}-{_version(song)}"
 
     def asset(path):
@@ -36,15 +40,21 @@ def _register_track(app: web.Application, directory: Path, performance: str, tit
     # FileResponse supports conditional requests and audio byte ranges. Do
     # not serve the directory itself or copy files into a release checkout.
     app.router.add_get("/assets/" + bundle.name, asset(bundle))
-    app.router.add_get("/music/" + song.name, asset(song))
-    return {"file": song.name, "title": title, "bpm": bpm, "performance": performance, "version": version}
+    track = {"file": song.name, "title": title, "bpm": bpm, "performance": performance, "version": version}
+    if show:
+        track["show"] = show.register(app, version)
+    else:
+        app.router.add_get("/music/" + song.name, asset(song))
+    return track
 
 
 def register_concerts(
     app: web.Application, playlist: Path, mayoiuta_dir: Path, tanebi_dir: Path | None = None,
+    shows_dir: Path | None = None,
 ) -> frozenset[str]:
     """The optional second performance shares Mayoiuta's stage and character assets."""
-    tracks = [_register_track(app, mayoiuta_dir, "mayoiuta", "迷星叫", 190)]
+    stage_489 = optional_show(shows_dir, "mayoiuta", "迷星叫")
+    tracks = [_register_track(app, mayoiuta_dir, "mayoiuta", "迷星叫", 190, stage_489)]
     # Keep this requirement outside the optional stage object. Even if packing
     # fails, a phone must never silently decode the full desktop installation.
     tracks[0]["requireMobileStage"] = True
