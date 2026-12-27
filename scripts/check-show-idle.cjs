@@ -10,6 +10,7 @@ assert.match(url.href,/^http:\/\/127\.0\.0\.1:\d+\/$/,'Only a local simulator ro
 const dir = path.resolve(process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(),'mygo-show-idle-')));
 const tracks = {
   mayoiuta:{title:'迷星叫', members:['Anon','Raana','Soyo','Taki','Tomori'], seek:52.3},
+  firebird:{title:'FIRE BIRD', members:['Ako','Lisa','Rinko','Sayo','Yukina'], seek:96.1}
 };
 const report = {url:url.href, samples:[], screenshots:[], issues:[]};
 
@@ -59,6 +60,12 @@ async function check(page) {
     await page.screenshot({path:path.join(dir,label+'.png')});
     report.screenshots.push(label+'.png');
     await page.keyboard.press('h');
+  }
+  async function select(song) {
+    await menu(true);
+    await page.click('#bgmSel');
+    await page.locator('#bgmOptions .bgmOption').filter({hasText:tracks[song].title}).click();
+    await menu(false);
   }
   async function probe(label,song,idle=true,save=false) {
     await page.waitForFunction(s=>window.mayo?.active && mayo.camera && mayo.pass && mayo.activeCast &&
@@ -125,12 +132,19 @@ async function check(page) {
   await page.goto(new URL('?hd=1&song=mayoiuta',url).href,{waitUntil:'domcontentloaded'});
   if (await page.isVisible('#snCloseX')) await page.click('#snCloseX');
   await probe('mygo-opening','mayoiuta');
+  await select('firebird');
+  await probe('roselia-selected','firebird',true,true);
   await page.click('#hdModelBtn');
   await page.waitForFunction(()=>!mayo.active && !mayo.enabled && !mayo.pass && practiceMusic.idle);
   await tick();
   await page.click('#hdModelBtn');
-  await probe('mygo-hd-restored','mayoiuta');
+  await probe('roselia-hd-restored','firebird');
+  await playPauseStop('firebird');
+  await select('mayoiuta');
+  await probe('mygo-selected','mayoiuta',true,true);
   await playPauseStop('mayoiuta');
+  await select('firebird');
+  await probe('roselia-return','firebird');
   assert.deepEqual(report.issues,[]);
 }
 

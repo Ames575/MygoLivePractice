@@ -1,6 +1,6 @@
 // Song packages supply scene factories and tracks. The host retains the audio,
 // renderer, player camera, audience, room clock and animation loop.
-import {createBandRenderer,showBase} from './concert-renderer.js';
+import {createBandRenderer,createCastPass,showBase} from './concert-renderer.js';
 
 async function loadTracks(T,track){
   const base=showBase(track);
@@ -9,14 +9,15 @@ async function loadTracks(T,track){
     if(!response.ok)throw Error('Missing performance track '+name);
     return response[type]();
   };
+  const mygo=track.performance==='mayoiuta';
   const [factory,show,raw,near,hair]=await Promise.all([
     import(new URL('show.js',base).href),read('show.json','json'),read('camera.bin'),
-    read('near.bin'),read('hair.bin'),import('./GLTFLoader.js')
+    mygo&&read('near.bin'),mygo&&read('hair.bin'),import('./GLTFLoader.js')
   ]);
-  if(raw.byteLength!==show.frames*32||near.byteLength!==show.frames*4||
-      hair.byteLength!==show.names.length*show.frames*12)throw Error('Invalid performance tracks');
+  if(raw.byteLength!==show.frames*32||mygo&&(near.byteLength!==show.frames*4||
+      hair.byteLength!==show.names.length*show.frames*12))throw Error('Invalid performance tracks');
   return {show,tools:factory.createShowTools(T,base.href),track:new Float32Array(raw),
-    near:new Float32Array(near),hair:new Float32Array(hair)};
+    near:mygo&&new Float32Array(near),hair:mygo&&new Float32Array(hair)};
 }
 
 // 489 uses the simulator's original five rigs. Attach the extra microphones
@@ -94,9 +95,54 @@ async function mygoBand(T,world,tools,effects,show,hair,cast,root,sampleMotion){
   return {cast,update,enter,leave};
 }
 
+async function roseliaBand(T,world,tools,effects,show,renderer,track){
+  const cast=await tools.makeCast(world,show);
+  const actors=Object.values(cast);
+  const [props,pass]=await Promise.all([
+    tools.makeProps(world,cast,effects),createCastPass({T,cast,renderer},track)
+  ]);
+  // The first take has all five musicians at rest with their instruments.
+  // Apply small local rotations *after* resampling it so there is no drift.
+  const profiles=actors.map((actor,i)=>{
+    const lids=[];
+    for(const mesh of actor.skins){
+      for(const key of ['close_l','close_r']){
+        const index=mesh.morphTargetDictionary?.[key];
+        if(index!==undefined)lids.push({mesh,index});
+      }
+    }
+    return {actor,lids,period:[4.6,4.1,5.2,3.8,4.9][i],phase:i*1.83};
+  });
+  let lastIdle=null;
+  function update(t,a,b,u,clock,idle,directed){
+    if(idle)lastIdle=clock;
+    const weight=lastIdle===null?0:1-T.MathUtils.smoothstep(t,0,.7);
+    for(const {actor,lids,period,phase} of profiles){
+      actor.update(a,b,u);
+      if(!directed||idle)actor.group.visible=true;
+      if(!weight)continue;
+      const beat=(lastIdle+t)*2*Math.PI/period+phase;
+      const look=Math.sin(beat*.53+phase)*weight;
+      const {Spine2,Neck,Head}=actor.byName;
+      Spine2.rotateZ(.006*Math.sin(beat)*weight);
+      Neck.rotateX(.035*look);
+      Head.rotateX(.025*look);
+      Head.rotateZ(.027*Math.sin(beat-.55)*weight);
+      const blink=1-T.MathUtils.smoothstep(Math.abs(beat%(2*Math.PI)-Math.PI),.012,.145);
+      for(const {mesh,index} of lids){
+        const values=mesh.morphTargetInfluences;
+        values[index]=T.MathUtils.lerp(values[index],blink,weight);
+      }
+      actor.group.updateMatrixWorld(true);
+    }
+    props.update(t);
+  }
+  return {cast,pass,update,leave:()=>pass.suspend()};
+}
+
 async function loadStage(host,track,renderer){
   const {T,offset,cast,root,views}=host;
-  const id=track.performance;
+  const id=track.performance,mygo=id==='mayoiuta';
   const {tools,show,track:frames,near,hair}=await loadTracks(T,track);
   const world=new T.Scene();
   world.name=id+' stage';
@@ -105,13 +151,14 @@ async function loadStage(host,track,renderer){
   try{
     effects=await tools.makeEffects(world,stage);
     crowd=await tools.makeAudience(world);
-    band=await mygoBand(T,world,tools,effects,show,hair,cast,root,host.sampleMotion);
+    band=mygo?await mygoBand(T,world,tools,effects,show,hair,cast,root,host.sampleMotion):
+      await roseliaBand(T,world,tools,effects,show,renderer,track);
   }catch(error){
     stage.dispose();
     throw error;
   }
   const main=new T.PerspectiveCamera(35,16/9,.01,240),source=new T.PerspectiveCamera();
-  const origin=new T.Vector3(...show.origin);
+  const origin=mygo?new T.Vector3(...show.origin):band.cast.Yukina.base;
   const shift=offset.clone().sub(origin),vec=new T.Vector3(),quat=new T.Quaternion();
   const cuts=new Set(show.cuts),seconds=show.cuts.map(f=>f/60);
   const audio=document.getElementById('bgmAudio');
@@ -121,8 +168,9 @@ async function loadStage(host,track,renderer){
   const [end,fall]=show.fade,[intro,rise]=show.fadeIn||[1.85-.516667,.516667];
 
   function enter(){
-    band.enter();
+    band.enter?.();
     root.visible=false;
+    views.setCast(id,band.cast);
   }
   function leave(){
     stage.pause();
@@ -141,7 +189,7 @@ async function loadStage(host,track,renderer){
     // coordinate system. Translate the completed stage and view as one unit.
     world.position.setScalar(0);
     world.updateMatrixWorld();
-    band.update(t,a,b,u,clock,idle);
+    band.update(t,a,b,u,clock,idle,directed);
     let camera;
     if(directed){
       let fov;
@@ -154,7 +202,7 @@ async function loadStage(host,track,renderer){
         const i=a*8,j=b*8;
         source.position.fromArray(frames,i).lerp(vec.fromArray(frames,j),u);
         source.quaternion.fromArray(frames,i+3).slerp(quat.fromArray(frames,j+3),u).normalize();
-        source.near=near[a];
+        source.near=near?near[a]:.01;
         fov=T.MathUtils.lerp(frames[i+7],frames[j+7],u);
       }
       source.aspect=normal.aspect;
@@ -185,11 +233,11 @@ async function loadStage(host,track,renderer){
     world.position.copy(shift);
     world.updateMatrixWorld();
     const dark=directed&&!idle?T.MathUtils.clamp(Math.max(1-(t-intro)/rise,(t-end)/fall),0,1):0;
-    renderer.domElement.style.opacity=dark?String(1-dark*dark*(3-2*dark)):'';
+    renderer.domElement.style.opacity=dark?String(1-(mygo?dark*dark*(3-2*dark):dark)):'';
     const amount=Math.min(1,light?.intensity??.6);
     return {camera,t,cues:{house:amount,front:amount,rim:.6,side:.5,phase:t,ownStage:true}};
   }
-  return {id,cast:band.cast,stage,enter,leave,prepare};
+  return {id,cast:band.cast,pass:band.pass,stage,enter,leave,prepare};
 }
 
 export function createConcertShows(host,onChange,onError){
@@ -209,11 +257,13 @@ export function createConcertShows(host,onChange,onError){
     if(current===next)return;
     current?.leave();
     current=next;
+    if(current?.pass)band.suspend();
     if(current)current.enter();
+    else host.views.setCast('mayoiuta',host.cast);
   }
   function start(target,id){
     renderer=target;
-    band.start(renderer,true);
+    band.start(renderer,id!=='firebird');
     load(id);
   }
   function suspend(){

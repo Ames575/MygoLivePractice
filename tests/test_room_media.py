@@ -222,52 +222,68 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_local_shows_share_playlist_and_room_and_only_serve_listed_assets(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
-        version = write_show(directory, "mayoiuta", SONG_FILE)
-        package = directory / "mayoiuta"
+        first = write_show(directory, "mayoiuta", SONG_FILE)
+        second = write_show(directory, "firebird", "FIRE BIRD.mp3")
+        package = directory / "firebird"
         (package / "data/private.json").write_bytes(b"private")
         (package / "show.js.gz").write_bytes(b"also private")
         await self.start_server(shows_dir=str(directory))
         async with self.client.get("/music/playlist.js") as response:
             source = await response.text()
             self.assertNotIn(str(directory), source)
-            track, = json.loads(source.split("const tracks = ")[1].split(";")[0])
-        self.assertTrue(track["requireMobileStage"])
-        base = f"/shows/{track['performance']}/{version}/"
-        self.assertEqual(track["show"], {"base": base, "version": version, "duration": 60.5})
-        async with self.client.get("/music/" + track["file"], headers={"Range": "bytes=4-"}) as response:
-            self.assertEqual(response.status, 206)
-            self.assertEqual(await response.read(), b"local")
-        async with self.client.get(base + "export/video/led.mp4", headers={"Range": "bytes=1-2"}) as response:
-            self.assertEqual(response.status, 206)
-            self.assertEqual(response.headers["Content-Range"], "bytes 1-2/6")
-            self.assertEqual(await response.read(), b"12")
-        async with self.client.get("/assets/mayoiuta.local.js?v=" + track["version"]) as response:
+            mayoiuta, firebird = json.loads(source.split("const tracks = ")[1].split(";")[0])
+        self.assertTrue(mayoiuta["requireMobileStage"])
+        self.assertEqual(firebird["performance"], "firebird")
+        self.assertEqual(firebird["bpm"], 75)
+        self.assertEqual(firebird["version"], second)
+        for track, version in [(mayoiuta, first), (firebird, second)]:
+            base = f"/shows/{track['performance']}/{version}/"
+            self.assertEqual(track["show"], {"base": base, "version": version, "duration": 60.5})
+            async with self.client.get("/music/" + track["file"], headers={"Range": "bytes=4-"}) as response:
+                self.assertEqual(response.status, 206)
+                self.assertEqual(await response.read(), b"local")
+            async with self.client.get(base + "export/video/led.mp4", headers={"Range": "bytes=1-2"}) as response:
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.headers["Content-Range"], "bytes 1-2/6")
+                self.assertEqual(await response.read(), b"12")
+        async with self.client.get("/assets/mayoiuta.local.js?v=" + mayoiuta["version"]) as response:
             self.assertEqual(await response.read(), b"/* stage */")
             self.assertIn("immutable", response.headers["Cache-Control"])
+        base = firebird["show"]["base"]
         async with self.client.get(base + "show.js", headers={"Accept-Encoding": "gzip"}) as response:
             self.assertEqual(await response.read(), b"export {}")
             self.assertIn("immutable", response.headers["Cache-Control"])
         (package / "data/camera.bin").unlink()
         (package / "data/camera.bin").symlink_to(package / "data/private.json")
-        for name in ("manifest.json", SONG_FILE, "data/private.json", "data/camera.bin", "show.js.gz"):
+        for name in ("manifest.json", "FIRE BIRD.mp3", "data/private.json", "data/camera.bin", "show.js.gz"):
             async with self.client.get(base + name) as response:
                 self.assertEqual(response.status, 404)
         host = await self.join("host")
-        await self.set_media(host, "song", SONG)
+        await self.set_media(host, "song", {**SONG, "file": "FIRE BIRD.mp3"})
         guest = await self.join("guest")
-        self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], SONG_FILE)
+        self.assertEqual((await self.read(guest, "room_media_state"))["song"]["file"], "FIRE BIRD.mp3")
 
     async def test_invalid_local_shows_keep_original_playlist_and_audio(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
         write_show(directory, "mayoiuta", SONG_FILE)
         (directory / "mayoiuta/show.js").write_bytes(b"tampered")
+        version = write_show(directory, "firebird", "FIRE BIRD.mp3")
+        package = directory / "firebird"
+        (package / "data").rename(directory / "private")
+        (package / "data").symlink_to(directory / "private")
         with self.assertLogs("server.local_shows", level="WARNING"):
             await self.start_server(shows_dir=directory)
         async with self.client.get("/music/playlist.js") as response:
             source = await response.text()
             self.assertNotIn('"show":', source)
+            self.assertNotIn("firebird", source)
         async with self.client.get("/music/" + SONG_FILE) as response:
             self.assertEqual(await response.read(), b"ID3-0123456789")
+        for path in ("/music/FIRE BIRD.mp3", f"/shows/firebird/{version}/show.js"):
+            async with self.client.get(path) as response:
+                self.assertEqual(response.status, 404)
+        host = await self.join("host")
+        await self.set_media(host, "song", {**SONG, "file": "FIRE BIRD.mp3"}, "invalid_media")
 
     def test_local_show_rejects_manifest_path_traversal(self):
         directory = Path(self.enterContext(TemporaryDirectory()))

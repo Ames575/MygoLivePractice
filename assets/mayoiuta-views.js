@@ -2,32 +2,51 @@
 window.createMayoViews = function(T, cast, host) {
   'use strict';
   const fixed = host.options;
-  const profiles = [
+  // Matching columns keep the same stage slot selected on a band change.
+  // Roselia's keyboard replaces the second guitar.
+  const mygo = [
     ['Tomori','灯','燈',20], ['Anon','爱音','愛音',36], ['Soyo','爽世','そよ',36],
     ['Raana','乐奈','楽奈',41], ['Taki','立希','立希',41]
   ];
-  const members = new Map();
-  for (const [id,zh,ja,down] of profiles) {
-    const c = cast[id];
-    members.set(id.toLowerCase(), {
-      group:c.group, get name(){return window.__I18N?.lang==='ja'?ja+'視点':zh+'主观'},
-      bones:c.byName, down:T.MathUtils.degToRad(down),
-      mask:c.skins.filter(mesh=>/^(face|eye|hair)/i.test(mesh.name))
-    });
-  }
+  const roselia = [
+    ['Yukina','友希那','友希那',20], ['Rinko','燐子','燐子',44], ['Lisa','莉莎','リサ',36],
+    ['Sayo','纱夜','紗夜',41], ['Ako','亚子','あこ',41]
+  ];
   const label = document.getElementById('camName');
   const picker = document.getElementById('camPick');
   const select = document.getElementById('viewSelect');
   const options = new Map([['auto',()=>window.__I18N?.lang==='ja'?'自動カメラ':'自动运镜'],
-                           ...fixed.filter(v=>v.k!=='free').map(v=>[v.k,()=>v.n]),
-                           ...Array.from(members, ([k,v])=>[k,()=>v.name])]);
+                           ...fixed.filter(v=>v.k!=='free').map(v=>[v.k,()=>v.n])]);
   const free = fixed.find(v=>v.k==='free');
-  if (free) options.set(free.k,()=>free.n);
-  const keys = [...options.keys()];
+  const members = new Map();
   const nameFor = key => options.get(key)();
-  for (const key of keys) select.add(new Option(nameFor(key),key));
+  let roster, actors, keys;
+  function bindMembers(profiles, people) {
+    for (const key of members.keys()) options.delete(key);
+    members.clear();
+    options.delete('free');
+    roster=profiles;
+    actors=people;
+    for (const [slot,[id,zh,ja,down]] of profiles.entries()) {
+      const actor=people[id], key=id.toLowerCase();
+      members.set(key,{
+        slot,id,group:actor.group,bones:actor.byName,down:T.MathUtils.degToRad(down),
+        // The five Roselia accessories attach to head items or earrings.
+        mask:actor.skins.filter(mesh=>/^(face|eye|hair)/i.test(mesh.name) ||
+          (profiles===roselia && /^acce_/i.test(mesh.name)))
+      });
+      options.set(key,()=>window.__I18N?.lang==='ja'?ja+'視点':zh+'主观');
+    }
+    if (free) options.set(free.k,()=>free.n);
+    keys=[...options.keys()];
+    select.replaceChildren(...keys.map(key=>new Option(nameFor(key),key)));
+  }
+  bindMembers(mygo,cast);
   const params = new URLSearchParams(location.search);
-  const initial = params.get('view');
+  const requested = params.get('view')?.toLowerCase();
+  // A Roselia deep link can arrive before the asynchronous scene package.
+  const slot = roselia.findIndex(([id])=>id.toLowerCase()===requested);
+  const initial = slot<0 ? requested : mygo[slot][0].toLowerCase();
   const live = params.get('mode')==='live'||!options.has(initial)||initial==='auto';
   // Keep the original six-camera index intact. Photos temporarily force index 1.
   let choice = members.has(initial) ? initial : live && !fixed.some(o=>o.k===initial) ? 'auto' : null;
@@ -52,6 +71,22 @@ window.createMayoViews = function(T, cast, host) {
     const k=current();
     label.textContent=nameFor(k);
     select.value=k;
+  }
+  function setCast(name,people=cast) {
+    const profiles=name==='firebird'?roselia:mygo;
+    if (profiles===roster && actors===people) return;
+    restoreHead();
+    const selected=members.get(choice);
+    bindMembers(profiles,people);
+    if (selected) {
+      choice=profiles[selected.slot][0].toLowerCase();
+      const url=new URL(location.href);
+      if (url.searchParams.get('view')!==choice) {
+        url.searchParams.set('view',choice);
+        try { history.replaceState(history.state,'',url); } catch {}
+      }
+    }
+    sync(available,performing);
   }
   function choose(key) {
     if (!options.has(key) || (key==='auto'&&!performing)) return;
@@ -136,7 +171,7 @@ window.createMayoViews = function(T, cast, host) {
     hidden.length=0;
   }
   return {
-    live,sync,next,eyes,hideHead,restoreHead,
+    live,sync,next,eyes,hideHead,restoreHead,setCast,
     reset(on) {
       if (!performing && available) practiceKey=host.key;
       performing=on;
@@ -145,6 +180,7 @@ window.createMayoViews = function(T, cast, host) {
     get key(){return current()},
     get label(){return nameFor(current())},
     get member(){return members.has(current())},
+    get memberId(){return members.get(current())?.id??null},
     get directed(){return current()==='auto'}
   };
 };
