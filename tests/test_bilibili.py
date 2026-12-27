@@ -178,13 +178,14 @@ class BilibiliVodResolverTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await response.json(), {"duration": 62})
         self.assertEqual(self.bvids, ["BV1B7411m7LV"])
 
-    async def test_source_resolves_exact_part_and_preserves_signed_url(self):
+    async def test_source_requests_720p_for_exact_part_and_preserves_signed_url(self):
+        self.playback["data"]["format"] = "mp4720"
         async with self.client.get("/bilibili/vod/BV1B7411m7LV/2/source?room=room01") as response:
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
             self.assertEqual(await response.json(), {"src": self.video_url, "duration": 62})
         self.assertEqual(self.playback_requests, [{
-            "bvid": "BV1B7411m7LV", "cid": "200", "qn": "16", "fnval": "1", "platform": "html5",
+            "bvid": "BV1B7411m7LV", "cid": "200", "qn": "64", "fnval": "1", "platform": "html5",
         }])
 
     async def test_source_rejects_incompatible_formats_and_untrusted_urls(self):
