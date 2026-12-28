@@ -99,6 +99,13 @@ async function check(browser, scenario) {
     if (scenario==='native') {
       await page.waitForFunction(()=>document.querySelector('#biliScreen video')?.currentTime>.1);
       assert(await page.evaluate(()=>document.getElementById('biliStage').clientWidth<innerWidth));
+      // Leave the panel closed and inject local drift without another room event.
+      await node.evaluate(video=>{ video.currentTime+=1.5; });
+      await page.waitForFunction(()=>{
+        const video=document.querySelector('#biliScreen video'), media=RoomMedia.state.video;
+        const target=media.sec+(RoomClock.now()-media.at)/1000;
+        return !video.paused&&!video.seeking&&Math.abs(video.currentTime-target)<.25;
+      });
     }
     if(phone) {
       await flat(page,scenario);

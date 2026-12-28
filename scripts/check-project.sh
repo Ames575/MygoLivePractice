@@ -63,6 +63,7 @@ for file in scripts/*.cjs scripts/*.mjs scripts/*.js; do
 done
 "$python" -B scripts/build-performances.py --check
 node scripts/check-wotagei-pose.mjs
+node scripts/check-room-clock.cjs
 node scripts/check-room-connection.cjs
 node scripts/check-concert-catalog.cjs
 node scripts/check-meteor-lighting.cjs

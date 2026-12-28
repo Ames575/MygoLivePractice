@@ -81,7 +81,11 @@ def arrival(value):
 def motion(value):
     if value is None:
         return True
-    if not isinstance(value, dict) or set(value) - {"at", "start", "bpm", "id", "next", "circleId", "releasedAfter"}:
+    if not isinstance(value, dict) or set(value) - {
+        "at", "start", "bpm", "id", "next", "circleId", "releasedAfter", "clock"
+    }:
+        return False
+    if "clock" in value and value["clock"] != "room":
         return False
     if "releasedAfter" in value:
         released_after = value["releasedAfter"]

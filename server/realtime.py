@@ -41,10 +41,11 @@ ACTION_BATCH_MIN_PLAYERS = 32
 ACTION_BATCH_WINDOW = 0.004
 READ_BURST = 16
 WRITE_BURST = 8
+CLOCK_CAPABILITY = "room_clock"
 CAPABILITIES = frozenset(
     {
         "action_batch", "roster_delta", MEDIA_CAPABILITY, DOUYU_CAPABILITY, YOUTUBE_CAPABILITY, VOICE_CAPABILITY,
-        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY, "circle_wall_consent", "chat_ack",
+        CIRCLE_CAPABILITY, CIRCLE_AUTH_CAPABILITY, "circle_wall_consent", "chat_ack", CLOCK_CAPABILITY,
     }
 )
 
@@ -68,6 +69,19 @@ def _same_origin(request: web.Request) -> bool:
 
 
 @dataclass(slots=True)
+class _ClockReply:
+    topic: str
+    ref: str
+    received: int
+    options: dict
+
+    def encode(self) -> bytes:
+        # Stamp at dequeue so the client can subtract time in the writer queue.
+        clock = {"received": self.received, "sent": now_ms()}
+        return _reply(self.topic, self.ref, clock=clock, **self.options)
+
+
+@dataclass(slots=True)
 class _Peer:
     socket: web.WebSocketResponse
     transport: asyncio.Transport | None
@@ -76,7 +90,7 @@ class _Peer:
     last_photo_flash: float = -math.inf
     last_motion_source_at: float = -math.inf
     last_motion_at: float = -math.inf
-    outgoing: deque[bytes | _Action | _ActionBatch] = field(default_factory=deque)
+    outgoing: deque[bytes | _Action | _ActionBatch | _ClockReply] = field(default_factory=deque)
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     presence: dict | None = None
     admin_session: str | None = None
@@ -88,7 +102,33 @@ class _Peer:
     def send(self, message: bytes) -> None:
         self._enqueue(message, defer=False)
 
-    def _enqueue(self, message: bytes | _Action, *, defer: bool) -> None:
+    def normalize_motion(self, motion: dict, received: int) -> dict | None:
+        """Reuse the same phase for live delivery, presence and circle snapshots."""
+        source = motion["at"]
+        if source <= self.last_motion_source_at:
+            return (self.presence or {}).get("motion")
+        at = max(received, self.last_motion_at + 1)
+        start = motion["start"]
+        if CLOCK_CAPABILITY in self.capabilities and motion.get("clock") == "room":
+            # A late snapshot may describe a call held for many seconds.
+            # Preserve its age, but don't let a client schedule a future pose.
+            start = min(received, start)
+        else:
+            # Old clients send local wall time. Only the interval is portable.
+            start += at - source
+        if not rules.number(start):
+            return None
+        self.last_motion_source_at = source
+        self.last_motion_at = at
+        return {**motion, "clock": "room", "at": at, "start": start}
+
+    def clock_reply(self, topic: str, ref: str, received: int, **options) -> None:
+        if CLOCK_CAPABILITY in self.capabilities:
+            self._enqueue(_ClockReply(topic, ref, received, options), defer=False)
+        else:
+            self.send(_reply(topic, ref, **options))
+
+    def _enqueue(self, message: bytes | _Action | _ClockReply, *, defer: bool) -> None:
         if len(self.outgoing) >= MAX_OUTGOING_FRAMES:
             self.abort()
             return
@@ -123,6 +163,8 @@ class _Peer:
                             item = item.encode(self.batch_prefix)
                         elif isinstance(item, _Action):
                             item = item.single_frame
+                        elif isinstance(item, _ClockReply):
+                            item = item.encode()
                         await self.socket.send_frame(item, WSMsgType.TEXT)
                     if self.outgoing:
                         await asyncio.sleep(0)
@@ -874,11 +916,11 @@ class RoomRelay:
                 return
             self._circle_close(topic, room, request)
 
-    async def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict) -> bool:
+    async def _dispatch(self, topic: str, pid: str, peer: _Peer, packet: dict, received: int) -> bool:
         ref = packet.get("ref")
         if packet.get("topic") == "phoenix" and packet.get("event") == "heartbeat":
-            if isinstance(ref, str):
-                peer.send(_reply("phoenix", ref))
+            if isinstance(ref, str) and len(ref) <= 32:
+                peer.clock_reply("phoenix", ref, received)
             return True
         if packet.get("topic") != topic or self.voice.is_kicked(topic, pid):
             return True
@@ -913,7 +955,11 @@ class RoomRelay:
                 room.seq[pid] = room.next_seq
                 room.next_seq += 1
             presence["seq"] = room.seq[pid]
-            if rules.valid_presence(presence, peer.capabilities) and peer.presence != presence:
+            if not rules.valid_presence(presence, peer.capabilities):
+                return True
+            if isinstance(presence.get("motion"), dict):
+                presence["motion"] = peer.normalize_motion(presence["motion"], received)
+            if peer.presence != presence:
                 first_track = peer.presence is None
                 peer.presence = presence
                 if first_track:
@@ -949,18 +995,20 @@ class RoomRelay:
                 src_at = motion["at"]
                 if src_at <= peer.last_motion_source_at:
                     return True
-                # Preserve phase when two transitions reach the relay in the same tick.
-                snow = now_ms()
-                at = max(snow, peer.last_motion_at + 1)
-                rebased_start = motion["start"] + (at - src_at)
-                if not rules.number(rebased_start):
+                if not rules.valid_action(data, peer.capabilities):
                     return True
-                peer.last_motion_source_at = src_at
-                peer.last_motion_at = at
-                rebased_motion = {**motion, "at": at, "start": rebased_start}
+                rebased_motion = peer.normalize_motion(motion, received)
+                if rebased_motion is None:
+                    return True
+                # Late joiners can arrive before the sender's debounced presence update.
+                peer.presence["motion"] = rebased_motion
                 self._circle_observe_motion(topic, room, pid, rebased_motion, src_at)
-                data = {**data, "snow": snow, "sourceAt": src_at, "motion": rebased_motion}
+                data = {**data, "snow": received, "sourceAt": src_at, "motion": rebased_motion}
             if isinstance(action, str) and 0 < len(action) <= 16 and rules.valid_action(data, peer.capabilities):
+                if "at" in data and action not in ("wmotion", "cstate", "crecover", "cintent"):
+                    at = data["at"]
+                    data["at"] = at if (CLOCK_CAPABILITY in peer.capabilities and rules.number(at)
+                                        and received - 1000 <= at <= received) else received
                 if action == "vs":
                     reason = await self._set_media(topic, pid, peer, {"kind": "video", "media": {
                         "type": "vod", "bv": data.get("bv"), "p": data.get("p", 1),
@@ -1050,6 +1098,7 @@ class RoomRelay:
         try:
             await socket.prepare(request)
             hello = await asyncio.wait_for(socket.receive(), JOIN_TIMEOUT)
+            joined_at = now_ms()
             if hello.type != WSMsgType.TEXT:
                 return socket
 
@@ -1135,10 +1184,10 @@ class RoomRelay:
             )
             writer = asyncio.create_task(peer.write_messages())
             try:
-                peer.send(_reply(
-                    topic, ref, max_players=self._max_room_players,
+                peer.clock_reply(
+                    topic, ref, joined_at, max_players=self._max_room_players,
                     capabilities=capabilities, voice_ticket=voice_ticket, persistent=persistent,
-                ))
+                )
                 loop = asyncio.get_running_loop()
                 track_deadline = loop.time() + JOIN_TIMEOUT
                 batch_reads = 0
@@ -1147,6 +1196,7 @@ class RoomRelay:
                         message = await asyncio.wait_for(socket.receive(), track_deadline - loop.time())
                     else:
                         message = await socket.receive()
+                    received = now_ms()
                     if message.type != WSMsgType.TEXT:
                         break
                     if room.closing:
@@ -1156,7 +1206,7 @@ class RoomRelay:
                         await socket.close(code=ADMIN_SESSION_ENDED, message=b"admin_session_ended", drain=False)
                         break
                     packet = _decode(message.data)
-                    if packet is not None and not await self._dispatch(topic, pid, peer, packet):
+                    if packet is not None and not await self._dispatch(topic, pid, peer, packet, received):
                         break
                     batch_reads += 1
                     if batch_reads == READ_BURST:

@@ -3,7 +3,8 @@
 window.createRoomConnection = function ({
   room, capabilities, isAdmin, inRoom, onJoin, onMessage, onDisconnect, onRetry, onEnd,
 }) {
-  let deadline, heartbeat, retryTimer, tries = 0, ready = false;
+  let deadline, heartbeat, probeTimer, resume, retryTimer, tries = 0, ready = false;
+  const clock = window.RoomClock;
 
   // Per-page cooldown only for transport failures. A deliberate room refusal
   // stays authoritative and says nothing about the health of this route.
@@ -25,6 +26,10 @@ window.createRoomConnection = function ({
     clearTimeout(deadline);
     clearTimeout(retryTimer);
     clearInterval(heartbeat);
+    clearTimeout(probeTimer);
+    if (resume) document.removeEventListener('visibilitychange', resume);
+    resume = null;
+    if (leave) clock.reset();
     const ws = room.ws;
     room.ws = null;
     room.joined = ready = false;
@@ -63,6 +68,38 @@ window.createRoomConnection = function ({
     }
 
     let ws, joinRef, sentAt, needsMedia;
+    const probes = new Map();
+    function ping(timed) {
+      if (room.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+      const ref = String(++room.refN);
+      if (timed) {
+        const t = performance.now();
+        for (const [id, sent] of probes) if (t - sent > 3000) probes.delete(id);
+        probes.set(ref, t);
+      }
+      try {
+        ws.send(JSON.stringify({topic: 'phoenix', event: 'heartbeat', payload: {}, ref}));
+      } catch { lost('heartbeat-error'); }
+    }
+    function burst(count) {
+      if (room.ws !== ws) return;
+      if (count > 1) probeTimer = setTimeout(() => burst(count - 1), 180);
+      ping(true);
+    }
+    function startHeartbeat(timed) {
+      heartbeat = setInterval(() => ping(timed), timed ? 15000 : 25000);
+      if (!timed) return;
+      // Join itself is the first sample. Never hold the roster or media on calibration.
+      probeTimer = setTimeout(() => burst(7), 180);
+      resume = () => {
+        if (document.hidden || room.ws !== ws) return;
+        clearTimeout(probeTimer);
+        probes.clear();
+        clock.refresh();
+        burst(4);
+      };
+      document.addEventListener('visibilitychange', resume);
+    }
     function lost(reason) {
       if (room.ws !== ws) return;
       report(reason);
@@ -106,18 +143,21 @@ window.createRoomConnection = function ({
         lost('join-send-error');
         return;
       }
-      heartbeat = setInterval(() => {
-        if (room.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
-        try {
-          ws.send(JSON.stringify({topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++room.refN)}));
-        } catch { lost('heartbeat-error'); }
-      }, 25000);
     };
 
     ws.onmessage = ({data}) => {
       if (room.ws !== ws || typeof data !== 'string') return;
+      const received = performance.now();
       let message;
       try { message = JSON.parse(data); } catch { return; }
+      if (message?.topic === 'phoenix' && message.event === 'phx_reply') {
+        const t1 = probes.get(message.ref);
+        if (t1 !== undefined) {
+          probes.delete(message.ref);
+          if (message.payload?.status === 'ok') clock.sample(t1, message.payload.response?.clock, received);
+        }
+        return;
+      }
       if (!message || message.topic !== room.topic) return;
       const {event, payload, ref} = message;
       if (!room.joined) {
@@ -135,7 +175,10 @@ window.createRoomConnection = function ({
         const response = payload.response || {};
         needsMedia = response.capabilities?.includes('room_media');
         expect('snapshot', 5000);
-        onJoin(response, Math.min(1000, (performance.now() - sentAt) / 2));
+        const timed = response.capabilities?.includes('room_clock') === true;
+        clock.join(sentAt, timed ? response.clock : null, received);
+        startHeartbeat(timed);
+        onJoin(response);
         return;
       }
       if (!ready) {

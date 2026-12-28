@@ -35,6 +35,13 @@ class ActionBatchTests(unittest.IsolatedAsyncioTestCase):
             writer.cancel()
             await asyncio.gather(writer, return_exceptions=True)
 
+    async def test_clock_reply_includes_writer_queue_time(self):
+        peer = _Peer(RecordingSocket(), None, capabilities=frozenset({"room_clock"}))
+        peer.clock_reply("phoenix", "probe", 1000)
+        with patch("server.realtime.now_ms", return_value=1042):
+            (_, reply), = await self.drain(peer, 1)
+        self.assertEqual(reply["payload"]["response"]["clock"], {"received": 1000, "sent": 1042})
+
     async def test_batch_preserves_action_edges_and_control_order(self):
         prefix = _room_frame_prefix(ROOM, b"player_actions") + b',"payload":{"actions":['
         peer = _Peer(RecordingSocket(), None, batch_prefix=prefix)

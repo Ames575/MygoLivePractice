@@ -34,7 +34,7 @@ class TestClock extends Date {
 }
 const context = {
   window, document, THREE: { MeshLambertMaterial: class {} }, location: { hostname: 'localhost', href: 'http://localhost/' },
-  Date: TestClock, performance: { now: () => elapsedMs }, URL, setTimeout: () => 0, console,
+  Date: TestClock, performance: { now: () => elapsedMs }, URL, setTimeout: () => 0, clearTimeout, console,
 };
 runInNewContext(source + `
 window.poseTest = {
@@ -258,3 +258,56 @@ for (const id of [offbeat, hop]) {
   assert.equal(peer(playerId), null, id + ' does not repeat for an observer after the release');
 }
 console.log('Call presets — one- and two-beat cadence, standing pose, continuous retiming and release, late-join poses');
+
+// Use the real room clock with deliberately unrelated device time and a
+// symmetric 80 ms trip. The transition starts offline, before joining a room.
+runInNewContext(readFileSync(asset('room-clock.js'), 'utf8'), context);
+const clock = window.RoomClock;
+const roomEpoch = 1_700_000_000_000;
+const relayNow = () => roomEpoch + elapsedMs;
+elapsedMs += 10;
+assert.equal(actions.pressTechnique(hop), true);
+const holdBegan = relayNow();
+elapsedMs += 200;
+clock.join(elapsedMs - 3500, { received: relayNow() - 40, sent: relayNow() - 40 }, elapsedMs);
+window.__inRoom = () => true;
+let transmitted;
+window.__emitAct = (kind, data) => { if (kind === 'wmotion') transmitted = data.motion; };
+actions.useServerCircle(['circle_v2', 'room_clock']);
+const beforeSync = actions.roomPresence().motion;
+assert.equal(beforeSync.clock, undefined);
+assert.equal(beforeSync.at, elapsedMs - 200, 'a stale join sample cannot publish device wall time');
+clock.sample(elapsedMs - 80, { received: relayNow() - 40, sent: relayNow() - 40 }, elapsedMs);
+const heldInRoom = actions.roomPresence().motion;
+assert.equal(heldInRoom.clock, 'room');
+assert.equal(heldInRoom.start, holdBegan);
+assert.equal(heldInRoom.at, holdBegan);
+actions.peerAct('delayed', 'wmotion', {
+  motion: { ...heldInRoom, at: holdBegan + 40 },
+  snow: holdBegan + 40, sourceAt: holdBegan + 30_000,
+});
+actions.roomRoster([{ pid: 'me' }, { pid: 'late', motion: heldInRoom }, { pid: 'delayed', motion: heldInRoom }]);
+assert.deepEqual(peer('delayed'), self(), 'a delayed room action keeps its server phase');
+assert.deepEqual(peer('late'), self(), 'the roster and live action share the same clock');
+assert.equal(actions.releaseTechnique(hop), true);
+const releaseInRoom = actions.roomPresence().motion;
+assert.deepEqual(transmitted, releaseInRoom, 'live and presence send the same transition');
+assert.equal(releaseInRoom.start, holdBegan);
+actions.roomRoster([{ pid: 'me' }, { pid: 'delayed', motion: releaseInRoom }]);
+elapsedMs += 70;
+assert.deepEqual(peer('delayed'), self(), 'server revision wins over unrelated source-clock time');
+// A late snapshot must not restart a wall that finished while in transit.
+actions.peerAct('server', 'cstate', {
+  now: holdBegan + 140,
+  round: { id: 'circle', rev: 1, owner: 'me', members: ['me'], count: 0, spawns: [],
+    wall: { id: 'wall', at: holdBegan - 5000, stopAt: holdBegan - 2800, scatterMs: 3000,
+      members: [{ pid: 'me', at: holdBegan - 5000, slotAt: holdBegan - 5000 }] } },
+});
+assert.equal(window.__session.active, true);
+assert.equal(window.__deathwallRunning(), false, 'a late snapshot has already completed scattering');
+actions.useServerCircle(['circle_v2']);
+assert.equal(Object.hasOwn(actions.roomPresence().motion, 'clock'), false, 'older servers reject extra fields');
+actions.leaveRoom();
+clock.reset();
+assert.equal(actions.roomPresence().motion.start, TestClock.now() - 270, 'leaving preserves phase');
+console.log('Room-clock poses — skewed device, pre-join hold, live delay, late roster, release and leave');
