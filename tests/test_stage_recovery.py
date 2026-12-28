@@ -14,6 +14,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from server import concert_assets as assets
+from server import stage_integrity
 from tests.test_concert_assets import bundle
 from tests.test_mobile_textures import webp
 
@@ -108,6 +109,29 @@ class StageRecoveryTests(unittest.IsolatedAsyncioTestCase):
         await self.check_part(self.texture)
         self.bundle.write_bytes(bundle())
         await self.check_part(self.motion)
+
+    def test_same_tick_overwrite_is_detected_even_on_a_late_first_request(self):
+        path = self.path(self.motion)
+        original = path.read_bytes()
+        stamp = stage_integrity._stamp(path)
+        now = max(stamp[3:])
+        with patch.object(stage_integrity, "_stamp", return_value=stamp), \
+                patch.object(stage_integrity, "time_ns", return_value=now) as clock:
+            for early_read in (False, True):
+                with self.subTest(early_read=early_read):
+                    clock.return_value = now
+                    path.write_bytes(original)
+                    part = stage_integrity.PublishedPart.capture(path)
+                    if early_read:
+                        self.assertTrue(part.matches(path))
+                    path.write_bytes(b"x" * len(original))
+                    clock.return_value += 2_000_000_000
+                    self.assertFalse(part.matches(path))
+                    path.write_bytes(original)
+                    with patch.object(stage_integrity, "_digest", wraps=stage_integrity._digest) as digest:
+                        self.assertTrue(part.matches(path))
+                        self.assertTrue(part.matches(path))
+                        digest.assert_called_once_with(path)
 
     async def test_mobile_script_and_textures_restore_together(self):
         source = base64.b64encode(webp((2048, 1024)))
