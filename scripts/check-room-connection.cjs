@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const moduleSource = fs.readFileSync(path.join(__dirname, '../assets/room-connection.js'), 'utf8');
+const moduleSource = ['room-clock.js', 'room-connection.js']
+  .map(name => fs.readFileSync(path.join(__dirname, '../assets', name), 'utf8')).join('\n');
 const direct = 'wss://direct.invalid:8443/realtime';
 const origin = 'https://local.invalid';
 const fallback = 'wss://local.invalid/realtime';
@@ -58,20 +59,76 @@ function fixture(admin = false, configured = direct) {
     }
   }
   const window = {dispatchEvent: e => reports.push(e.detail)};
+  const listeners = new Map();
+  const document = {
+    querySelector: () => ({content: configured}),
+    addEventListener: (name, listener) => listeners.set(name, listener),
+    removeEventListener(name, listener) {
+      if (listeners.get(name) === listener) listeners.delete(name);
+    },
+  };
   vm.runInNewContext(moduleSource, {
     window, WebSocket: Socket, URL, location: new URL(origin), performance: {now: () => time},
     CustomEvent: class { constructor(_, {detail}) { this.detail = detail; } },
-    document: {querySelector: () => ({content: configured})},
+    document,
     setTimeout: setTimer, clearTimeout: id => timers.delete(id),
     setInterval: setTimer, clearInterval: id => timers.delete(id),
   });
   const link = window.createRoomConnection({
-    room, capabilities: ['room_media'], inRoom: () => active, isAdmin: () => admin,
+    room, capabilities: ['room_media','room_clock'], inRoom: () => active, isAdmin: () => admin,
     onJoin() { active = true; }, onRetry() {}, onDisconnect() {}, onMessage() {},
     onEnd(reason) { active = false; ends.push(reason); link.close(true); },
   });
   link.start(link.directEndpoint());
-  return {sockets, ends, link, reports, timers, advance};
+  return {sockets, ends, link, reports, timers, advance, listeners, clock: window.RoomClock};
+}
+
+{
+  const {sockets, link, timers, advance, listeners, clock} = fixture();
+  const ws = sockets[0];
+  ws.open();
+  advance(110);
+  const capabilities = ['room_clock', 'room_media'];
+  ws.packet('phx_reply', {status: 'ok', response: {
+    capabilities, clock: {received: 100040, sent: 100070},
+  }}, ws.last.ref);
+  ws.roster();
+  ws.media();
+  assert(link.ready && clock.synced);
+  assert.equal(clock.now(), 100110);
+  assert.equal(clock.stats().rttMs, 80);
+  function pong(ref, received) {
+    const payload = {status: 'ok', response: {clock: {received, sent: received}}};
+    ws.onmessage({data: JSON.stringify({topic: 'phoenix', event: 'phx_reply', payload, ref})});
+  }
+  advance(180);
+  for (let i = 0; i < 7; i++) {
+    assert.equal(ws.last.event, 'heartbeat');
+    advance(80);
+    pong(ws.last.ref, 100330 + i*180);
+    pong(ws.last.ref, 900000); // duplicate
+    pong('unknown', 900000);
+    advance(100);
+  }
+  assert.equal(clock.stats().samples, 8);
+  assert.equal(clock.now(), 101550);
+  const previous = ws.last.ref;
+  advance(13560);
+  assert.notEqual(ws.last.ref, previous, 'repeat calibration after 15 seconds');
+  const stale = ws.last.ref;
+  listeners.get('visibilitychange')();
+  pong(stale, 900000);
+  assert.equal(clock.stats().samples, 0);
+  advance(80);
+  pong(ws.last.ref, 115150);
+  assert.equal(clock.stats().samples, 1);
+  assert.equal(clock.now(), 115190);
+  link.close(true);
+  assert.equal(listeners.size, 0);
+  assert.equal(timers.size, 0);
+  assert(!clock.synced);
+  pong(stale, 900000);
+  assert(!clock.synced);
 }
 
 const faults = {

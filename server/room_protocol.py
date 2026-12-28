@@ -48,6 +48,7 @@ def _reply(
     capabilities: frozenset[str] = frozenset(),
     voice_ticket: str | None = None,
     persistent: bool = False,
+    clock: dict[str, int] | None = None,
 ) -> bytes:
     if reason is not None:
         payload = {"status": "error", "response": {"reason": reason}}
@@ -61,6 +62,8 @@ def _reply(
             response["voice_ticket"] = voice_ticket
         if persistent:
             response["persistent"] = True
+        if clock is not None:
+            response["clock"] = clock
         payload = {"status": "ok", "response": response}
     return _encode(topic, "phx_reply", payload, ref)
 

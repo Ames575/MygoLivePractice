@@ -91,8 +91,8 @@
   let youtubeTitle = "";
   let youtubeDuration = 0;
   let youtubeListenTimer = 0;
-  let youtubeAutoSeekAt = 0;
-  let youtubePlayRetryAt = 0;
+  let youtubeAutoSeekAt = -Infinity;
+  let youtubePlayRetryAt = -Infinity;
   const youtubePromotedLiveIds = new Set();
 
   function resetYoutubeState() {
@@ -102,8 +102,8 @@
     youtubeIsLive = false;
     youtubeTitle = "";
     youtubeDuration = 0;
-    youtubeAutoSeekAt = 0;
-    youtubePlayRetryAt = 0;
+    youtubeAutoSeekAt = -Infinity;
+    youtubePlayRetryAt = -Infinity;
   }
 
   function sendYoutubeCommand(frame, func, args = []) {
@@ -483,7 +483,7 @@
 
   function nativeSourceExpired(source) {
     const deadline=Number(new URL(source.src).searchParams.get("deadline"));
-    return deadline>0&&deadline*1000<=Date.now();
+    return deadline>0&&deadline*1000<=room.now();
   }
 
   function storeNativeRecord(cache,key,value) {
@@ -509,14 +509,14 @@
     const key=nativeKey(media);
     if(!key||!/^[a-z0-9]{4,12}$/.test(code||""))return Promise.resolve(null);
     const cached=nativeSources.get(key);
-    if(!fresh&&cached&&Date.now()-cached.at<120000)return cached.result;
+    if(!fresh&&cached&&performance.now()-cached.at<120000)return cached.result;
     const result=fetchNativeJSON("/bilibili/vod/"+key+"/source?room="+encodeURIComponent(code),5500)
       .then(source=>source?.src&&!nativeSourceExpired(source)?source:null)
       .catch(()=>null);
     result.then(source=>{
       if(!source&&nativeSources.get(key)?.result===result)nativeSources.delete(key);
     });
-    storeNativeRecord(nativeSources,key,{at:Date.now(),result});
+    storeNativeRecord(nativeSources,key,{at:performance.now(),result});
     return result;
   }
 
@@ -551,7 +551,7 @@
     video.preload="auto";
     video.dataset.roomNativeVideo="";
     video.src=source.src;
-    return {video,key:nativeKey(media),source,playback:null};
+    return {video,key:nativeKey(media),source,playback:null,sync:window.createRoomPlaybackSync(video)};
   }
 
   function updateNativePhotoAudio(holder) {
@@ -635,19 +635,33 @@
     });
   }
 
-  function syncNativePlayback(holder,media) {
+  function syncNativePlayback(holder,media,forceSeek=true) {
     const video=holder.video;
     const duration=video.duration>0&&Number.isFinite(video.duration)?video.duration:holder.source.duration;
     const position=Math.min(duration,roomPosition(media));
     if(position>=duration){
       if(!video.paused)video.pause();
-      if(!video.ended)video.currentTime=duration;
+      holder.sync.reset();
+      if(!video.ended&&video.currentTime<duration)video.currentTime=duration;
       return;
     }
     const needsPlayback=video.paused||video.ended||holder.playback;
-    if(video.ended||Math.abs(video.currentTime-position)>0.55)video.currentTime=position;
+    holder.sync.align(position,forceSeek||video.paused||video.ended);
     if(needsPlayback)resumeNativeVideo(holder);
   }
+
+  function correctNativePlayback() {
+    const holder=nativeStage;
+    if(!holder||holder.refreshing||holder.playback||holder.video.error||holder.video.ended)return;
+    const {ready,video:media}=room.state;
+    if(!ready||document.hidden||nativeKey(media)!==holder.key||media.at>room.now()){
+      holder.sync.reset();
+      return;
+    }
+    syncNativePlayback(holder,media,false);
+  }
+
+  document.addEventListener("visibilitychange",correctNativePlayback);
 
   async function refreshNativeVideo(holder) {
     if(holder.refreshing)return;
@@ -817,6 +831,7 @@
     });
   }
   setInterval(()=>{
+    correctNativePlayback();
     if(panel.classList.contains("open"))updateSeekProgress();
   },500);
 
@@ -838,7 +853,7 @@
       if(shared)currentFrame.dataset.roomVideo=media.type;
       if(live)youtubeIsLive=true;
       if(shared && !live && !youtubeIsLive && youtubeReady){
-        youtubeAutoSeekAt=Date.now();
+        youtubeAutoSeekAt=performance.now();
         sendYoutubeCommand(currentFrame,"seekTo",[Math.max(0,roomPosition(media)),true]);
         sendYoutubeCommand(currentFrame,"playVideo");
       }
@@ -1142,11 +1157,14 @@
         if(!media){
           if(active)closeVideo(false,true);
         }else{
-          const delay=media.at-room.now();
-          const play=()=>{if(roomVideoKey===key)loadRoomVideo(media)};
-          // Older clients may still send a scheduled start.
-          if(delay>100)roomVideoTimer=setTimeout(play,delay);
-          else play();
+          // Recheck scheduled starts as the room clock converges.
+          const play=()=>{
+            if(roomVideoKey!==key)return;
+            const delay=media.at-room.now();
+            if(delay>0)roomVideoTimer=setTimeout(play,Math.min(250,Math.ceil(delay)));
+            else loadRoomVideo(media);
+          };
+          play();
         }
       }
     }
@@ -1162,7 +1180,7 @@
       [ejectVideoMuted ? Math.round((liveVolume || 80) * .15) : (liveVolume || 80)]
     );
     if (room.state.joined && media.type === "vod" && !youtubeIsLive) {
-      youtubeAutoSeekAt = Date.now();
+      youtubeAutoSeekAt = performance.now();
       sendYoutubeCommand(currentFrame, "seekTo", [Math.max(0, roomPosition(media)), true]);
     }
     sendYoutubeCommand(currentFrame, "playVideo");
@@ -1268,15 +1286,15 @@
               if(
                 (!youtubeDuration||target<youtubeDuration-1) &&
                 Math.abs(info.currentTime-target)>2.5 &&
-                Date.now()-youtubeAutoSeekAt>4000
+                performance.now()-youtubeAutoSeekAt>4000
               ){
-                youtubeAutoSeekAt=Date.now();
+                youtubeAutoSeekAt=performance.now();
                 sendYoutubeCommand(currentFrame,"seekTo",[target,true]);
               }
             }
           }else if(info.playerState===-1||info.playerState===5){
-            if(Date.now()-youtubePlayRetryAt>2000){
-              youtubePlayRetryAt=Date.now();
+            if(performance.now()-youtubePlayRetryAt>2000){
+              youtubePlayRetryAt=performance.now();
               sendYoutubeCommand(currentFrame,"playVideo");
             }else if(!liveNotice){
               openingPlayer=false;
@@ -1285,7 +1303,7 @@
           }else if(
             info.playerState===2 && currentMedia.type==="vod" && !youtubeIsLive &&
             (!youtubeDuration||roomPosition(currentMedia)<youtubeDuration-1) &&
-            Date.now()-youtubeAutoSeekAt>2500 && !liveNotice
+            performance.now()-youtubeAutoSeekAt>2500 && !liveNotice
           ){
             openingPlayer=false;
             liveNotice="blocked";

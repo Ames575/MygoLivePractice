@@ -71,6 +71,58 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await self.send(ws, "phoenix", "heartbeat", {}, ref)
         await self.assert_reply(ws, "phoenix", ref)
 
+    async def test_clock_negotiation_and_heartbeat(self):
+        for capabilities in ((), ("room_clock",)):
+            ws = await self.connect()
+            joined = await self.join_circle(ws, "modern" if capabilities else "legacy", capabilities)
+            await self.send(ws, "phoenix", "heartbeat", {"received": -1, "sent": -1}, "sync")
+            reply = await self.next_event(ws, "phx_reply", "phoenix")
+            self.assertEqual(reply["ref"], "sync")
+            for result in (joined, reply["payload"]["response"]):
+                if capabilities:
+                    clock = result["clock"]
+                    self.assertGreater(clock["received"], 0)
+                    self.assertGreaterEqual(clock["sent"], clock["received"])
+                else:
+                    self.assertNotIn("clock", result)
+
+    async def test_synced_actions_and_late_join_share_one_phase(self):
+        capabilities = ("circle_v2", "room_clock")
+        host, guest = await self.open_room(capabilities)
+        motion = {"id": "call-offbeat-hop", "at": 4930, "start": 4700, "bpm": 140, "clock": "room"}
+
+        async def relay(action):
+            await self.send(host, ROOM, "broadcast", {"event": "act", "payload": action}, "act")
+            return await self.wait_circle(guest, action["k"])
+
+        with patch("server.realtime.now_ms", return_value=5000):
+            for at, expected in [(4880, 4880), (8000, 5000), (1000, 5000), ("invalid", 5000)]:
+                self.assertEqual((await relay({"k": "j0", "at": at}))["at"], expected)
+            live = await relay({"k": "wmotion", "motion": motion})
+        self.assertEqual(live["motion"], {**motion, "at": 5000})
+        # First guest arrives before the sender's delayed presence flush.
+        late = await self.connect()
+        await self.join_circle(late, "late", capabilities)
+        await self.track_player(late, "late")
+        snapshot = await self.next_event(late, "presence_state", ROOM)
+        self.assertEqual(snapshot["payload"]["phost"]["metas"][0]["motion"], live["motion"])
+        await self.send(host, ROOM, "presence", {
+            "event": "track", "payload": {"n": "updated", "motion": motion},
+        }, "track")
+        snapshot = await self.next_event(late, "presence_state", ROOM)
+        self.assertEqual(snapshot["payload"]["phost"]["metas"][0]["motion"], live["motion"])
+
+    async def test_legacy_presence_uses_duration_only(self):
+        ws = await self.connect()
+        await self.join_circle(ws, "old")
+        motion = {"id": "raisnake", "at": 900000, "start": 899750, "bpm": 140}
+        with patch("server.realtime.now_ms", return_value=10000):
+            await self.send(ws, ROOM, "presence", {"event": "track", "payload": {"motion": motion}}, "2")
+            state = await self.next_event(ws, "presence_state", ROOM)
+        self.assertEqual(state["payload"]["old"]["metas"][0]["motion"], {
+            **motion, "at": 10000, "start": 9750, "clock": "room",
+        })
+
     async def test_circle_action_and_late_join_snapshot(self):
         host, guest = await self.connect(), await self.connect()
         motion = {"id": "raisnake", "at": 3100, "start": 3000, "bpm": 140, "circleId": "round-1"}
