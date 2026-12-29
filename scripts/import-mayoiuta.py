@@ -24,7 +24,7 @@ def lights(tracks):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Native 489 preview HTML")
-    parser.add_argument("logo", type=Path, help="MyGO WebP logo")
+    parser.add_argument("logo", nargs="?", help="Legacy logo argument, accepted but ignored")
     parser.add_argument("fflate", type=Path, help="Directory containing fflate.min.js and fflate-LICENSE")
     parser.add_argument("--timeline", type=Path)
     parser.add_argument("--output-dir", type=Path,
@@ -42,7 +42,7 @@ def main():
             raise ValueError(f"Missing native module {token}")
 
     native[2] = adapt_rig(native[2])
-    data = {"logo": base64.b64encode(args.logo.read_bytes()).decode("ascii"), "lights": cues}
+    data = {"lights": cues}
     if args.output_dir:
         args.output_dir.mkdir(parents=True, exist_ok=False)
     js = (args.output_dir or root / "assets") / "mayoiuta.local.js"

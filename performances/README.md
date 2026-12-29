@@ -21,7 +21,7 @@ python3 -B scripts/build-performances.py --output-dir .local-performances
 | 《焚音打》走位、转身、运镜和尾奏 | [舞台动作](tanebi/stage)、[130 个镜头](tanebi/stage/liveEdit.json) |
 | 多人材质、灯轨、描边、加权透明与后期 | [共用渲染管线](RENDERING.md) 和 [Meteor 源码](../assets/meteor) |
 | 本机曲目包接入与精细模型默认渲染 | [舞台适配](../assets/concert-shows.js)、[渲染器](../assets/concert-renderer.js)、[资源校验](../server/local_shows.py) |
-| 舞台摆位、播放时钟和曲目适配 | [共享舞台](../assets/mayoiuta-stage.js)、[主循环](../assets/mayoiuta.js)、[第二曲适配器](../scripts/tanebi-adapter.js) |
+| 舞台摆位、播放时钟和曲目适配 | [通用舞台](../assets/universal-stage.js)、[乐队灯光](../assets/band-lighting.js)、[两曲专属舞台](../assets/concert-stage.js)、[主循环](../assets/mayoiuta.js)、[第二曲适配器](../scripts/tanebi-adapter.js) |
 
 例如，调整《焚音打》第 148 小节灯的扶耳动作时，修改 [hands.js](tanebi/singer/hands.js) 中的 `ear` 时间窗，重建后在约 3 分 06 秒检查抬手、交接和放下。调整谱面时，保留歌曲开头的负时间预拍。若修改从《迷星叫》采样的参考帧，还要同步 [共享待机帧表](../server/concert_idle.py)。
 
