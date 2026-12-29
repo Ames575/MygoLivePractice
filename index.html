@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Live模拟器</title>
 <!-- 搜索结果摘要 -->
-<meta name="description" content="在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器。可自定义推的团体人数、应援色与名字，切换推的视角，支持多人联机与录屏分享。">
+<meta name="description" content="在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器。支持多视角切换、多人联机与录屏分享。">
 <link rel="canonical" href="https://ames575.github.io/MygoLivePractice/">
 <link rel="icon" href="./assets/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Live模拟器">
 <meta property="og:title" content="Live模拟器">
-<meta property="og:description" content="在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器，支持多人联机、自定义成员与录屏分享！">
+<meta property="og:description" content="在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器，支持多人联机、多视角切换与录屏分享！">
 <meta property="og:url" content="https://ames575.github.io/MygoLivePractice/?view=wide">
 <meta property="og:image" content="https://ames575.github.io/MygoLivePractice/og-view-wide.jpg?v=1">
 <meta property="og:image:width" content="1200">
@@ -26,7 +26,7 @@
 <meta name="twitter:site" content="@otkrickey">
 <meta name="twitter:creator" content="@otkrickey">
 <meta name="twitter:title" content="Live模拟器">
-<meta name="twitter:description" content="在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器，支持多人联机、自定义成员与录屏分享！">
+<meta name="twitter:description" content="在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器，支持多人联机、多视角切换与录屏分享！">
 <meta name="twitter:image" content="https://ames575.github.io/MygoLivePractice/og-view-wide.jpg?v=1">
 <meta name="twitter:image:alt" content="Live模拟器全景视角画面">
 <meta name="theme-color" content="#050a14">
@@ -38,7 +38,7 @@
   "name": "Live模拟器",
   "alternateName": "MyGO!!!!! Live Practice",
   "url": "https://ames575.github.io/MygoLivePractice/",
-  "description": "在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器。可自定义推的团体人数、应援色与名字，切换推的视角，支持多人联机与录屏分享。",
+  "description": "在浏览器中还原偶像 Live 最前排高跳打 Call 与地下艺应援的免费 3D 模拟器。支持多视角切换、多人联机与录屏分享。",
   "applicationCategory": "GameApplication",
   "applicationSubCategory": "Simulation",
   "operatingSystem": "Any",
@@ -62,13 +62,13 @@
   "inLanguage": ["zh-CN", "ja"]
 }
 </script>
-<script src="./assets/language.js?v=i18n-1"></script>
-<link rel="stylesheet" href="./assets/simulator.css?v=i18n-1">
+<script src="./assets/language.js?v=camera-1"></script>
+<link rel="stylesheet" href="./assets/simulator.css?v=camera-1">
 <link rel="stylesheet" href="./assets/room-voice.css">
 <link rel="stylesheet" href="./assets/room-song.css">
 <link rel="stylesheet" href="./assets/room-layout.css?v=1">
 <link rel="stylesheet" href="./assets/wotagei.css?v=12">
-<link rel="stylesheet" href="./assets/mayoiuta.css?v=stage-8">
+<link rel="stylesheet" href="./assets/mayoiuta.css?v=camera-1">
 <link rel="stylesheet" href="./assets/action-slots.css?v=a7928748b876">
 </head>
 <body>
@@ -82,7 +82,6 @@
 <ul>
 <li>跳跃、纵摇、连跳锁定、起跳蓄力与反弓后空翻</li>
 <li>左右手挥棒、举挥、指推、拍手、UO 转圈、扇形挥棒、下压手臂、孔雀爆闪、甩头、搭肩摇、架起与地下艺骨架动作</li>
-<li>自定义团体人数（1~15 人）、应援色与名字，支持生成分享链接</li>
 <li>创建联机房间邀请好友同屏打 Call、实时聊天、语音与视频同步</li>
 <li>支持触控、键盘与游戏手柄自定义改键</li>
 <li>6 种常规视角、演出包内的五位成员主观视角与陀螺仪控制</li>
@@ -112,7 +111,7 @@
     <a class="b" id="douyuWatch" target="_blank" rel="noopener noreferrer" hidden>斗鱼 ↗</a>
     <div id="viewControl">
       <button class="b" id="cam" type="button">视角 <span id="camName">TPP 背后</span><kbd>C</kbd></button>
-      <span id="camPick" hidden><select id="viewSelect" aria-label="选择视角"></select></span>
+      <button id="camPick" type="button" aria-label="选择视角" aria-haspopup="menu" aria-expanded="false" aria-controls="viewSelect"></button>
     </div>
     <button class="b" id="setBtn" type="button" aria-expanded="false" aria-controls="panel">设置</button>
     <button class="b" id="roomBtn" type="button" aria-expanded="false" aria-controls="roomPanel">👥 联机</button>
@@ -124,6 +123,7 @@
   </div>
   <p id="wotageiBpmHint" role="status" hidden></p>
 </div>
+<div id="viewSelect" role="menu" aria-label="选择视角" hidden data-nosnippet></div>
 <div id="topR" data-nosnippet>
   <button class="b" id="lookReset" type="button" hidden>重置视角</button>
   <button class="b" id="langBtn" type="button" lang="ja">日本語</button>
@@ -273,10 +273,6 @@
 <div id="roomPanel" class="sheet" data-nosnippet>
   <div class="tabp on">
     <p class="hint" id="roomMsg" hidden></p>
-    <div id="roomTip" class="tip" hidden>
-      <span id="roomTipText"></span>
-      <button id="roomTipBtn" class="ghostBtn" type="button">去设置成员</button>
-    </div>
     <div class="row"><label for="meName">昵称</label><input id="meName" type="text" maxlength="12" placeholder="游客" autocomplete="off" enterkeyhint="done"></div>
     <div class="row"><label for="meColor">衣服颜色</label><input id="meColor" type="color" value="#f4f1ff"></div>
     <div id="roomOut">
@@ -345,7 +341,6 @@
   <div class="tabs" role="tablist" data-nosnippet>
     <button class="tab" type="button" role="tab" data-tab="cam">🎥 相机</button>
     <button class="tab" type="button" role="tab" data-tab="bami">🚩 站位</button>
-    <button class="tab" type="button" role="tab" data-tab="mem">👥 成员</button>
     <button class="tab" type="button" role="tab" data-tab="song">🎵 曲目</button>
     <button class="tab" type="button" role="tab" data-tab="uo">🔥 UO</button>
     <button class="tab" type="button" role="tab" data-tab="pad">🎮 手柄</button>
@@ -353,15 +348,31 @@
   </div>
 
   <div class="tabp" data-tab="cam" role="tabpanel" data-nosnippet>
-    <div class="row"><label for="realPlayersOnly" id="realPlayersOnlyLbl">只显示真人玩家</label><input id="realPlayersOnly" type="checkbox"></div>
-    <div class="row"><label for="autoCam">自动切换视角</label><input id="autoCam" type="checkbox"></div>
-    <div class="row"><label for="autoN">切换间隔</label>
-      <select id="autoN"><option value="2">2 拍</option><option value="4">4 拍</option><option value="8" selected>8 拍</option><option value="16">16 拍</option><option value="32">32 拍</option></select></div>
-    <div class="row"><label for="camCut">切换方式</label>
-      <select id="camCut"><option value="0" selected>平滑过渡</option><option value="1">瞬间切镜</option></select></div>
-    <div class="row"><label for="fppStab" id="fppStabLbl">FPP 视角防抖</label>
-      <select id="fppStab"><option value="high">强防抖（观演护眼）</option><option value="med" selected>标准防抖（推荐）</option><option value="off">关闭（原版剧烈）</option></select></div>
-    <div class="row"><label for="gyro">陀螺仪控制视角</label><input id="gyro" type="checkbox"></div>
+    <div class="row"><label for="realPlayersOnly" id="realPlayersOnlyLbl">只显示真人玩家</label><button type="button" id="realPlayersOnly" role="switch" aria-checked="false"></button></div>
+    <div class="row"><label for="autoCam">自动切换视角</label><button type="button" id="autoCam" role="switch" aria-checked="false"></button></div>
+    <div class="row"><span class="lbl" id="autoNLbl">切换间隔（拍）</span>
+      <div id="autoN" class="camOptions" role="group" aria-labelledby="autoNLbl">
+        <button type="button" data-value="2" aria-pressed="false">2</button>
+        <button type="button" data-value="4" aria-pressed="false">4</button>
+        <button type="button" data-value="8" aria-pressed="true">8</button>
+        <button type="button" data-value="16" aria-pressed="false">16</button>
+        <button type="button" data-value="32" aria-pressed="false">32</button>
+      </div>
+    </div>
+    <div class="row"><span class="lbl" id="camCutLbl">切换方式</span>
+      <div id="camCut" class="camOptions" role="group" aria-labelledby="camCutLbl">
+        <button type="button" data-value="0" aria-pressed="true">平滑过渡</button>
+        <button type="button" data-value="1" aria-pressed="false">瞬间切镜</button>
+      </div>
+    </div>
+    <div class="row"><span class="lbl" id="fppStabLbl">FPP 视角防抖</span>
+      <div id="fppStab" class="camOptions" role="group" aria-labelledby="fppStabLbl">
+        <button type="button" data-value="high" aria-pressed="false" title="强防抖（观演护眼）">强</button>
+        <button type="button" data-value="med" aria-pressed="true" title="标准防抖（推荐）">标准</button>
+        <button type="button" data-value="off" aria-pressed="false" title="关闭（原版剧烈）">关</button>
+      </div>
+    </div>
+    <div class="row"><label for="gyro">陀螺仪控制视角</label><button type="button" id="gyro" role="switch" aria-checked="false"></button></div>
   </div>
 
   <div class="tabp" data-tab="bami" role="tabpanel" data-nosnippet>
@@ -376,27 +387,6 @@
       </div></div>
     <p class="hint" id="bamiRoom" hidden>联机房间中按加入顺序排列站位，可在「房间」列表中交换位置。</p>
     <p class="hint">0 为正中。选择偏左（下手）/ 偏右（上手）并输入数字 1~10 决定偏移距离。</p>
-  </div>
-
-  <div class="tabp" data-tab="mem" role="tabpanel" data-nosnippet>
-    <div class="row"><label for="grpName">团体名称</label><input id="grpName" type="text" maxlength="24" placeholder="可不填" autocomplete="off" enterkeyhint="done"></div>
-    <div class="row"><span class="lbl" id="memNL">人数</span>
-      <div class="step" role="group" aria-labelledby="memNL">
-        <button id="memDec" type="button" aria-label="减少 1 人">−</button>
-        <output id="memNV" aria-live="polite">5</output>
-        <button id="memInc" type="button" aria-label="增加 1 人">＋</button>
-      </div></div>
-    <div id="memMap" aria-label="舞台俯视站位图，下方为观众席"></div>
-    <p class="hint">连续点击图中两个圆点，或直接拖拽重叠，即可交换站位。编号从舞台左到右排列。</p>
-    <ol id="memList"></ol>
-    <div class="btns">
-      <button id="memShare" class="tutBtn" type="button">🔗 生成分享链接</button>
-      <button id="memReset" class="ghostBtn" type="button">恢复默认设置</button>
-    </div>
-    <div id="shareOut" hidden>
-      <input id="shareUrl" type="text" readonly aria-label="分享链接">
-      <button id="shareCopy" type="button">复制</button>
-    </div>
   </div>
 
   <div class="tabp" data-tab="song" role="tabpanel" data-nosnippet>
@@ -428,7 +418,7 @@
   </div>
 
   <div class="tabp" data-tab="help" role="tabpanel">
-    <p class="about">Live 模拟器是一款在浏览器中还原偶像 Live 最前排高跳打 Call（マサイ / Masai）与地下艺应援的 3D 模拟器。可自定义推的团体人数、应援色与名字，还能从「推的视角」观察自己。支持手机触控、键盘与游戏手柄。</p>
+    <p class="about">Live 模拟器是一款在浏览器中还原偶像 Live 最前排高跳打 Call（マサイ / Masai）与地下艺应援的 3D 模拟器。可以从「推的视角」观察自己。支持手机触控、键盘与游戏手柄。</p>
     <div class="helpTopBtns">
       <button id="replayTut" class="tutBtn" type="button">▶ 重看新手引导</button>
       <button id="reopenNotice" class="ghostBtn" type="button">📢 站点通知 / 赞赏支持</button>
@@ -462,8 +452,6 @@
       <li><b>⇄ 扶栏杆 / 松栏杆</b> 松开后退半步（无法蓄力反弓）</li>
       <li><b>架起（Lift）</b> 由左右两旁观众架起（期间无法跳跃）</li>
       <li><b>推（O）</b> 切换所指的成员与「推的视角」目标（应援棒颜色可在「棒色」中独立自定义）</li>
-      <li><b>交换站位</b> 在「成员」站位图中依次点两个圆点，或拖拽重叠</li>
-      <li><b>成员配置</b> 可自定义团名、人数（1~15人）、应援色与名字，并生成分享链接</li>
     </ul></details>
 
     <details class="help"><summary>📹 视角与录屏</summary><ul>
@@ -701,10 +689,10 @@
 </dialog>
 <div id="layoutPark" hidden></div>
 
-<script src="./assets/language-static.js?v=2"></script>
+<script src="./assets/language-static.js?v=camera-1"></script>
 <script src="./assets/three.min.js"></script>
 <script src="./assets/mayoiuta-crowd.js?v=3"></script>
-<script src="./assets/concert-catalog.js?v=1"></script>
+<script src="./assets/concert-catalog.js?v=2"></script>
 <script src="./assets/free-camera.js?v=i18n-1"></script>
 <script src="./assets/room-voice.js?v=i18n-1"></script>
 <script src="./assets/room-clock.js?v=1"></script>
@@ -712,7 +700,8 @@
 <script src="./assets/room-chat.js?v=i18n-1"></script>
 <script src="./assets/room-media.js?v=clock-2"></script>
 <script src="./assets/room-directory.js?v=i18n-1"></script>
-<script src="./assets/simulator.js?v=clock-1"></script>
+<script src="./assets/camera-controls.js?v=1"></script>
+<script src="./assets/simulator.js?v=camera-1"></script>
 
 <script src="./music/playlist.js?v=concert-1"></script>
 <script defer data-stage-export="createConcertAssets" src="./assets/concert-assets.js?v=1"></script>
@@ -720,9 +709,10 @@
 <script defer data-stage-export="createMayoContacts" src="./assets/mayoiuta-contact.js?v=stage-3"></script>
 <script defer data-stage-export="createMayoMotion" src="./assets/mayoiuta-idle.js?v=3"></script>
 <script defer data-stage-export="createAudienceAvatars" src="./assets/audience-avatars.js?v=meteor-1"></script>
-<script defer data-stage-export="createMayoViews" src="./assets/mayoiuta-views.js?v=meteor-1"></script>
-<script defer data-stage-export="requestConcertStage" src="./assets/mayoiuta.js?v=meteor-2" onerror="window.__stageLoadFailed?.()"></script>
-<script src="./assets/music-player.js?v=clock-2"></script>
+<script defer data-stage-export="createMayoViews" src="./assets/mayoiuta-views.js?v=camera-1"></script>
+<script defer data-stage-export="requestConcertStage" src="./assets/mayoiuta.js?v=picker-1" onerror="window.__stageLoadFailed?.()"></script>
+<script src="./assets/music-player.js?v=picker-1"></script>
+
 <script src="./assets/background-video.js?v=clock-1"></script>
 
 <script src="./assets/fullscreen.js?v=i18n-1"></script>

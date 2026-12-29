@@ -41,11 +41,19 @@ async function check(browser, label, options, mobile, legacy=false) {
       assert.equal(startupRequests,0);
       await page.click('#hdModelBtn');
       await page.waitForFunction(()=>window.mayo?.active&&mayo.camera||!document.querySelector('#stageRetry').hidden);
-      const result=await page.evaluate(({mobile,legacy})=>{
-        const stage=BGM_LIST.find(t=>t.performance==='mayoiuta').stage;
+      const result=await page.evaluate(async({mobile,legacy})=>{
+        const {stage,show}=BGM_LIST.find(t=>t.performance==='mayoiuta');
         const chosen=mobile?stage.mobile:stage;
         const motionParts=!legacy&&stage.idle?[stage.idle.url]:stage.motion;
         const expected=new Set([chosen.script,...chosen.textures,...motionParts]);
+        // The new show requests the full motion on the first frame. A warm
+        // cache may finish those requests before Playwright observes the rig.
+        if(show && stage.idle && !legacy) {
+          await mayo.ensureMayoMotion();
+          stage.idle.targets.forEach(([,field],i)=>{
+            if(field!=='off'||window.ikOn===false)expected.add(stage.motion[i]);
+          });
+        }
         const requests=performance.getEntriesByType('resource').filter(r=>new URL(r.name).pathname.startsWith('/assets/concert/'));
         const seen=new Set(requests.map(r=>new URL(r.name).pathname));
         return {
@@ -221,24 +229,35 @@ async function motionSwap(browser){
   let resume;
   const hold=new Promise(resolve=>{resume=resolve});
   page.on('pageerror',error=>errors.push(error.message));
-  await page.route('**/assets/tanebi.local.js*',async route=>{await hold;await route.continue()});
+  const camera='**/shows/firebird/*/data/camera.bin';
+  await page.route(camera,async route=>{await hold;await route.continue()});
+  await page.addInitScript(()=>{
+    for(const key of ['masai.tutorial.v2','masai.hero.v2','mygo.wotagei.bpm-hint-seen'])localStorage.setItem(key,'1');
+  });
   try{
     await page.goto(base.href,{waitUntil:'domcontentloaded'});
-    if(!await page.evaluate(()=>BGM_LIST.some(item=>item.performance==='tanebi')))return;
-    const requested=page.waitForRequest('**/assets/tanebi.local.js*');
-    await page.evaluate(()=>requestConcertStage('tanebi'));
-    await requested;
+    if(await page.isVisible('#snCloseX'))await page.click('#snCloseX');
+    const hasFire=await page.evaluate(()=>BGM_LIST.some(item=>item.performance==='firebird'&&item.show));
+    // A full Mayoiuta show can start fetching motion on its very first frame.
+    await page.evaluate(async()=>{
+      const stage=await requestConcertStage();
+      window.initialPose=stage.cast.Tomori.pose;
+    });
     await page.waitForFunction(()=>window.mayo?.active&&mayo.camera);
+    if(hasFire){
+      const requested=page.waitForRequest(camera);
+      await page.evaluate(()=>mayo.loadShow('firebird'));
+      await requested;
+      const response=page.waitForResponse(camera);
+      resume();
+      assert((await response).ok());
+    }
     assert.equal(await page.evaluate(()=>practiceMusic.performance),'mayoiuta');
-    resume();
-    await page.evaluate(()=>mayo.ensureTanebi());
-    assert(await page.evaluate(()=>!!window.createTanebi&&!mayo.tanebi));
     const checks=await page.evaluate(async()=>{
       const stage=BGM_LIST.find(t=>t.performance==='mayoiuta').stage;
       if(!stage.idle)return null;
-      const before=mayo.cast.Tomori.pose;
       await mayo.ensureMayoMotion();
-      if(before===mayo.cast.Tomori.pose)throw new Error('Motion not swapped');
+      if(window.initialPose===mayo.cast.Tomori.pose)throw new Error('Motion not swapped');
       const verified=[];
       for(const [i,[actor,key]] of stage.idle.targets.entries()){
         if(key==='off'&&window.ikOn)continue;
@@ -262,21 +281,28 @@ async function motionSwap(browser){
       return verified;
     });
     if(checks)assert(checks.length>=10);
-    // Three caches the original number of morph targets by geometry id.
-    // Exercise a real draw after late installation, then switch back twice.
-    for(const performance of ['tanebi','mayoiuta','tanebi','mayoiuta']){
-      await page.evaluate(async key=>{
-        const title=BGM_LIST.find(item=>item.performance===key).title;
-        [...document.querySelectorAll('#bgmOptions .bgmOption')].find(el=>el.textContent.includes(title)).click();
+    assert(await page.evaluate(()=>practiceMusic.performance==='mayoiuta' && mayo.show!=='firebird' &&
+      mayo.activeCast===mayo.cast));
+    if(hasFire)await page.click('#bgmBtn');
+    // Render each cast after late installation, then switch back twice.
+    for(const key of hasFire?['firebird','mayoiuta','firebird','mayoiuta']:[]){
+      const track=await page.evaluate(key=>{
+        const item=BGM_LIST.find(t=>t.performance===key);
+        return {title:item.title,show:item.show?key:null};
+      },key);
+      await page.click('#bgmSel');
+      await page.locator('#bgmOptions .bgmOption').filter({hasText:track.title}).click();
+      await page.waitForFunction(({key,show})=>practiceMusic.performance===key&&mayo.show===show&&
+        !!mayo.activeCast[key==='firebird'?'Yukina':'Tomori'],{key,show:track.show},{timeout:65000});
+      await page.evaluate(async()=>{
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        if(!mayo.tanebi||practiceMusic.performance!==key)throw new Error('Did not install selected song');
         const canvas=document.querySelector('#view canvas');
         const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
         if(gl.getError()!==gl.NO_ERROR)throw new Error('Invalid geometry after switching');
-      },performance);
+      });
     }
     assert.deepEqual(errors,[]);
-    console.log('Late optional script ignored. Active motion streams verified',checks?.length??'full installation');
+    console.log('Active motion streams verified',checks?.length??'full installation','FIRE BIRD swaps',hasFire?2:0);
   }finally{resume();await page.close()}
 }
 

@@ -13,8 +13,6 @@ window.createMayoViews = function(T, cast, host) {
     ['Sayo','纱夜','紗夜',41], ['Ako','亚子','あこ',41]
   ];
   const label = document.getElementById('camName');
-  const picker = document.getElementById('camPick');
-  const select = document.getElementById('viewSelect');
   const options = new Map([['auto',()=>window.__I18N?.lang==='ja'?'自動カメラ':'自动运镜'],
                            ...fixed.filter(v=>v.k!=='free').map(v=>[v.k,()=>v.n])]);
   const free = fixed.find(v=>v.k==='free');
@@ -39,7 +37,6 @@ window.createMayoViews = function(T, cast, host) {
     }
     if (free) options.set(free.k,()=>free.n);
     keys=[...options.keys()];
-    select.replaceChildren(...keys.map(key=>new Option(nameFor(key),key)));
   }
   bindMembers(mygo,cast);
   const params = new URLSearchParams(location.search);
@@ -53,24 +50,23 @@ window.createMayoViews = function(T, cast, host) {
   let available=false, performing=false, practiceKey=live?'tpp':host.key;
   let previousTime=null, cutTime=-Infinity;
   const current = ()=>available && choice && (performing || choice!=='auto') ? choice : host.key;
-  window.addEventListener('langchange',()=>{
-    // Only relabel the current selection. Opening a different view would reset cut smoothing.
-    for (const option of select.options) option.text=nameFor(option.value);
-    if (available) label.textContent=nameFor(current());
+  function renderPicker() {
+    if (!available) return host.resetPicker();
+    const selected = current();
+    label.textContent = nameFor(selected);
+    const views = keys.filter(key => key !== 'auto' || performing)
+      .map(key => ({key, label: nameFor(key), member: members.has(key)}));
+    host.picker.setViews(views, selected, choose);
+  }
+  // Relabel without resetting the camera's position or cut smoothing.
+  window.addEventListener('langchange', () => {
+    if (available) renderPicker();
   });
   function sync(enabled,concert) {
     previousTime=null;
     available=enabled;
     performing=concert;
-    picker.hidden=!available;
-    select.options[0].hidden=select.options[0].disabled=!concert;
-    if (!available) {
-      label.textContent=nameFor(host.key);
-      return;
-    }
-    const k=current();
-    label.textContent=nameFor(k);
-    select.value=k;
+    renderPicker();
   }
   function setCast(name,people=cast) {
     const profiles=name==='firebird'?roselia:mygo;
@@ -103,7 +99,6 @@ window.createMayoViews = function(T, cast, host) {
     else url.searchParams.delete('mode');
     try { history.replaceState(history.state,'',url); } catch {}
   }
-  select.onchange=()=>{choose(select.value);select.blur()};
   function next() {
     if (!available) return false;
     const index=keys.indexOf(current())+1;

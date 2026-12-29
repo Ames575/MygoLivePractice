@@ -65,6 +65,12 @@ function audienceElbow(id){
   const shot=k=>p.screenshot({path:path.join(dir,k+'.png')});
   const tick=()=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   const menu=async on=>{if(await p.isVisible('#bgmPanel')!==on)await p.click('#bgmBtn')};
+  const pickView=async key=>{
+    await p.click('#camPick');
+    await p.click(`#viewSelect button[data-view="${key}"]`);
+    assert.equal(await p.locator('#viewSelect button[aria-checked="true"]').getAttribute('data-view'),key);
+    assert(await p.locator('#viewSelect').evaluate(el=>el.hidden));
+  };
   const select=async key=>{
     await menu(true);
     await p.click('#bgmSel');
@@ -121,6 +127,7 @@ function audienceElbow(id){
   };
   try{
     await p.route('**/*',r=>new URL(r.request().url()).origin===url.origin?r.continue():r.abort('blockedbyclient'));
+    await require('./legacy-song-picker.cjs')(p);
     p.on('pageerror',e=>{errors.push(e.message.slice(0,250));console.error(errors.at(-1))});
     p.on('response',r=>{
       const u=new URL(r.url());
@@ -152,7 +159,7 @@ function audienceElbow(id){
     await play('tanebi');
     await p.click('#cam');await tick();
     assert(await p.evaluate(()=>mayo.performing&&mayo.view==='tpp'&&!bgmAudio.paused));
-    await p.selectOption('#viewSelect','stage');await tick();
+    await pickView('stage');await tick();
     if(!await p.evaluate(()=>__playerRig.pens[1].visible))await p.keyboard.press('p');
     const wrist=await p.evaluate(()=>__playerRig.limbs[1].W.toArray());
     await p.keyboard.down('j');
@@ -192,7 +199,7 @@ function audienceElbow(id){
         return arm.W.z-arm.S.z<-.48&&tomoriFist.classList.contains('contact');
       }));
       await menu(false);
-      await p.selectOption('#viewSelect','tpp');
+      await pickView('tpp');
       const angles={};
       for(const id of cast){
         await tick();
@@ -202,7 +209,7 @@ function audienceElbow(id){
         await p.click('#audienceAvatar');
       }
       console.log('Audience elbow angles at '+meet+'s',angles);
-      await p.selectOption('#viewSelect','auto');await tick();
+      await pickView('auto');await tick();
       assert(await p.evaluate(()=>mayo.view==='auto'&&__playerRig.avatar==='tomori'));
       await seek(release);assert(!await fist.isVisible());
       await seek(end);assert(await p.evaluate(()=>__playerRig.pens[1].visible));
@@ -221,7 +228,7 @@ function audienceElbow(id){
     assert(distance(solo.actors.Raana.fret,repeat.actors.Raana.fret)>.01);
     for(const id of cast){
       const key=id.toLowerCase();
-      await p.selectOption('#viewSelect',key);await tick();
+      await pickView(key);await tick();
       const f=await p.evaluate(frame);
       assert.equal(f.view,key);
       assert(Math.abs(f.at-solo.at)<.05);

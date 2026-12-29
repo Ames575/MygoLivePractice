@@ -36,20 +36,26 @@ assert.equal(new URL(base).hostname, '127.0.0.1');
         });
       };
     });
-    await page.selectOption('#camCut', '1', {force:true});
+    const setCameraOption=async (id,value)=>{
+      await page.click('#setBtn');
+      await page.click('#panel .tab[data-tab=cam]');
+      await page.click(`#${id} button[data-value="${value}"]`);
+      assert.equal(await page.locator(`#${id} button[aria-pressed="true"]`).getAttribute('data-value'),value);
+      await page.click('#setBtn');
+    };
+    await setCameraOption('camCut','1');
     const results=[];
     for (const [view,stability,gain] of [
       ['fpp','med',1],['fpp','high',1],['fpp','off',1],
       ['tpp','med',.30],['side','med',.35],['stage','med',.30],['wide','med',0]
     ]) {
-      await page.evaluate(({view,stability})=>{
-        for(const [id,key] of [['fppStab',stability],['viewSelect',view]]){
-          const el=document.getElementById(id);
-          el.value=key;
-          el.dispatchEvent(new Event('change'));
-        }
+      await setCameraOption('fppStab',stability);
+      await page.click('#camPick');
+      await page.click(`#viewSelect button[data-view="${view}"]`);
+      await page.evaluate(()=>{
+        document.activeElement.blur();
         samples.length=0;
-      },{view,stability});
+      });
       await page.waitForFunction(v=>samples.length>=5&&samples.at(-1).view===v,view,{timeout:2500});
       await page.evaluate(()=>samples.splice(0,samples.length-1));
       await page.keyboard.down('Space');

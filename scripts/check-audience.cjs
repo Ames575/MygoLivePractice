@@ -211,7 +211,9 @@ function checkEmptyHandPoses(){
     console.log('jump',JSON.stringify(await pose()));
     await page.waitForTimeout(950);
     await page.click('#setBtn');
-    await page.selectOption('#camCut','1');
+    await page.click('#panel .tab[data-tab=cam]');
+    await page.click('#camCut button[data-value="1"]');
+    assert.equal(await page.locator('#camCut button[aria-pressed="true"]').getAttribute('data-value'),'1');
     await page.click('#setBtn');
     const nextCam=async (name,delay=230)=>{
       await page.click('#cam');await page.waitForTimeout(delay);
@@ -236,7 +238,10 @@ function checkEmptyHandPoses(){
     assert(wide.hidden&&wide.types===5&&wide.count>20&&wide.glows>1);
     const toggleCrowd=async hide=>{
       await page.click('#setBtn');
-      await page.setChecked('#realPlayersOnly',hide);
+      await page.click('#panel .tab[data-tab=cam]');
+      const realOnly=page.locator('button#realPlayersOnly[role="switch"]');
+      if(await realOnly.getAttribute('aria-checked')!==String(hide))await realOnly.click();
+      assert.equal(await realOnly.getAttribute('aria-checked'),String(hide));
       await page.click('#setBtn');
       await page.waitForFunction(hide=>qaAudience.visible===!hide&&__playerRig.headM.visible&&Object.values(mayo.cast).every(c=>c.group.visible),hide);
       await page.waitForTimeout(370);await shot(hide?'hidden':'restored');

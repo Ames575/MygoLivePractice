@@ -33,5 +33,11 @@ window.concertCatalog = (() => {
     return tracks;
   }
 
-  return {installedTracks, trackUrl, fistWindows};
+  // Hide the retired built-in song, including directory listings without metadata.
+  // User-imported files are independent of the server catalog.
+  function isSelectable(track) {
+    return !!track.fileObj || (track.performance !== 'tanebi' && track.file !== '焚音打.mp3');
+  }
+
+  return {installedTracks, isSelectable, trackUrl, fistWindows};
 })();

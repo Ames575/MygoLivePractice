@@ -125,7 +125,7 @@ async function announcements(host,admin,guest) {
   await host.fill('#roomNoticeInput','房主草稿');
   await admin.click('#roomNoticeEdit');
   assert.equal(await admin.inputValue('#roomNoticeInput'),first);
-  const second='下一首 焚音打';
+  const second='下一首 FIRE BIRD';
   await admin.fill('#roomNoticeInput',second);
   await admin.click('#roomNoticeSave');
   await all(text=>RoomMedia.state.announcement===text&&roomNoticeText.textContent===text,second);
@@ -172,6 +172,7 @@ async function song(p,title) {
   step=labels[clients.indexOf(p)]+' song '+title;
   await panel(p,'bgm');
   await p.click('#bgmSel');
+  assert.equal(await p.locator('#bgmOptions .bgmOption').filter({hasText:'焚音打'}).count(),0);
   await p.locator('#bgmOptions .bgmOption').filter({hasText:title}).click();
   await p.click('#bgmGo');
   await all(file=>RoomMedia.state.song?.file===file&&RoomMedia.state.song.playing&&
@@ -229,7 +230,7 @@ async function leave(p) {
     await panel(host,'vid');
     await host.fill('#biliIn','BV1234567801');
     await host.click('#vidBtn');
-    await song(admin,'焚音打');
+    await song(admin,'FIRE BIRD');
     assert.equal(await host.inputValue('#biliIn'),'BV1234567801');
     step='host pause, administrator seek and stop';
     await panel(host,'bgm'); await host.click('#bgmPlay');

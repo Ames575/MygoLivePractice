@@ -1,12 +1,12 @@
-// Compare the first fine-stage draw under equal load with and without a slow
-// optional concert. Run locally against a two-song installation via SIM_URL.
+// Compare the first Mayoiuta show draw with and without a slow FIRE BIRD
+// preload. Run locally with both show packages installed via SIM_URL.
 'use strict';
 const assert = require('node:assert/strict');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { chromium, devices } = require('playwright');
 const target = new URL(process.env.SIM_URL || 'http://127.0.0.1:18787/');
 assert.match(target.href, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-const optional = '/assets/tanebi.local.js';
+const optional = /^\/shows\/firebird\/[^/]+\/data\/camera\.bin$/;
 const pause = 5000;
 const pairs = 10;
 
@@ -18,7 +18,7 @@ async function visit(browser, scenario, check) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin!==target.origin) return route.abort();
-    if (url.pathname===optional) {
+    if (optional.test(url.pathname)) {
       stats.attempts++;
       if (stats.failing) return route.fulfill({status:503, headers:{'Retry-After':'1'},body:'Unavailable'});
       if (scenario==='delayed') await sleep(pause);
@@ -34,7 +34,8 @@ async function visit(browser, scenario, check) {
     await page.goto(target.href,{waitUntil:'domcontentloaded'});
     if (await page.isVisible('#snCloseX')) await page.click('#snCloseX');
     await page.waitForFunction(()=>window.requestConcertStage && !document.querySelector('#view').hasAttribute('aria-busy'));
-    assert(await page.evaluate(()=>BGM_LIST.some(t=>t.performance==='tanebi') && practiceMusic.performance==='mayoiuta'));
+    assert(await page.evaluate(()=>['mayoiuta','firebird'].every(id=>BGM_LIST.some(t=>t.performance===id&&t.show))
+      && practiceMusic.performance==='mayoiuta'));
     assert.equal(stats.parts+stats.attempts,0,'default entry downloaded concert assets');
     const result = await check(page,stats);
     assert.equal(stats.navigations,1);
@@ -45,32 +46,39 @@ async function visit(browser, scenario, check) {
 
 function timeStage(browser,scenario){
   return visit(browser,scenario,async (page,stats)=>{
-    // A normal HD click by itself intentionally never requests the second
-    // song. Issue its public preload request in that same click on both runs.
+    // loadShow needs the renderer from the first base frame. Request the
+    // second show then, while the Mayoiuta stage is still being assembled.
     await page.evaluate(()=>{
+      performance.setResourceTimingBufferSize(3000);
       document.getElementById('hdModelBtn').addEventListener('click',()=>{
         const start=performance.now();
         window.startCheck={start};
-        requestConcertStage('tanebi',{auto:true});
         requestAnimationFrame(function drawn(){
           if (!window.mayo?.active || !mayo.camera || Object.keys(mayo.cast).length!==5)
             return requestAnimationFrame(drawn);
+          if (!startCheck.preloaded) {
+            startCheck.preloaded=true;
+            mayo.loadShow('firebird');
+          }
+          if (mayo.show!=='mayoiuta') return requestAnimationFrame(drawn);
           startCheck.draw=performance.now()-start;
         });
       },{once:true});
     });
     await page.click('#hdModelBtn');
-    await page.waitForFunction(()=>window.startCheck?.draw && window.createTanebi);
-    const result = await page.evaluate(path=>{
-      const script=performance.getEntriesByType('resource').find(r=>new URL(r.name).pathname===path);
-      return {draw:Math.round(startCheck.draw),response:Math.round(script.responseEnd-startCheck.start),
-              delay:Math.round(script.responseEnd-script.startTime),inactive:!mayo.tanebi};
-    },optional);
+    const camera = await page.evaluate(()=>new URL(BGM_LIST.find(t=>t.performance==='firebird').show.base
+      +'data/camera.bin',location.href).href);
+    await page.waitForFunction(url=>window.startCheck?.draw && performance.getEntriesByName(url).length,camera,{timeout:65000});
+    const result = await page.evaluate(url=>{
+      const [response]=performance.getEntriesByName(url);
+      return {draw:Math.round(startCheck.draw),response:Math.round(response.responseEnd-startCheck.start),
+              delay:Math.round(response.responseEnd-response.startTime),inactive:mayo.show==='mayoiuta'};
+    },camera);
     assert.equal(stats.attempts,1);
     assert(stats.parts>0 && result.inactive);
     if (scenario==='delayed') {
       assert(result.delay>=pause-5);
-      assert(result.draw<result.response,'HD stage waited for the optional script');
+      assert(result.draw<result.response,'Mayoiuta waited for the optional camera data');
     }
     return result;
   });
@@ -79,7 +87,7 @@ function timeStage(browser,scenario){
 function retrySong(browser){
   return visit(browser,'failure',async(page,stats)=>{
     await page.click('#hdModelBtn');
-    await page.waitForFunction(()=>window.mayo?.active && mayo.camera);
+    await page.waitForFunction(()=>window.mayo?.active && mayo.camera && mayo.show==='mayoiuta',null,{timeout:65000});
     await page.click('#bgmBtn');
     await page.click('#bgmGo');
     await page.waitForFunction(()=>!bgmAudio.paused && bgmAudio.currentTime>.25 && mayo.performing);
@@ -90,32 +98,33 @@ function retrySong(browser){
       bgmAudio.addEventListener('pause',()=>interruptions++);
       return bgmAudio.currentTime;
     });
-    await page.evaluate(()=>mayo.ensureTanebi());
-    assert.equal(stats.attempts,3,'bounded retries');
+    const unavailable=page.waitForResponse(r=>optional.test(new URL(r.url()).pathname));
+    await page.evaluate(()=>mayo.loadShow('firebird'));
+    assert.equal((await unavailable).status(),503);
     await page.waitForTimeout(1300);
-    assert.equal(stats.attempts,3,'unexpected background retry');
+    assert.equal(stats.attempts,1,'unexpected background retry');
     const after=await page.evaluate(()=>{
       if (interruptions || bgmAudio.paused || practiceMusic.performance!=='mayoiuta' || !mayo.performing ||
-          !mayo.enabled || mayo.tanebi || Math.abs(mayo.time-bgmAudio.currentTime)>.3)
+          !mayo.enabled || mayo.show!=='mayoiuta' || Math.abs(mayo.time-bgmAudio.currentTime)>.3)
         throw new Error('Optional failure interrupted the first song');
       return bgmAudio.currentTime;
     });
-    assert(after>before+2);
+    assert(after>before+1);
     // Finish the control playback deliberately. Retry from the same HD
     // button once the failed song is selected, without reloading the model.
     const loaded=stats.parts;
-    await page.evaluate(()=>{
-      document.getElementById('bgmStop').click();
-      [...document.querySelectorAll('#bgmOptions .bgmOption')].find(el=>el.textContent.includes('焚音打')).click();
-    });
+    if (!await page.isVisible('#bgmPanel')) await page.click('#bgmBtn');
+    await page.click('#bgmStop');
+    await page.click('#bgmSel');
+    await page.locator('#bgmOptions .bgmOption').filter({hasText:'FIRE BIRD'}).click();
     await page.waitForSelector('#hdModelBtn.err');
     stats.failing=false;
     await page.click('#hdModelBtn');
-    await page.waitForFunction(()=>mayo.tanebi && !hdModelBtn.classList.contains('err'));
-    assert.equal(stats.attempts,4);
+    await page.waitForFunction(()=>mayo.show==='firebird' && !hdModelBtn.classList.contains('err'),null,{timeout:65000});
+    assert.equal(stats.attempts,2);
     assert.equal(stats.parts,loaded);
     assert(await page.evaluate(()=>mayo===originalStage && bgmAudio===originalAudio && mayo.active));
-    console.log('PASS persistent optional failure, three failed requests and one manual retry',
+    console.log('PASS optional camera failure and one manual retry',
       {mainSongSeconds:[before,after],navigations:stats.navigations});
   });
 }
