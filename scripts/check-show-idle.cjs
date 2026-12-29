@@ -25,10 +25,10 @@ function sample() {
     const pose=['Spine','Spine1','Spine2','Neck','Head'].flatMap(name=>bones[name].matrix.toArray());
     let visible=actor.skins.some(m=>m.visible && /^body/i.test(m.name));
     for (let obj=actor.group;obj;obj=obj.parent) visible=visible && obj.visible;
-    actors[id]={visible,head,pose,hips:bones.Hips.quaternion.toArray()};
+    actors[id]={visible,head,pose};
   }
   return {stamp:performance.now(),song:practiceMusic.performance,idle:practiceMusic.idle,
-    show,time,view,performing,audio:bgmAudio.currentTime,paused:bgmAudio.paused,ended:bgmAudio.ended,
+    show,time,view,performing,audio:bgmAudio.currentTime,paused:bgmAudio.paused,
     camera:[...camera.position.toArray(),...camera.quaternion.toArray(),camera.fov],actors};
 }
 
@@ -67,12 +67,12 @@ async function check(page) {
     await page.locator('#bgmOptions .bgmOption').filter({hasText:tracks[song].title}).click();
     await menu(false);
   }
-  async function probe(label,song,idle=true,save=false,practice=false) {
+  async function probe(label,song,idle=true,save=false) {
     await page.waitForFunction(s=>window.mayo?.active && mayo.camera && mayo.pass && mayo.activeCast &&
       practiceMusic.performance===s && mayo.show===s,song,{timeout:60000});
     await tick();
     const frames=[await page.evaluate(sample)];
-    for (const delay of practice && idle ? [250,440,540,600] : [230,360]) {
+    for (const delay of [230,360]) {
       await page.waitForTimeout(delay);
       await tick();
       frames.push(await page.evaluate(sample));
@@ -83,13 +83,12 @@ async function check(page) {
     report.samples.push(entry);
     const verify=(ok,msg)=>{if (!ok) issue(label+' '+msg)};
     for (const f of frames) {
-      verify(f.song===song && f.show===song && f.performing===!practice &&
-        f.view===(practice?'tpp':'auto'),'wrong show or camera');
+      verify(f.song===song && f.show===song && f.performing && f.view==='auto','wrong show or camera');
       verify(f.idle===idle && f.paused,'unexpected transport state');
-      verify(idle ? f.time===0 && (f.audio===0 || f.ended) : f.time>0 && Math.abs(f.time-f.audio)<.05,'clock out of sync');
+      verify(idle ? f.time===0 && f.audio===0 : f.time>0 && Math.abs(f.time-f.audio)<.05,'clock out of sync');
       verify(f.camera.every(Number.isFinite),'invalid camera');
       verify(Object.keys(f.actors).sort().join()===expected.join(),'unexpected cast');
-      if (!idle) verify(f.time===first.time && (practice || f.camera.every((v,i)=>Math.abs(v-first.camera[i])<1e-6)),'paused shot drifted');
+      if (!idle) verify(f.time===first.time && f.camera.every((v,i)=>Math.abs(v-first.camera[i])<1e-6),'paused shot drifted');
     }
     for (const id of expected) {
       const states=frames.map(f=>f.actors[id]);
@@ -97,21 +96,17 @@ async function check(page) {
       const visible=states.every(s=>s.visible);
       const inFrame=states.every(s=>s.head.every(v=>Math.abs(v)<=1));
       const delta=Math.max(...states.flatMap(s=>s.pose.map((v,i)=>Math.abs(v-states[0].pose[i]))));
-      const sway=Math.max(...states.flatMap(s=>s.hips.map((v,i)=>Math.abs(v-states[0].hips[i]))));
-      entry.actors[id]={visible,inFrame,head:states[0].head,delta,sway};
-      if (practice) verify(visible,id+' hidden in practice');
+      entry.actors[id]={visible,inFrame,head:states[0].head,delta};
       if (idle) {
-        verify(visible && (practice || inFrame),id+' hidden or out of frame');
+        verify(visible && inFrame,id+' hidden or out of frame');
         verify(delta>1e-6,id+' idle pose frozen');
-        if (practice && song==='firebird') verify(sway>.001,id+' torso frozen after stop');
-      } else verify(delta<1e-6 && sway<1e-6,id+' paused pose changed');
+      } else verify(delta<1e-6,id+' paused pose changed');
     }
     console.log(label,entry.clock,entry.view,Object.entries(entry.actors).map(([id,s])=>
       id+'='+s.delta.toExponential(2)+(s.visible && s.inFrame?'':' (hidden)')).join(' '));
     if (save) await shot(label);
   }
-  async function playPauseStop(song,practice=false) {
-    const label=song+(practice?'-practice':'');
+  async function playPauseStop(song) {
     await menu(true);
     assert.equal(await page.textContent('#bgmSelectedLabel'),tracks[song].title);
     await page.click('#bgmGo');
@@ -127,12 +122,12 @@ async function check(page) {
     await page.locator('#bgmSeek').fill(String(step));
     await page.waitForFunction(t=>bgmAudio.paused && !bgmAudio.seeking && Math.abs(mayo.time-t)<.05,step*duration/1000);
     await menu(false);
-    await probe(label+'-paused',song,false,true,practice);
+    await probe(song+'-paused',song,false,true);
     await menu(true);
     await page.click('#bgmStop');
     await menu(false);
     await page.waitForFunction(()=>practiceMusic.idle && bgmAudio.paused && mayo.time===0);
-    await probe(label+'-stopped',song,true,true,practice);
+    await probe(song+'-stopped',song,true,true);
   }
   await page.goto(new URL('?hd=1&song=mayoiuta',url).href,{waitUntil:'domcontentloaded'});
   if (await page.isVisible('#snCloseX')) await page.click('#snCloseX');
@@ -150,17 +145,6 @@ async function check(page) {
   await playPauseStop('mayoiuta');
   await select('firebird');
   await probe('roselia-return','firebird');
-  await page.click('#normalMode');
-  await playPauseStop('firebird',true);
-  // A natural end leaves currentTime at the duration, unlike the stop button.
-  await menu(true);
-  if (await page.isChecked('#bgmLoop')) await page.locator('#bgmLoop').evaluate(box=>box.click());
-  await page.locator('#bgmSeek').fill('996');
-  await page.waitForFunction(()=>!bgmAudio.seeking && !practiceMusic.idle && mayo.time>mayo.duration-1);
-  await page.click('#bgmPlay');
-  await menu(false);
-  await page.waitForFunction(()=>bgmAudio.ended && practiceMusic.idle && mayo.time===0);
-  await probe('firebird-ended','firebird',true,false,true);
   assert.deepEqual(report.issues,[]);
 }
 

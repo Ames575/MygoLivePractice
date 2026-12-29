@@ -1,9 +1,6 @@
 // Song packages supply scene factories and tracks. The host retains the audio,
 // renderer, player camera, audience, room clock and animation loop.
 import {createBandRenderer,createCastPass,showBase} from './concert-renderer.js';
-import {makeConcertStage} from './concert-stage.js?v=1';
-import {practiceCuts,practiceScreens,roseliaPractice} from './concert-practice.js?v=3';
-import {createStageContacts} from './concert-contacts.js?v=contacts-2';
 
 async function loadTracks(T,track){
   const base=showBase(track);
@@ -19,30 +16,8 @@ async function loadTracks(T,track){
   ]);
   if(raw.byteLength!==show.frames*32||mygo&&(near.byteLength!==show.frames*4||
       hair.byteLength!==show.names.length*show.frames*12))throw Error('Invalid performance tracks');
-  return {show,base,tools:factory.createShowTools(T,base.href),track:new Float32Array(raw),
+  return {show,tools:factory.createShowTools(T,base.href),track:new Float32Array(raw),
     near:mygo&&new Float32Array(near),hair:mygo&&new Float32Array(hair)};
-}
-
-// Only required parts participate in readiness. A missing stage reports the
-// exact phase and leaves the common set usable until a user-initiated retry.
-// Never start a second full GLB decode while the first one is still running.
-async function loadPart(id,part,task){
-  const label=id+':'+part;
-  const start=performance.now();
-  performance.mark(label+':start');
-  let timer;
-  try{
-    const deadline=new Promise((_,reject)=>{
-      timer=setTimeout(()=>reject(Error('timed out')),60000);
-    });
-    return await Promise.race([task,deadline]);
-  }catch(error){
-    performance.mark(label+':failed');
-    throw new Error(label+' '+error.message,{cause:error});
-  }finally{
-    clearTimeout(timer);
-    performance.measure(label,{start});
-  }
 }
 
 // 489 uses the simulator's original five rigs. Attach the extra microphones
@@ -73,58 +48,38 @@ async function mygoBand(T,world,tools,effects,show,hair,cast,root,sampleMotion){
     });
   }
   const v=new T.Vector3(),other=new T.Vector3(),q=new T.Quaternion();
-  const drum=new T.Vector3(),chair=cast.Taki.prop.getObjectByName('chair');
   function enter(){
     for(const [texture] of textures)texture.encoding=T.sRGBEncoding;
     for(const {node,lit} of props)node.material=lit;
     for(const {c,mark,anchor} of people){
       c.group.visible=true;
       world.add(c.group);
-      world.add(anchor);
-      anchor.position.copy(mark);
+      c.group.add(anchor);
       c.mark.copy(mark);
       c.mesh.position.setScalar(0);
     }
-    window.applyLivePose(0,cast);
-    drum.copy(cast.Taki.prop.position);
   }
   function leave(){
     for(const [texture,encoding] of textures)texture.encoding=encoding;
     for(const {node,original} of props)node.material=original;
     for(const {c,anchor,strands} of people){
-      world.remove(anchor);
+      c.group.remove(anchor);
       root.add(c.group);
       c.mark.fromArray(window.liveMarks[c.id]);
       for(const b of strands)b.quaternion.copy(b.userData.restQ);
     }
   }
-  function update(t,a,b,u,clock,idle,directed,practice){
+  function update(t,a,b,u,clock,idle){
     for(const {c,mark} of people){
       c.group.position.copy(mark);
       c.group.updateMatrixWorld(true);
       c.inv.copy(c.group.matrixWorld).invert();
     }
-    // Keep the native wrist, microphone and stick constraints for the whole
-    // practice take. Directed shots and the monitor retain the authored pose.
-    if(practice||idle||a<show.cuts[1])sampleMotion(clock,idle?null:t,null,true);
+    // Reuse the simulator's breathing, blinking, wrist constraints and
+    // transition into the first cut. The stage marks already include height.
+    if(idle||a<show.cuts[1])sampleMotion(clock,idle?null:t,null);
     else window.applyLivePose(t,cast);
-    for(const {c,strands,start,mark} of people){
-      if(practice&&!idle){
-        // Foot targets and hand-held gear use the same local frame. Keep
-        // their relative movement and remove the shot's common translation.
-        const [left,right]=c.markers,goals=c.goals;
-        v.fromArray(goals).lerp(other.fromArray(goals,4),.5);
-        other.copy(left.v).lerp(right.v,.5).sub(mark);
-        v.sub(other);
-        // Two closeups lift the entire subject, including both shoes.
-        v.y=c.id==='Taki'||c.id==='Soyo'?
-          -Math.max(0,Math.min(left.v.y-mark.y-goals[1],right.v.y-mark.y-goals[5])):0;
-        c.group.position.add(v);
-        if(c.sticks){
-          c.prop.position.copy(drum).sub(v);
-          if(chair)chair.position.z=0;
-        }
-      }
+    for(const {c,strands,start} of people){
       v.fromArray(hair,start+a*3).lerp(other.fromArray(hair,start+b*3),u);
       const angle=v.length();
       if(angle)v.divideScalar(angle);
@@ -135,10 +90,9 @@ async function mygoBand(T,world,tools,effects,show,hair,cast,root,sampleMotion){
       }
       c.group.updateMatrixWorld(true);
     }
-    stands.update(practice?0:t);
+    stands.update(t);
   }
-  const contacts=createStageContacts(T,cast,show);
-  return {cast,update:practiceCuts(T,show,cast,update,contacts),enter,leave};
+  return {cast,update,enter,leave};
 }
 
 async function roseliaBand(T,world,tools,effects,show,renderer,track){
@@ -147,6 +101,8 @@ async function roseliaBand(T,world,tools,effects,show,renderer,track){
   const [props,pass]=await Promise.all([
     tools.makeProps(world,cast,effects),createCastPass({T,cast,renderer},track)
   ]);
+  // The first take has all five musicians at rest with their instruments.
+  // Apply small local rotations *after* resampling it so there is no drift.
   const profiles=actors.map((actor,i)=>{
     const lids=[];
     for(const mesh of actor.skins){
@@ -155,37 +111,23 @@ async function roseliaBand(T,world,tools,effects,show,renderer,track){
         if(index!==undefined)lids.push({mesh,index});
       }
     }
-    return {actor,lids,layout:roseliaPractice(T,actor,show,props),
-      period:[4.6,4.1,5.2,3.8,4.9][i],phase:i*1.83};
+    return {actor,lids,period:[4.6,4.1,5.2,3.8,4.9][i],phase:i*1.83};
   });
-  const tilt=new T.Quaternion(),undo=new T.Quaternion(),angles=new T.Euler();
   let lastIdle=null;
-  function update(t,a,b,u,clock,idle,directed,practice){
+  function update(t,a,b,u,clock,idle,directed){
     if(idle)lastIdle=clock;
-    const rest=lastIdle===null?0:1-T.MathUtils.smoothstep(t,0,.7);
-    for(const {actor,layout,lids,period,phase} of profiles){
-      let gap;
-      if(practice||idle)gap=layout.pose(a,b,u,practice);
-      else actor.update(a,b,u);
+    const weight=lastIdle===null?0:1-T.MathUtils.smoothstep(t,0,.7);
+    for(const {actor,lids,period,phase} of profiles){
+      actor.update(a,b,u);
       if(!directed||idle)actor.group.visible=true;
-      const weight=gap ? .6*Math.min(1,(a+u-gap.from)/15,(gap.to-a-u)/15) : rest;
       if(!weight)continue;
-      const beat=((gap?0:lastIdle)+t)*2*Math.PI/period+phase;
+      const beat=(lastIdle+t)*2*Math.PI/period+phase;
       const look=Math.sin(beat*.53+phase)*weight;
-      const {Hips,LUpLeg,RUpLeg,Neck,Head}=actor.byName;
-      // Move torso, arms and instruments together. Cancel the tilt at both
-      // thighs so the feet stay planted, also on the seated drummer.
-      const sway=Math.sin(beat*.72+phase)*weight;
-      const reach=actor.name==='Ako'||actor.name==='Rinko' ? .45 : 1;
-      tilt.setFromEuler(angles.set(.04*Math.sin(beat)*weight*reach,.045*look*reach,.078*sway*reach));
-      undo.copy(Hips.quaternion);
-      Hips.quaternion.premultiply(tilt);
-      undo.premultiply(tilt.copy(Hips.quaternion).invert());
-      LUpLeg.quaternion.premultiply(undo);
-      RUpLeg.quaternion.premultiply(undo);
-      Neck.rotateX(.11*look);
-      Head.rotateY(.045*sway);
-      Head.rotateZ(.066*Math.sin(beat-.55)*weight);
+      const {Spine2,Neck,Head}=actor.byName;
+      Spine2.rotateZ(.006*Math.sin(beat)*weight);
+      Neck.rotateX(.035*look);
+      Head.rotateX(.025*look);
+      Head.rotateZ(.027*Math.sin(beat-.55)*weight);
       const blink=1-T.MathUtils.smoothstep(Math.abs(beat%(2*Math.PI)-Math.PI),.012,.145);
       for(const {mesh,index} of lids){
         const values=mesh.morphTargetInfluences;
@@ -194,33 +136,28 @@ async function roseliaBand(T,world,tools,effects,show,renderer,track){
       actor.group.updateMatrixWorld(true);
     }
     props.update(t);
-    if(practice||idle)for(const {layout} of profiles)layout.fixtures();
   }
-  const contacts=createStageContacts(T,cast,show);
-  return {cast,pass,update:practiceCuts(T,show,cast,update,contacts),leave:()=>pass.suspend()};
+  return {cast,pass,update,leave:()=>pass.suspend()};
 }
 
 async function loadStage(host,track,renderer){
   const {T,offset,cast,root,views}=host;
   const id=track.performance,mygo=id==='mayoiuta';
-  const step=(part,task)=>loadPart(id,part,task);
-  const {base,tools,show,track:frames,near,hair}=await step('tracks',loadTracks(T,track));
+  const {tools,show,track:frames,near,hair}=await loadTracks(T,track);
   const world=new T.Scene();
   world.name=id+' stage';
-  const stage=await makeConcertStage(T,base,world,id,step);
-  const screens=practiceScreens(stage);
+  const stage=await tools.makeStage(world);
   let effects,band,crowd;
   try{
-    effects=await step('effects',tools.makeEffects(world,stage));
-    crowd=await step('audience',tools.makeAudience(world));
-    band=await step('band',mygo?mygoBand(T,world,tools,effects,show,hair,cast,root,host.sampleMotion):
-      roseliaBand(T,world,tools,effects,show,renderer,track));
+    effects=await tools.makeEffects(world,stage);
+    crowd=await tools.makeAudience(world);
+    band=mygo?await mygoBand(T,world,tools,effects,show,hair,cast,root,host.sampleMotion):
+      await roseliaBand(T,world,tools,effects,show,renderer,track);
   }catch(error){
     stage.dispose();
     throw error;
   }
-  const main=new T.PerspectiveCamera(35,16/9,.01,240);
-  const director=new T.PerspectiveCamera(),spectator=new T.PerspectiveCamera();
+  const main=new T.PerspectiveCamera(35,16/9,.01,240),source=new T.PerspectiveCamera();
   const origin=mygo?new T.Vector3(...show.origin):band.cast.Yukina.base;
   const shift=offset.clone().sub(origin),vec=new T.Vector3(),quat=new T.Quaternion();
   const cuts=new Set(show.cuts),seconds=show.cuts.map(f=>f/60);
@@ -229,25 +166,20 @@ async function loadStage(host,track,renderer){
   // from the same stage-relative angle until the transport actually starts.
   const idleTarget=origin.clone().add(new T.Vector3(0,.8,-1));
   const [end,fall]=show.fade,[intro,rise]=show.fadeIn||[1.85-.516667,.516667];
-  let lastCue=null,lastRelay=-Infinity,revision=stage.revision;
 
   function enter(){
-    performance.mark(id+':mounted');
     band.enter?.();
     root.visible=false;
     views.setCast(id,band.cast);
   }
   function leave(){
-    screens.restore();
-    lastCue=null;
-    revision=stage.revision;
     stage.pause();
     if(world.parent)world.parent.remove(world);
     band.leave();
     root.visible=true;
     renderer.domElement.style.opacity='';
   }
-  function prepare(scene,normal,position,pass,extras,clock,practice){
+  function prepare(scene,normal,position,pass,extras,clock){
     const directed=views.directed;
     const idle=position===null,t=position??0;
     const f=Math.min(show.frames-1,t*60+1e-6),a=Math.floor(f);
@@ -257,28 +189,9 @@ async function loadStage(host,track,renderer){
     // coordinate system. Translate the completed stage and view as one unit.
     world.position.setScalar(0);
     world.updateMatrixWorld();
-    screens.restore();
-    const playing=!idle&&!audio.paused;
-    stage.update(t,playing,audio.playbackRate);
-    const mode=stage.cue.screen.mode;
-    const fallback=practice&&!idle&&mode==='Color';
-    const relay=fallback||mode==='MainCamera'||mode==='SubCamera';
-    if(fallback)screens.useDirector();
-    // A late poster, decoded frame or detail map changes the relay even
-    // when the transport is paused. Refresh once, not on every idle draw.
-    const shortSeek=!playing&&t!==lastRelay&&Math.abs(t-lastRelay)<1/30;
-    if(relay&&(revision!==stage.revision||shortSeek))lastCue=null;
-    revision=stage.revision;
-    // The packages refresh the screen at 30 Hz. Skip the second pose and
-    // effects pass when the monitor will reuse the same frame.
-    const refresh=relay&&(stage.cue!==lastCue||Math.abs(t-lastRelay)>=1/30-1e-6);
-    lastCue=relay?stage.cue:null;
-    let camera,light;
-    if(directed||refresh){
-      // Render the monitor from the director's unmodified take, including
-      // framing offsets and visibility. The package chooses its own sub shots.
-      band.update(t,a,b,u,clock,idle,true);
-      const source=director;
+    band.update(t,a,b,u,clock,idle,directed);
+    let camera;
+    if(directed){
       let fov;
       if(idle){
         source.position.set(origin.x,origin.y+3.85,origin.z+11.3);
@@ -296,39 +209,27 @@ async function loadStage(host,track,renderer){
       source.far=240;
       source.fov=2*T.MathUtils.radToDeg(Math.atan(Math.tan(T.MathUtils.degToRad(fov/2))*Math.max(1,16/9/source.aspect)));
       source.updateProjectionMatrix();
-      source.updateMatrixWorld();
-      effects.update(t,source);
-      crowd?.update(t,source);
-      if(crowd&&!extras)crowd.group.visible=false;
-      light=pass?.update?.(t);
-      if(refresh)stage.capture(renderer,source);
-      if(refresh)lastRelay=t;
-      if(directed){
-        camera=main.copy(source);
-        camera.position.add(shift);
-      }
+      camera=main.copy(source);
+      camera.position.add(shift);
+    }else if(views.member){
+      source.copy(views.eyes(normal.aspect,position,seconds));
+      camera=main.copy(source);
+      camera.position.add(shift);
+    }else{
+      camera=normal;
+      source.copy(normal);
+      source.position.sub(shift);
     }
-    if(!directed){
-      const source=spectator;
-      band.update(t,a,b,u,clock,idle,false,practice);
-      if(practice)screens.fill();
-      if(views.member){
-        source.copy(views.eyes(normal.aspect,position,practice?[]:seconds));
-        camera=main.copy(source);
-        camera.position.add(shift);
-      }else{
-        camera=normal;
-        source.copy(normal);
-        source.position.sub(shift);
-      }
-      source.updateMatrixWorld();
-      effects.update(t,source);
-      if(crowd)crowd.group.visible=false;
-      light=pass?.update?.(t);
-    }
+    source.updateMatrixWorld();
     camera.updateMatrixWorld();
+    stage.update(t,!idle&&!audio.paused,audio.playbackRate);
+    effects.update(t,source);
+    crowd?.update(t,source);
+    if(crowd&&(!directed||!extras))crowd.group.visible=false;
+    const light=pass?.update?.(t);
     // Camera-specific focus and lens distortion only fit the authored shot.
     if(light&&(idle||!directed))light.grade=false;
+    stage.capture(renderer,source);
     world.position.copy(shift);
     world.updateMatrixWorld();
     const dark=directed&&!idle?T.MathUtils.clamp(Math.max(1-(t-intro)/rise,(t-end)/fall),0,1):0;

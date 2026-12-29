@@ -127,15 +127,15 @@ window.createMayoMotion = function (T, cast, correctContacts) {
     }
   }
 
-  function pose(t, startWeight = 0, stage = false) {
+  function pose(t, startWeight = 0) {
     load(t);
     if (startWeight && start) for (const blend of start) blend(startWeight);
-    correctContacts(cast, t, stage);
+    correctContacts(cast, t);
   }
 
   let previous, previousBeat, origin = 0, start;
   pose(0); // Cache the shoe samples in the original opening stance.
-  return function sampleMotion(clock, position, beat, stage = false) {
+  return function sampleMotion(clock, position, beat) {
     if (position === null) {
       origin = clock;
       pose(idleFrame(clock) / 60);
@@ -144,9 +144,7 @@ window.createMayoMotion = function (T, cast, correctContacts) {
       previous = null;
       return;
     }
-    // The stage can have sampled a different take for the monitor or a cut
-    // between two draws at the same paused time.
-    if (!stage && previous === position && previousBeat === beat) return;
+    if (previous === position && previousBeat === beat) return;
     if (previous === null) {
       start = null;
       if (beat !== null && position < 0.8) {
@@ -174,7 +172,7 @@ window.createMayoMotion = function (T, cast, correctContacts) {
       const w = 1 - smooth(frame, 0, 108), phase = origin + position;
       pose((108 + (idleFrame(phase) - 108) * w) / 60);
       breathe(phase, w);
-    } else pose(position, 0, stage);
+    } else pose(position);
     if (frame < 355) restArms(frame);
   };
 };

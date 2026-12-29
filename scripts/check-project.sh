@@ -27,8 +27,7 @@ function check(source, filename, module, lineOffset = 0) {
     throw error;
   }
 }
-for (const file of ['assets/concert-renderer.js','assets/concert-shows.js','assets/concert-practice.js',
-                   'assets/concert-contacts.js','assets/concert-stage.js','assets/concert-video.js','assets/GLTFLoader.js']) {
+for (const file of ['assets/concert-renderer.js','assets/concert-shows.js','assets/GLTFLoader.js']) {
   check(read(file), file, true);
 }
 // HD stage modules are loaded dynamically and do not appear in index.html.

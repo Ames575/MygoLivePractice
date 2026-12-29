@@ -355,11 +355,10 @@ window.createMayoContacts = function (T) {
     z.rotateZ(-out);
   }
 
-  return function correct(cast, t, stage = false) {
+  return function correct(cast, t) {
     const drummer = cast.Taki;
     // The push-in before the cut at frame 3043 offsets the player but not the kit.
-    // The concert stage already anchors the player and shoes to the deck.
-    if (!stage && t >= 3016 / 60 && t < 3043 / 60) {
+    if (t >= 3016 / 60 && t < 3043 / 60) {
       const shift = drummer.mesh.position;
       shift.x = -T.MathUtils.clamp(drummer.feet.x - drummer.prop.position.x - 0.25, 0, 0.22);
       shift.y = -T.MathUtils.clamp(drummer.feet.y - 0.116, 0, 0.11);
@@ -369,6 +368,6 @@ window.createMayoContacts = function (T) {
     clearDrums(drummer);
     avoidMic(cast.Tomori, t * 60);
     for (const c of [cast.Anon, cast.Soyo, cast.Raana]) guardPick(c, t * 60);
-    if (!stage) for (const c of [cast.Anon, cast.Soyo, cast.Raana, cast.Tomori]) plantFeet(c);
+    for (const c of [cast.Anon, cast.Soyo, cast.Raana, cast.Tomori]) plantFeet(c);
   };
 };

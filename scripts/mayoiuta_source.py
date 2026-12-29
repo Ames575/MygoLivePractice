@@ -133,7 +133,7 @@ def build_mayoiuta(root: Path) -> bytes:
                     raise ValueError(f"Missing texture for {part['material']}")
     source = {"actors": actors, "tex": maps, "meta": meta,
               "track": binary(song / "track.zlib", frames * 10 * 8 * 4)}
-    scene = {"lights": metadata(song / "lights.json")}
+    scene = {"logo": binary(models / "logo.webp"), "lights": metadata(song / "lights.json")}
 
     def module(name, payload):
         template = (models / (name + ".js")).read_text(encoding="utf-8")
