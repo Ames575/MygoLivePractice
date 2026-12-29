@@ -921,6 +921,15 @@ class RoomRelay:
         if packet.get("topic") == "phoenix" and packet.get("event") == "heartbeat":
             if isinstance(ref, str) and len(ref) <= 32:
                 peer.clock_reply("phoenix", ref, received)
+                # A missed stop must also converge when there are no more media changes.
+                payload = packet.get("payload")
+                revision = payload.get("media_revision") if isinstance(payload, dict) else None
+                if (type(revision) is int and revision >= 0
+                        and peer.presence is not None and MEDIA_CAPABILITY in peer.capabilities):
+                    room = self._rooms.get(topic)
+                    if (room is not None and not room.closing and room.peers.get(pid) is peer
+                            and revision < room.media.revision and not self.voice.is_kicked(topic, pid)):
+                        self._publish_media(topic, room, new_peer=peer)
             return True
         if packet.get("topic") != topic or self.voice.is_kicked(topic, pid):
             return True

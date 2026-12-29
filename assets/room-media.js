@@ -200,6 +200,9 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
   function handle(m) {
     if (m.topic === room.topic && m.event === "room_media_state" && roomMediaState.supported && m.payload) {
       const { host_id, can_control, song, video, revision, now } = m.payload;
+      // Revisions belong to a single connection's room. Equal revisions
+      // still carry host, permissions and announcement changes.
+      if (roomMediaState.ready && Number.isSafeInteger(revision) && revision < roomMediaState.revision) return true;
       // Older servers omit this field and cannot accept notice updates.
       const announcement = typeof m.payload.announcement === "string" ? m.payload.announcement : null;
       const host = host_id === room.myPid;
@@ -246,7 +249,7 @@ window.createRoomMedia = function ({ room, connected, toast, chat }) {
     if (leave && roomMediaState.joined) {
       publishRoomMedia(emptyRoomMedia);
     } else if (roomMediaState.ready)
-      publishRoomMedia({ ...roomMediaState, ready: false, host: false, canControl: false });
+      publishRoomMedia({ ...roomMediaState, ready: false, host: false, canControl: false, video: null });
   }
 
   return { join, handle, disconnect };

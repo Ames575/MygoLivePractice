@@ -4,6 +4,7 @@ window.createRoomConnection = function ({
   room, capabilities, isAdmin, inRoom, onJoin, onMessage, onDisconnect, onRetry, onEnd,
 }) {
   let deadline, heartbeat, probeTimer, resume, retryTimer, tries = 0, ready = false;
+  let videoDeadline = null;
   const clock = window.RoomClock;
 
   // Per-page cooldown only for transport failures. A deliberate room refusal
@@ -22,8 +23,14 @@ window.createRoomConnection = function ({
     return null;
   }
 
+  function clearVideoDeadline() {
+    clearTimeout(videoDeadline);
+    videoDeadline = null;
+  }
+
   function close(leave = false) {
     clearTimeout(deadline);
+    clearVideoDeadline();
     clearTimeout(retryTimer);
     clearInterval(heartbeat);
     clearTimeout(probeTimer);
@@ -72,13 +79,26 @@ window.createRoomConnection = function ({
     function ping(timed) {
       if (room.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
       const ref = String(++room.refN);
+      const media = window.RoomMedia?.state;
+      const payload = {};
+      if (ready && media?.ready && media.video && Number.isSafeInteger(media.revision)) {
+        payload.media_revision = media.revision;
+        // A stream can outlive a half-open room socket. Bound that window
+        // without timing out throttled background tabs or legacy relays.
+        if (timed && videoDeadline === null && !document.hidden) {
+          videoDeadline = setTimeout(() => {
+            videoDeadline = null;
+            if (!document.hidden && window.RoomMedia?.state.video) lost('video-heartbeat-timeout');
+          }, 8000);
+        }
+      }
       if (timed) {
         const t = performance.now();
         for (const [id, sent] of probes) if (t - sent > 3000) probes.delete(id);
         probes.set(ref, t);
       }
       try {
-        ws.send(JSON.stringify({topic: 'phoenix', event: 'heartbeat', payload: {}, ref}));
+        ws.send(JSON.stringify({topic: 'phoenix', event: 'heartbeat', payload, ref}));
       } catch { lost('heartbeat-error'); }
     }
     function burst(count) {
@@ -87,11 +107,18 @@ window.createRoomConnection = function ({
       ping(true);
     }
     function startHeartbeat(timed) {
-      heartbeat = setInterval(() => ping(timed), timed ? 15000 : 25000);
-      if (!timed) return;
+      if (!timed) {
+        heartbeat = setInterval(() => ping(false), 25000);
+        return;
+      }
+      let tick = 0;
+      heartbeat = setInterval(() => {
+        if (++tick % 3 === 0 || window.RoomMedia?.state.video) ping(true);
+      }, 5000);
       // Join itself is the first sample. Never hold the roster or media on calibration.
       probeTimer = setTimeout(() => burst(7), 180);
       resume = () => {
+        clearVideoDeadline();
         if (document.hidden || room.ws !== ws) return;
         clearTimeout(probeTimer);
         probes.clear();
@@ -154,7 +181,10 @@ window.createRoomConnection = function ({
         const t1 = probes.get(message.ref);
         if (t1 !== undefined) {
           probes.delete(message.ref);
-          if (message.payload?.status === 'ok') clock.sample(t1, message.payload.response?.clock, received);
+          if (message.payload?.status === 'ok') {
+            clearVideoDeadline();
+            clock.sample(t1, message.payload.response?.clock, received);
+          }
         }
         return;
       }
@@ -192,6 +222,7 @@ window.createRoomConnection = function ({
         }
       }
       onMessage(message);
+      if (event === 'room_media_state' && !window.RoomMedia?.state.video) clearVideoDeadline();
     };
     // A post-handshake close can carry a terminal moderation code.
     ws.onerror = () => { if (times.open == null) lost('handshake-error'); };
