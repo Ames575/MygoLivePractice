@@ -1,4 +1,4 @@
-// Local browser checks. Use --concert with both private performance packs installed.
+// Local browser checks. Use --concert with the FIRE BIRD stage installed.
 'use strict';
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
@@ -60,20 +60,56 @@ async function check(page, lang) {
 
 async function controls(browser) {
   const page = await open(browser, false);
-  await visit(page);
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('masai.panel.tab')) localStorage.setItem('masai.panel.tab','mem');
+  });
+  await visit(page, '?song=tanebi');
+  assert.equal(await page.locator('#bgmOptions .bgmOption').filter({hasText:'焚音打'}).count(), 0);
+  assert.notEqual(await page.textContent('#bgmSelectedLabel'), '焚音打');
   await check(page, 'zh');
   await page.click('#setBtn');
-  await page.click('.tab[data-tab=mem]');
-  const member = page.locator('#memList input[type=text]').first();
-  await member.fill('设置');
+  assert.equal(await page.locator('#panel [data-tab=mem], #memList').count(), 0);
+  assert(await page.isVisible('#panel .tabp[data-tab=cam]'));
+  assert.equal(await page.locator('#panel [data-tab=cam] :is(input,select), #viewControl select').count(), 0);
+  for (const id of ['camCut', 'autoN', 'fppStab']) {
+    assert.equal(await page.locator(`#${id} button[data-value][aria-pressed="true"]`).count(), 1);
+  }
+  for (const id of ['realPlayersOnly', 'autoCam', 'gyro']) {
+    assert.match(await page.getAttribute(`button#${id}[role="switch"]`, 'aria-checked'), /^(true|false)$/);
+  }
+  await page.click('label[for=autoCam]');
+  await page.click('#autoN [data-value="32"]');
+  await page.click('#camCut [data-value="1"]');
+  await page.click('#fppStab [data-value="high"]');
+  await visit(page);
+  assert.equal(await page.getAttribute('#autoCam', 'aria-checked'), 'true');
+  for (const [id, value] of Object.entries({autoN:'32',camCut:'1',fppStab:'high'})) {
+    assert.equal(await page.getAttribute(`#${id} [aria-pressed=true]`, 'data-value'), value);
+  }
+  await page.click('#setBtn');
+  await page.click('#autoCam');
+  await page.click('#setBtn');
+  await page.focus('#camPick');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.equal(new URL(page.url()).searchParams.get('view'), 'free');
+  await page.keyboard.press('c');
+  assert.equal(await page.evaluate(() => practiceViews.key), 'tpp');
+  await page.click('#camPick');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getAttribute('#camPick', 'aria-expanded'), 'false');
+  await page.click('#roomBtn');
+  const nickname = page.locator('#meName');
+  await nickname.fill('设置');
   await page.evaluate(() => {
-    window.before = {input: document.querySelector('#memList input[type=text]'), canvas: document.querySelector('#view canvas')};
+    window.before = {input: document.querySelector('#meName'), canvas: document.querySelector('#view canvas')};
   });
   for (const lang of ['ja', 'zh', 'ja']) {
     await page.click('#langBtn');
     await check(page, lang);
-    assert.equal(await member.inputValue(), '设置');
-    assert(await page.evaluate(() => before.input === document.querySelector('#memList input[type=text]') &&
+    assert.equal(await nickname.inputValue(), '设置');
+    assert(await page.evaluate(() => before.input === document.querySelector('#meName') &&
       before.canvas && before.canvas === document.querySelector('#view canvas')));
     assert.equal(await page.evaluate(() => localStorage.getItem('masai.lang.v1')), lang);
   }
@@ -102,6 +138,11 @@ async function touch(browser) {
     await page.setViewportSize({width, height: 844});
     for (const lang of ['ja', 'zh']) {
       await check(page, lang);
+      await page.tap('#camPick');
+      const menu = await page.locator('#viewSelect').boundingBox();
+      assert(menu && menu.x >= 0 && menu.x + menu.width <= width);
+      await page.tap('#viewSelect [data-view=side]');
+      assert(await page.isHidden('#viewSelect'));
       await page.tap('#langBtn');
     }
   }
@@ -111,31 +152,40 @@ async function touch(browser) {
 
 async function concert(browser) {
   const page = await open(browser, false);
-  await visit(page, '?lang=ja&song=tanebi&hd=1');
-  await page.waitForFunction(() => window.mayo?.active && mayo.camera && mayo.tanebi && mayo.performing, null, {timeout: 65000});
+  await visit(page, '?lang=ja&song=firebird&hd=1');
+  await page.waitForFunction(() => window.mayo?.active && mayo.camera && mayo.show === 'firebird' && mayo.performing, null, {timeout: 65000});
   await page.click('#bgmBtn');
-  assert.equal(await page.textContent('#bgmSelectedLabel'), '焚音打');
+  assert.equal(await page.textContent('#bgmSelectedLabel'), 'FIRE BIRD');
+  assert.equal(await page.locator('#bgmOptions .bgmOption').filter({hasText: '焚音打'}).count(), 0);
   await page.click('#bgmGo');
   await page.waitForFunction(() => !bgmAudio.paused && mayo.time > 0.1 && !practiceMusic.idle, null, {timeout: 60000});
-  await page.selectOption('#viewSelect', 'anon');
-  // The selector updates immediately. The renderer installs the eye camera on its next frame.
-  await page.waitForFunction(() => mayo.view === 'anon' && mayo.camera !== mayo.tanebi.camera);
+  await page.click('#camPick');
+  await page.click('#viewSelect button[data-view="sayo"]');
+  // The stage copies both director and member views into the same camera.
+  await page.waitForFunction(() => {
+    if (mayo.views.memberId !== 'Sayo') return false;
+    const bones = mayo.activeCast.Sayo.byName;
+    const eye = bones.LEye_0_1.getWorldPosition(new THREE.Vector3());
+    eye.lerp(bones.REye_0_1.getWorldPosition(new THREE.Vector3()), .5);
+    return eye.distanceTo(mayo.camera.position) < .04;
+  });
   await page.evaluate(() => {
     window.before = {audio: bgmAudio, src: bgmAudio.currentSrc, time: bgmAudio.currentTime, camera: mayo.camera};
   });
-  for (const label of ['爱音主观', '愛音視点']) {
+  for (const label of ['纱夜主观', '紗夜視点']) {
     await page.click('#langBtn');
     assert.equal(await page.textContent('#camName'), label);
-    assert.equal(new URL(page.url()).searchParams.get('song'), 'tanebi');
+    assert.equal(await page.locator('#viewSelect button[aria-checked="true"]').getAttribute('data-view'), 'sayo');
+    assert.equal(new URL(page.url()).searchParams.get('song'), 'firebird');
     assert.deepEqual(await page.evaluate(() => ({
       audio: bgmAudio === before.audio && bgmAudio.currentSrc === before.src,
       playing: !bgmAudio.paused && bgmAudio.currentTime >= before.time,
       view: mayo.view, camera: mayo.camera === before.camera, song: practiceMusic.performance
-    })), {audio: true, playing: true, view: 'anon', camera: true, song: 'tanebi'});
+    })), {audio: true, playing: true, view: 'sayo', camera: true, song: 'firebird'});
   }
   await page.waitForFunction(() => mayo.time > before.time + 0.3);
   await page.close();
-  console.log('Playing 焚音打, audio clock and member camera passed');
+  console.log('Playing FIRE BIRD, audio clock and member camera passed');
 }
 
 (async () => {

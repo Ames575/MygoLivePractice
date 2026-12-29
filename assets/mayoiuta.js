@@ -489,6 +489,6 @@ labelStage();
 const params=new URLSearchParams(location.search);
 const memberKeys=new Set(['tomori','anon','soyo','raana','taki','yukina','sayo','lisa','ako','rinko']);
 if(params.get('hd')==='1'||memberKeys.has((params.get('view')||'').toLowerCase())||memberKeys.has((params.get('avatar')||'').toLowerCase())){
-  requestConcertStage(params.get('song'),{auto:true});
+  requestConcertStage(params.get('song') === music?.performance ? music.performance : null,{auto:true});
 }
 })();

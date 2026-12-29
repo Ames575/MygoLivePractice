@@ -52,7 +52,8 @@ async function launch(browser,name) {
   assert.equal(await p.locator('.roomVoiceStrip').isVisible(),false);
   for (const k of ['#roomBtn','#setBtn','#bgmBtn','#vidBtn','#fsBtn','#hudBtn','#bJ']) await p.locator(k).waitFor({state:'visible'});
   await p.click('#setBtn');await p.locator('#panel.open').waitFor();
-  assert(await p.locator('#panel .tabs .tab').count()>=7);
+  assert.equal(await p.locator('#panel .tabs .tab').count(),6);
+  assert.equal(await p.locator('#panel [data-tab=mem], #memList').count(),0);
   await p.click('#setBtn');
   await p.click('#roomBtn');
   await p.fill('#meName',name);
@@ -263,6 +264,11 @@ async function song(host,guest) {
   const p=host.p,q=guest.p;
   const stages=new Map();
   await panel(p,'bgm',true);
+  if(!baseline){
+    const expected=['迷星叫 (190 BPM)'];
+    if(await p.evaluate(()=>BGM_LIST.some(t=>t.performance==='firebird')))expected.push('FIRE BIRD (75 BPM)');
+    for(const page of [p,q])assert.deepEqual(await page.locator('#bgmOptions .bgmOption').allTextContents(),expected);
+  }
   if(baseline){await p.click('#bgmSel');await p.click('#bgmOption-0')}
   const title=await p.locator('#bgmSelectedLabel').textContent();
   if(!baseline)assert(title.includes('迷星叫'),title);
@@ -330,7 +336,7 @@ async function song(host,guest) {
     await panel(p,'bgm',true);
     await p.click('#bgmSel');
     const options=p.locator('#bgmOptions .bgmOption');
-    assert.equal(await options.count(),await p.evaluate(()=>BGM_LIST.some(t=>t.performance==='tanebi')?2:1));
+    assert.equal(await options.filter({hasText:'焚音打'}).count(),0);
     assert.match(await options.first().textContent(),/^迷星叫/);
     await options.first().click();
     await p.click('#bgmGo');

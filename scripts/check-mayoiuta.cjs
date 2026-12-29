@@ -93,6 +93,11 @@ async function inspect(){
   const shot=id=>p.screenshot({path:path.join(out,(chrome?'chrome-':'edge-')+id+'.png')});
   const step=()=>p.evaluate(async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)});
   const menu=async open=>{if(await p.locator('#bgmPanel.open').count()!==Number(open))await p.click('#bgmBtn')};
+  const pickView=async key=>{
+   await p.click('#camPick');
+   await p.click(`#viewSelect button[data-view="${key}"]`);
+   assert(await p.locator('#viewSelect').evaluate(el=>el.hidden));
+  };
   const select=async i=>{
    await menu(true);await p.click('#bgmSel');await p.click('#bgmOption-'+i);
   };
@@ -181,7 +186,7 @@ async function inspect(){
   const started=await p.evaluate(()=>bgmAudio.currentTime);
   await p.click('#liveMode');await p.keyboard.press('c');await step();
   assert.equal(await p.evaluate(()=>mayo.view),'tpp');
-  await p.selectOption('#viewSelect','taki');await step();
+  await pickView('taki');await step();
   assert(await p.evaluate(t=>mayo.performing&&mayo.view==='taki'&&!bgmAudio.paused&&
     bgmAudio.currentTime>t&&Math.abs(mayo.time-bgmAudio.currentTime)<.25,started));
   await p.click('#normalMode');
@@ -203,7 +208,7 @@ async function inspect(){
   for(const key of ['tpp','fpp','side','stage','oshi','wide',...eyes.map(id=>id.toLowerCase()),'free','auto']){
    await p.click('#cam');await step();
    assert.equal(await p.evaluate(()=>mayo.view),key);
-   assert.equal(await p.inputValue('#viewSelect'),key);
+   assert.equal(await p.locator('#viewSelect button[aria-checked="true"]').getAttribute('data-view'),key);
    assert(await p.evaluate(()=>mayo.performing&&bgmAudio.paused&&Math.abs(mayo.time-25)<.03));
    assert.deepEqual(await poses(),heldPose);
    const member=eyes.find(id=>id.toLowerCase()===key);
@@ -222,7 +227,7 @@ async function inspect(){
    }
   }
   assert(await p.evaluate(cameraError)<.001);
-  await p.selectOption('#viewSelect','anon');
+  await pickView('anon');
   await seek(57.52);
   const beforeCut=await p.evaluate(()=>mayo.camera.position.toArray());
   await seek(57.55);
@@ -289,7 +294,7 @@ async function inspect(){
   await p.click('#bgmStop');await assertIdle('stop during fist cue');
   // Exercise generic playback with a local import, independent of the built-in catalogue.
   const expected=['迷星叫 (190 BPM)'];
-  if(await p.evaluate(()=>BGM_LIST.some(t=>t.performance==='tanebi')))expected.push('焚音打 (190 BPM)');
+  if(await p.evaluate(()=>BGM_LIST.some(t=>t.performance==='firebird')))expected.push('FIRE BIRD (75 BPM)');
   assert.deepEqual(await p.locator('#bgmOptions .bgmOption').allTextContents(),expected);
   const audio=await p.request.get(new URL('music/迷星叫.mp3',fixture).href);
   assert.equal(audio.status(),200);
@@ -321,13 +326,18 @@ async function inspect(){
   await p.setViewportSize({width:1300,height:770});
   await p.click('#actionConfigBtn');await p.waitForSelector('#actionConfigDialog[open]');
   await p.keyboard.press('Escape');await p.waitForSelector('#actionConfigDialog',{state:'hidden'});
-  await p.click('#setBtn');await p.click('#panel .tab[data-tab="mem"]');
-  await p.click('#memDec');await p.waitForFunction(()=>!mayo.active);
-  assert.equal(await p.textContent('#memNV'),'4');
-  assert(await p.evaluate(()=>__scene.getObjectByName('迷星叫').visible&&Object.values(mayo.cast).every(c=>!c.group.visible)));
-  await p.click('#memReset');await p.waitForFunction(()=>mayo.active);
-  assert.deepEqual(await identity(),initial);
+  await p.click('#setBtn');
+  assert.equal(await p.locator('#panel [data-tab=mem], #memList').count(),0);
+  await p.click('#panel .tab[data-tab=cam]');
+  const autoCam=p.locator('button#autoCam[role="switch"]');
+  const previous=await autoCam.getAttribute('aria-checked');
+  for(const value of [String(previous!=='true'),previous]){
+   await autoCam.click();await step();
+   assert.equal(await autoCam.getAttribute('aria-checked'),value);
+   assert.deepEqual(await identity(),initial);
+  }
   await p.click('#setBtn');await step();
+  assert.deepEqual(await identity(),initial);
   assert.equal(await p.textContent('#normalMode'),'普通');
   await menu(true);
   await p.setInputFiles('#bgmFileIn',{name:'local.mp3',mimeType:'audio/mpeg',buffer:mp3});
@@ -336,7 +346,7 @@ async function inspect(){
   await p.click('#bgmGo');await p.waitForFunction(()=>!bgmAudio.paused&&bgmAudio.currentTime>.05);
   await ordinary();
   assert(await p.evaluate(()=>__getBgmTitle()==='local'&&bgmAudio.src.startsWith('blob:')));
-  console.log('Local MP3, lineup changes and controls passed');
+  console.log('Local MP3, stage continuity and camera controls passed');
   assert.deepEqual(errors,[]);
   console.log('OK');
  }finally{await browser.close()}

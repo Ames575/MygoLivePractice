@@ -7,7 +7,7 @@ assert(/^http:\/\/127\.0\.0\.1:\d+\/$/.test(url.href), 'Expected http://127.0.0.
 const tracks = { tanebi: '焚音打', mayoiuta: '迷星叫' };
 const errors = [];
 
-async function player(browser, name) {
+async function player(browser, name, legacy = false) {
   const ctx = await browser.newContext({
     locale: 'zh-CN', viewport: {width: 1370, height: 790}, serviceWorkers: 'block', permissions: []
   });
@@ -28,6 +28,7 @@ async function player(browser, name) {
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw Error('No microphone'); };
   });
   const p = await ctx.newPage();
+  if (legacy) await require('./legacy-song-picker.cjs')(p);
   p.setDefaultTimeout(18000);
   p.on('pageerror', e => errors.push(name + ' ' + e.message));
   await p.goto(url.href, {waitUntil: 'domcontentloaded'});
@@ -50,7 +51,8 @@ async function join(p, code) {
   if (code) assert.equal(room.code, code);
   if (await p.isVisible('#roomPanel')) await p.click('#roomBtn');
   const titles = await p.locator('#bgmOptions .bgmOption').allTextContents();
-  assert.deepEqual(titles.map(t => t.split(' (')[0]).sort(), Object.values(tracks).sort());
+  assert(titles.some(title => title.includes(tracks.mayoiuta)));
+  assert.equal(titles.some(title => title.includes(tracks.tanebi)), room.host);
   return room;
 }
 
@@ -97,7 +99,9 @@ async function stop(host, pages) {
 
 async function checkSeek(host, guest) {
   const pages = [host, guest];
-  await guest.selectOption('#viewSelect', 'taki');
+  await guest.click('#camPick');
+  await guest.click('#viewSelect button[data-view="taki"]');
+  assert.equal(await guest.locator('#viewSelect button[aria-checked="true"]').getAttribute('data-view'), 'taki');
   await guest.waitForFunction(() => mayo.view === 'taki' && mayo.performing && !bgmAudio.paused);
   assert.equal(await host.evaluate(() => mayo.view), 'auto');
   await menu(host);
@@ -182,7 +186,7 @@ async function checkBumps(host,guest) {
   });
   const pages = [];
   try {
-    const host = await player(browser, '回环甲');
+    const host = await player(browser, '回环甲', true);
     pages.push(host);
     const room = await join(host);
     const guest = await player(browser, '回环乙');

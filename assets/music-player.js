@@ -21,7 +21,8 @@
         cdCancel = $("bgmCdCancel"), audio = $("bgmAudio");
 
   const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-  const tracks = window.concertCatalog.installedTracks(window.BGM_LIST);
+  const {installedTracks, isSelectable, trackUrl} = window.concertCatalog;
+  const tracks = installedTracks(window.BGM_LIST);
   let curTrack = null;
   let loadedKey = "";
   let blobUrl = "";
@@ -151,7 +152,10 @@
   // Do not animate the next performance until the active transport changes.
   const selectedTrack = () => shownTracks.find(track => track.key === selectedKey);
   function currentTrack() {
-    const inUse = loadedKey && (state === "playing" || state === "countdown" || !audio.paused);
+    // A legacy host can pause or scrub a song absent from the current menu.
+    const followingHidden = roomJoined && roomSong && curTrack && roomSong.file === curTrack.file &&
+      (roomSong.playing || roomSong.position > 0) && !isSelectable(curTrack);
+    const inUse = loadedKey && (followingHidden || state === "playing" || state === "countdown" || !audio.paused);
     return (inUse || state === "loading") ? curTrack : selectedTrack();
   }
   window.practiceMusic = {
@@ -238,7 +242,8 @@
 
   function rebuildSelect(keepKey = selectedKey) {
     localLoadError = false;
-    shownTracks = roomJoined ? tracks.filter(track => track.shared) : tracks;
+    // Keep the full catalog for rooms already playing a song on an older client.
+    shownTracks = tracks.filter(track => (!roomJoined || track.shared) && isSelectable(track));
     selectedKey = shownTracks.some(tr => tr.key === keepKey) ? keepKey : "";
     if (!selectedKey) selectedKey = shownTracks.find(track => track.performance)?.key || "";
     if (!selectedKey && shownTracks.length === 1 && canControl()) selectedKey = shownTracks[0].key;
@@ -298,7 +303,6 @@
     if (!options.hidden && !picker.contains(event.target)) closePicker();
   });
 
-  const {trackUrl} = window.concertCatalog;
   const initialSong = new URLSearchParams(location.search).get("song");
   rebuildSelect(tracks.find(t => t.performance === initialSong)?.key);
 
