@@ -689,7 +689,7 @@
     }
     const revision=roomVideoKey;
     const source=nativePending?.key===key?nativePending.source:await resolveNativeSource(media);
-    if(roomVideoKey!==revision||!room.state.joined)return;
+    if(roomVideoKey!==revision||!room.state.ready)return;
     if(!source?.src){cancelNativePending();loadVideo(media,true);return}
     let holder;
     if(nativePending?.key===key){
@@ -783,6 +783,12 @@
     return media.bv+"/"+media.p;
   }
 
+  function cancelVideoSeek() {
+    clearTimeout(seekSubmitTimer);
+    seekSubmitTimer=0;
+    seekFrom=null;
+  }
+
   function syncSeekSource(state) {
     const media=state.ready&&state.canControl&&state.video?.type==="vod"?state.video:null;
     const source=seekKey(media);
@@ -791,9 +797,7 @@
       seekLookup=null;
       seekSource=source;
       seekDuration=source.startsWith("youtube:")&&youtubeDuration>1?youtubeDuration:0;
-      clearTimeout(seekSubmitTimer);
-      seekSubmitTimer=0;
-      seekFrom=null;
+      cancelVideoSeek();
       if(source)loadSeekDuration();
     }else if(source.startsWith("youtube:")&&youtubeDuration>1&&seekDuration!==youtubeDuration){
       seekDuration=youtubeDuration;
@@ -1073,6 +1077,7 @@
       inp.focus();
       return;
     }
+    cancelVideoSeek();
     if(media.provider==="douyu"&&state.joined&&!state.douyu){
       showToast("当前联机服务器还不支持斗鱼直播");
       return;
@@ -1129,6 +1134,14 @@
       wasInRoom=true;
       if(active)closeVideo(false,true);
     }
+    // Do not keep an independently streaming player alive while the relay
+    // is unavailable. A fresh snapshot may restart even the same source.
+    if(state.joined&&!state.ready&&roomVideoKey!==undefined){
+      roomVideoKey=undefined;
+      clearTimeout(roomVideoTimer);
+      cancelNativePending();
+      if(active)closeVideo(false,true);
+    }
     if(!state.joined&&wasInRoom){
       wasInRoom=false;
       soloVideo=null;
@@ -1155,6 +1168,8 @@
         roomVideoKey=key;
         clearTimeout(roomVideoTimer);
         if(!media){
+          // A preloaded video can be playing before the first snapshot.
+          cancelNativePending();
           if(active)closeVideo(false,true);
         }else{
           // Recheck scheduled starts as the room clock converges.
@@ -1339,6 +1354,8 @@
     if(e.key==="Enter"){e.preventDefault();requestVideo()}
   });
   closeBtn.addEventListener("click",()=>{
+    // Do not let a delayed slider submission undo the stop before its echo.
+    cancelVideoSeek();
     cancelLiveLookup();
     updUI();
     if(!room.state.joined)closeVideo(false);

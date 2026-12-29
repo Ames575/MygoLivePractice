@@ -14,8 +14,8 @@ function fixture(admin = false, configured = direct) {
   let time = 0, next = 0, active = false;
   const sockets = [], ends = [], reports = [], timers = new Map();
   const room = {topic: 'realtime:live_room_local', myPid: 'me', refN: 0};
-  function setTimer(fn, ms) {
-    timers.set(++next, {fn, at: time + ms});
+  function setTimer(fn, ms, interval = 0) {
+    timers.set(++next, {fn, at: time + ms, interval});
     return next;
   }
   function advance(ms) {
@@ -23,8 +23,9 @@ function fixture(admin = false, configured = direct) {
     for (;;) {
       const task = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
       if (!task || task[1].at > target) break;
-      timers.delete(task[0]);
       time = task[1].at;
+      if (task[1].interval) task[1].at += task[1].interval;
+      else timers.delete(task[0]);
       task[1].fn();
     }
     time = target;
@@ -72,7 +73,7 @@ function fixture(admin = false, configured = direct) {
     CustomEvent: class { constructor(_, {detail}) { this.detail = detail; } },
     document,
     setTimeout: setTimer, clearTimeout: id => timers.delete(id),
-    setInterval: setTimer, clearInterval: id => timers.delete(id),
+    setInterval: (fn, ms) => setTimer(fn, ms, ms), clearInterval: id => timers.delete(id),
   });
   const link = window.createRoomConnection({
     room, capabilities: ['room_media','room_clock'], inRoom: () => active, isAdmin: () => admin,
@@ -80,7 +81,7 @@ function fixture(admin = false, configured = direct) {
     onEnd(reason) { active = false; ends.push(reason); link.close(true); },
   });
   link.start(link.directEndpoint());
-  return {sockets, ends, link, reports, timers, advance, listeners, clock: window.RoomClock};
+  return {sockets, ends, link, reports, timers, advance, listeners, window, document, clock: window.RoomClock};
 }
 
 {
@@ -129,6 +130,36 @@ function fixture(admin = false, configured = direct) {
   assert(!clock.synced);
   pong(stale, 900000);
   assert(!clock.synced);
+}
+
+for (const mode of ['missing', 'ack', 'hidden', 'stopped']) {
+  const {sockets, link, advance, timers, window, document, listeners, reports} = fixture();
+  const ws = sockets[0];
+  ws.open();
+  ws.join(['room_clock','room_media']);
+  ws.roster();
+  ws.media();
+  advance(2000);
+  const state = {ready:true, video:{type:'live'}, revision:7};
+  window.RoomMedia = {state};
+  advance(3000);
+  assert.equal(ws.last.payload.media_revision,7);
+  if (mode === 'ack') {
+    advance(300);
+    ws.onmessage({data:JSON.stringify({topic:'phoenix',event:'phx_reply',payload:{status:'ok'},ref:ws.last.ref})});
+  } else if (mode === 'hidden') {
+    document.hidden = true;
+    listeners.get('visibilitychange')();
+  } else if (mode === 'stopped') {
+    state.video = null;
+  }
+  advance(8000);
+  if (mode === 'missing') {
+    assert.equal(reports.at(-1).result,'video-heartbeat-timeout');
+    assert.equal(sockets[1].url,fallback);
+  } else assert(link.ready, mode);
+  link.close(true);
+  assert.equal(timers.size,0);
 }
 
 const faults = {

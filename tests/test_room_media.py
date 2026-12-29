@@ -76,9 +76,11 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
                 if message["event"] == event:
                     return message["payload"]
 
-    async def join(self, pid, *, modern=True, douyu=False, youtube=False, topic=ROOM, headers=None, name=None):
+    async def join(self, pid, *, modern=True, douyu=False, youtube=False, clock=False, topic=ROOM, headers=None, name=None):
         socket = await self.client.ws_connect("/realtime", headers=headers or {"Origin": self.origin})
         capabilities = ["room_media"] if modern else []
+        if clock:
+            capabilities.append("room_clock")
         if douyu:
             capabilities.append("douyu_live")
         if youtube:
@@ -106,6 +108,16 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
 
     async def act(self, socket, data):
         await self.send(socket, "broadcast", {"event": "act", "payload": data}, "old")
+
+    async def heartbeat(self, socket, payload, *, clock=False):
+        # Read the next frame directly so an unexpected snapshot cannot go unnoticed.
+        await self.send(socket, "heartbeat", payload, "ping", topic="phoenix")
+        reply = await socket.receive_json(timeout=3)
+        self.assertEqual((reply["topic"], reply["event"], reply["ref"]), ("phoenix", "phx_reply", "ping"))
+        if clock:
+            timestamps = reply["payload"]["response"].pop("clock")
+            self.assertGreaterEqual(timestamps["sent"], timestamps["received"])
+        self.assertEqual(reply["payload"], {"status": "ok", "response": {}})
 
     async def prepare_fixed_room(self):
         directory = TemporaryDirectory()
@@ -380,6 +392,39 @@ class RoomMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(isolated["host_id"], "outside")
         self.assertEqual(isolated["revision"], 0)
         self.assertIsNone(isolated["song"])
+
+    async def test_heartbeat_replays_missed_video_stop_only_to_stale_guest(self):
+        host = await self.join("host")
+        guest = await self.join("guest", clock=True)
+        await self.read(guest, "room_media_state")
+        for media in (VOD, LIVE):
+            with self.subTest(mode=media["type"]):
+                await self.set_media(host, "video", media)
+                playing = await self.read(guest, "room_media_state")
+                await self.set_media(host, "video", None)
+                # Discard the stop frame as if the guest had missed it.
+                stopped = await self.read(guest, "room_media_state")
+                await self.heartbeat(guest, {"media_revision": playing["revision"]}, clock=True)
+                replay = await guest.receive_json(timeout=3)
+                self.assertEqual((replay["topic"], replay["event"]), (ROOM, "room_media_state"))
+                snapshot = replay["payload"]
+                self.assertIsNone(snapshot["video"])
+                self.assertFalse(snapshot["can_control"])
+                self.assertEqual(snapshot, {**stopped, "now": snapshot["now"]})
+                await self.heartbeat(guest, {"media_revision": snapshot["revision"]}, clock=True)
+                await self.heartbeat(guest, {}, clock=True)
+                await self.heartbeat(host, {})
+
+    async def test_heartbeat_ignores_invalid_revisions_and_legacy_peers(self):
+        host = await self.join("host")
+        legacy = await self.join("legacy", modern=False)
+        await self.set_media(host, "video", LIVE)
+        await self.set_media(host, "video", None)
+        for revision in (None, False, True, -1, 0.0, "1", [], {}, 2, 3):
+            await self.heartbeat(host, {"media_revision": revision})
+        await self.heartbeat(host, {})
+        await self.heartbeat(legacy, {"media_revision": 0})
+        await self.heartbeat(legacy, {})
 
     async def test_room_rejects_unrecognized_files_external_urls_and_invalid_timestamps(self):
         host = await self.join("host", douyu=True, youtube=True)
