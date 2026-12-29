@@ -1478,7 +1478,7 @@ function _roomPlayerId(){
 }
 const u={
   code:"",want:"",ws:null,topic:"",myPid:_roomPlayerId(),joinExisting:false,
-  joinedAt:0,seatOrd:null,joined:!1,refN:0,
+  joinedAt:0,seatOrd:null,mySeq:null,joined:!1,refN:0,
   pres:new Map,list:[],order:[],peers:new Map,ready:!1,maxPlayers:null,
   presT:0,t0:0,peak:0,applying:!1
 };
@@ -1578,7 +1578,7 @@ function _trackPresence(){
         il:n.itemL|0,ir:n.itemR|0,pk:n.pkOn?1:0,pb:n.pkBri|0,cl:pc.l,cr:pc.r,o:n.oshiI|0,
         bk:n.wBack?1:0,lf:n.wLift?1:0,wv:n.wave?1:0,ut:n.uoType,us:n.uoSt===2?1:0,ua:n.uoSt===2?Math.round(Math.max(0,n.uoAge)):-1,
         ej:_photo.ejected?1:0,
-        t0:u.joinedAt,ord:u.seatOrd,...window.mygoWotagei?.roomPresence()
+        t0:u.joinedAt,ord:u.seatOrd===u.mySeq?null:u.seatOrd,...window.mygoWotagei?.roomPresence()
       }},
       ref:String(++u.refN)
     }));
@@ -1622,6 +1622,26 @@ function Ii(){
   }
 }
 
+// Everybody has a seat number, and people stand in its order: the number the relay gave on
+// entering, until two exchange theirs. Newcomers have the highest, so they come last.
+const seatOf=m=>typeof m.ord==="number"?m.ord:Number.isInteger(m.seq)?m.seq:+m.t0||0;
+let lastSwap=null;
+function swapSeats(a,b){
+  const first=u.pres.get(a)?.at(-1),second=u.pres.get(b)?.at(-1),now=_();
+  if(!first||!second||a===b)return false;
+  // Two people who press on each other at the same moment want one exchange, not two.
+  if(lastSwap&&lastSwap.a===b&&lastSwap.b===a&&now-lastSwap.at<.6)return false;
+  lastSwap={a,b,at:now};
+  let mine=seatOf(first),theirs=seatOf(second);
+  // The same number twice is left when several exchanged at once.
+  if(mine===theirs)u.order.indexOf(a)<u.order.indexOf(b)?theirs+=.001:mine+=.001;
+  first.ord=theirs;second.ord=mine;
+  if(a===u.myPid)u.seatOrd=theirs;
+  if(b===u.myPid)u.seatOrd=mine;
+  _syncPeersFromPres();
+  return true;
+}
+
 function _syncPeersFromPres(){
   const list=[];
   u.pres.forEach((metas,pid)=>{
@@ -1638,17 +1658,19 @@ function _syncPeersFromPres(){
       o:Math.max(0,Math.min(U.length-1,m.o|0)),
       bk:!!m.bk,lf:!!m.lf,wv:!!m.wv,ut:(m.ut==="elec"||m.ut==="std"||m.ut==="ex")?m.ut:"ex",us:!!m.us,ua:+m.ua||0,
       ej:!!m.ej,
-      t0:+m.t0||0,seq:Number.isInteger(m.seq)?m.seq:null,ord:typeof m.ord==="number"?m.ord:null,round:m.round,motion:m.motion
+      t0:+m.t0||0,seq:Number.isInteger(m.seq)?m.seq:null,seat:seatOf(m),round:m.round,motion:m.motion
     });
   });
   list.sort((a,b)=>{
-    const oa=a.ord!=null?a.ord:1e9,ob=b.ord!=null?b.ord:1e9;
-    if(oa!==ob)return oa-ob;
+    if(a.seat!==b.seat)return a.seat-b.seat;
     const qa=a.seq??1e9,qb=b.seq??1e9;
     if(qa!==qb)return qa-qb;
     if(a.t0!==b.t0)return a.t0-b.t0;
     return a.pid<b.pid?-1:1;
   });
+  // Remembered, so that a lost connection does not cost anybody their place.
+  const me=list.find(x=>x.pid===u.myPid);
+  if(me){u.mySeq=me.seq;u.seatOrd??=me.seat}
   const keep=new Set(list.map(x=>x.pid));
   u.peers.forEach((p,pid)=>{
     if(!keep.has(pid)){clearTimeout(p.bubT);_rmCamFlashSpr(p.flashSpr);Yn(p.rig);p.tag.remove();u.peers.delete(pid);if(u.ready){tt(p.name+__T(" が退出しました"));const name=p.name;roomChat.system(()=>name+__T(" が退出しました"))}}
@@ -1953,7 +1975,7 @@ function joinedRoom(response){
   roomChat.join(response.capabilities);
   roomMedia.join(response);
   _updRoomUrl(u.code);
-  _trackPresence();
+  u.mySeq=null;_trackPresence();
   const ws=u.ws;
   if(response?.voice_ticket){
     window.RoomVoice?.join({
@@ -2043,9 +2065,8 @@ function _onRoomAction(act){
     return;
   }
   if(act.k==="swp"){
-    const aIdx=u.order.indexOf(act.a),bIdx=u.order.indexOf(act.b);
-    if(act.b===u.myPid&&aIdx>=0){u.seatOrd=aIdx;_trackPresence()}
-    else if(act.a===u.myPid&&bIdx>=0){u.seatOrd=bIdx;_trackPresence()}
+    // Everybody exchanges the two at once; the other one then confirms their own seat.
+    if(act.a===act.f&&swapSeats(act.a,act.b)&&act.b===u.myPid)_trackPresence();
     return;
   }
   const peer=u.peers.get(act.f);window.mygoWotagei?.peerAct?.(act.f,act.k,act);
@@ -2144,7 +2165,10 @@ function pe(){
   if(!T)return;
   r("roomUrl").value=_makeInviteUrl(u.code);
   updRoomStat();
-  const ul=r("roomList");ul.textContent="";
+  // Only drawn again when it changed: a button replaced while it is pressed does nothing.
+  const ul=r("roomList"),shown=JSON.stringify([window.__I18N?.lang,u.list]);
+  if(ul.dataset.shown===shown)return;
+  ul.dataset.shown=shown;ul.textContent="";
   u.list.forEach(([pid,name,col])=>{
     const li=document.createElement("li"),ic=document.createElement("i"),sp=document.createElement("span");
     ic.style.background=col;sp.className="nm";sp.textContent=name+(pid===u.myPid?__T("（自分）"):"");
@@ -2363,10 +2387,9 @@ r("roomCopy").addEventListener("click",async()=>{
 r("roomList").addEventListener("click",ev=>{
   const btEl=ev.target.closest("button");
   if(!btEl||!Be())return;
-  const targetPid=btEl.dataset.pid,myIdx=u.order.indexOf(u.myPid),tgIdx=u.order.indexOf(targetPid);
-  if(myIdx<0||tgIdx<0)return;
-  u.seatOrd=tgIdx;_trackPresence();
-  _sendAct("swp",{a:u.myPid,b:targetPid});
+  const targetPid=btEl.dataset.pid;
+  if(!swapSeats(u.myPid,targetPid))return;
+  _sendAct("swp",{a:u.myPid,b:targetPid});_trackPresence();
   tt(__T("場所を交換しました"));
 });
 window.addEventListener("beforeunload",()=>{if(T&&u.ws){try{u.ws.close()}catch{}}});
