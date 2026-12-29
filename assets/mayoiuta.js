@@ -20,7 +20,6 @@ const positionSheets=()=>{
 new ResizeObserver(positionSheets).observe(bar);
 window.addEventListener('resize',positionSheets);
 positionSheets();
-window.__useOriginalStage=true;
 if(!Array.isArray(window.BGM_LIST))return;
 const track=window.BGM_LIST.find(t=>t.performance==='mayoiuta');
 if(!track)return;
@@ -204,8 +203,8 @@ function ensureBase(){
     const sticks=['Stick_R','Stick_L'].map(gameProp);
     const [people,lightStage,{createConcertShows}]=await Promise.all([
       Promise.all(members.map(id=>bandFactory.person(id))),
-      buildMayoStage(T,root,offset,liveMarks,window.mayoSet),
-      import('./concert-shows.js'),
+      createBandLighting(T,root,offset,liveMarks,window.mayoSet.lights),
+      import('./concert-shows.js?v=common-1'),
       readyGameProps(),
     ]);
     delete window.mayoSet;
@@ -344,11 +343,11 @@ function ensureBase(){
       practiceBeat=(!hasTrack||fallbackGroove)&&position!==null?position/secondsPerBeat:null;
       return api;
     }
-    function draw(renderer,scene,normalCamera,slots,ring,audience,player,clock){
+    function draw(renderer,scene,normalCamera,slots,ring,audience,player,clock,commonStage){
       shows.start(renderer,failedMotions.has(showId)?null:showId);
       if(!root.parent)scene.add(root);
       const concert=shows.current;
-      root.visible=!concert;
+      root.visible=commonStage.root.visible=!concert;
       const {x:w,y:h}=renderer.getSize(viewSize);
       const dpr=Math.min(Math.max(devicePixelRatio,1.25),2,Math.sqrt(2640000/(w*h)));
       if(w&&h&&renderer.getPixelRatio()!==dpr)renderer.setPixelRatio(dpr);
@@ -356,7 +355,7 @@ function ensureBase(){
       if(concert){
         for(const m of slots)m.g.visible=false;
         const pass=concert.pass||shows.band.select(concert.id);
-        const {camera,cues,t}=concert.prepare(scene,normalCamera,position===null?null:time,pass,audience.visible,clock);
+        const {camera,cues,t}=concert.prepare(scene,normalCamera,position===null?null:time,pass,audience.visible,clock,!performing);
         activeCamera=camera;
         const fog=scene.fog.density,extras=audience.visible;
         try{
@@ -396,6 +395,8 @@ function ensureBase(){
         for(const c of Object.values(cast))c.group.visible=false;
       }
       const lightCues=liveNow?tanebi.light(lightStage):lightStage(cast,time,directed,hasTrack?null:(practiceBeat??clock*.5));
+      const performanceId=active&&hasTrack?music.performance:null;
+      commonStage.update(hasTrack&&position!==null?time:clock,lightCues.beat,lightCues,!!shows.band.select(performanceId));
       if(directed&&liveNow)activeCamera=tanebi.camera;
       else if(directed){
         cam.aspect=normalCamera.aspect;
@@ -408,7 +409,7 @@ function ensureBase(){
       if(performing)scene.fog.density=.011;
       try{
         views.hideHead();
-        shows.band.practice(active&&hasTrack?music.performance:null,scene,activeCamera,time);
+        shows.band.practice(performanceId,scene,activeCamera,time);
       }finally{
         views.restoreHead();
         scene.fog.density=fog;

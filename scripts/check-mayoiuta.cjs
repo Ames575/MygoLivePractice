@@ -66,7 +66,10 @@ async function inspect(){
     n++;sum+=pixels[i]+pixels[i+1]+pixels[i+2];
     if(pixels[i+3]===255)opaque++;
    }
-   stats.push({name,part,n,opaque,mean:Math.round(sum/(3*n)),cutout:mask?.material.alphaTest});
+   // Meteor applies the threshold in the fragment shader. The fallback
+   // character material uses Three's built-in alphaTest.
+   const cutout=mask?.material.uniforms?.clipLevel?.value??mask?.material.alphaTest;
+   stats.push({name,part,n,opaque,mean:Math.round(sum/(3*n)),cutout});
   }
  }finally{
   renderer.setRenderTarget(previous);renderer.setClearColor(color,alpha);
@@ -122,7 +125,7 @@ async function inspect(){
   assert.equal(await p.getAttribute('#view','aria-busy'),null);
   const identity=()=>p.evaluate(()=>{
    const stage=__scene.getObjectByName('迷星叫');
-   if(!mayo.active||!stage?.visible||!stage.getObjectByName('Mayoiuta stage')?.visible)return null;
+   if(!mayo.active||!stage?.visible||!__scene.getObjectByName('Universal stage')?.visible)return null;
    return [stage.uuid,...Object.values(mayo.cast).map(c=>c.group.visible&&c.group.uuid)];
   });
   const initial=await identity();
