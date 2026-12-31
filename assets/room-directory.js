@@ -90,6 +90,8 @@ window.createRoomDirectory = function ({ canJoin, join, toast }) {
       mode: "same-origin",
       redirect: "error",
       cache: "no-store",
+      // With the page's "no-referrer", Safari sends "Origin: null" even to this server.
+      referrerPolicy: "same-origin",
       signal: controller.signal,
     };
     if (payload) {

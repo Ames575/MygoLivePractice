@@ -304,7 +304,8 @@ function setAuthenticated(value) {
 }
 
 function request(path, options = {}) {
-  return fetch(path, { mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error", ...options });
+  // With the page's "no-referrer", Safari sends "Origin: null" even to this server.
+  return fetch(path, { mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "same-origin", ...options });
 }
 
 function roomRequestHeaders(generation) {
